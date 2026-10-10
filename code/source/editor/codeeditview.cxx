@@ -9,6 +9,17 @@
 
 #include "codeeditview.hxx"
 
+#include <com/sun/star/code/complete/CompletionRequest.hpp>
+#include <com/sun/star/code/complete/CompletionResult.hpp>
+#include <com/sun/star/code/complete/XCompletionController.hpp>
+#include <com/sun/star/code/complete/theCompletionController.hpp>
+#include <com/sun/star/code/syntax/ParseResult.hpp>
+#include <com/sun/star/code/syntax/XSyntaxAnalyzer.hpp>
+#include <com/sun/star/code/syntax/XSyntaxAnalyzers.hpp>
+#include <com/sun/star/code/syntax/theSyntaxAnalyzers.hpp>
+#include <osl/file.hxx>
+#include "../uibridge.hxx"
+
 #include <com/sun/star/code/semantic/SemanticTokenKind.hpp>
 #include <com/sun/star/code/semantic/SemanticTokenModifiers.hpp>
 #include <com/sun/star/code/semantic/SemanticTokens.hpp>
@@ -37,6 +48,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <thread>
 
 using namespace css;
 using namespace css::code::semantic;
@@ -120,6 +132,32 @@ Color ColorOf(const Palette& rPalette, const SemanticToken& rToken)
 }
 }
 
+// What the threads that ask the services leave for the main thread.
+struct CodeEditView::Async
+{
+    std::mutex aMutex;
+    bool bDiagRunning = false;
+    bool bDiag = false;
+    sal_Int32 nDiagVersion = -1;
+    std::vector<Diagnostic> aDiag;
+    bool bComp = false;
+    sal_uInt64 nCompTicket = 0;
+    Position aCompStart;
+    css::code::complete::CompletionResult aComp;
+};
+
+namespace
+{
+// the file a URL names, to compare URLs that are spelled differently
+OUString PathOf(const OUString& rUrl)
+{
+    OUString aPath;
+    if (osl::FileBase::getSystemPathFromFileURL(rUrl, aPath) != osl::FileBase::E_None)
+        return rUrl;
+    return aPath;
+}
+}
+
 CodeEditView::CodeEditView(weld::Builder& rBuilder,
                            uno::Reference<css::code::document::XTextDocument> xDocument)
     : m_xDocument(std::move(xDocument))
@@ -128,7 +166,12 @@ CodeEditView::CodeEditView(weld::Builder& rBuilder,
     // the status area under the editor has the horizontal bar
     , m_xHScroll(rBuilder.weld_scrollbar(u"hscroll"_ustr))
     , m_aBlink("code::CodeEditView caret blink")
+    , m_xAsync(std::make_shared<Async>())
+    , m_aDiagnosticsTimer("code::CodeEditView diagnostics")
 {
+    m_xNotifier = std::make_shared<UiNotifier>([this] { ApplyAsync(); });
+    m_aDiagnosticsTimer.SetTimeout(600);
+    m_aDiagnosticsTimer.SetInvokeHandler(LINK(this, CodeEditView, DiagnosticsTimerHdl));
     m_aBlink.SetInvokeHandler(LINK(this, CodeEditView, BlinkHdl));
     m_xScroll->connect_vadjustment_value_changed(LINK(this, CodeEditView, ScrollHdl));
     m_xScroll->connect_hadjustment_value_changed(LINK(this, CodeEditView, ScrollHdl));
@@ -143,7 +186,12 @@ CodeEditView::CodeEditView(weld::Builder& rBuilder,
     Refresh();
 }
 
-CodeEditView::~CodeEditView() { m_aBlink.Stop(); }
+CodeEditView::~CodeEditView()
+{
+    m_aBlink.Stop();
+    m_aDiagnosticsTimer.Stop();
+    m_xNotifier->Detach();
+}
 
 void CodeEditView::LoadSettings()
 {
@@ -347,6 +395,14 @@ void CodeEditView::Refresh()
                     : nTabbed > 0              ? IndentStyle::Tabs
                     : nSpaced > 0              ? IndentStyle::Spaces
                     : (InsertSpaces ? IndentStyle::Spaces : IndentStyle::Tabs);
+    }
+
+    // the text is not the one the diagnostics were made for
+    if (nVersion != m_nDiagnosticsVersion)
+    {
+        if (nVersion != m_nOwnVersion)
+            m_aDiagnostics.clear();
+        m_aDiagnosticsTimer.Start();
     }
 
     if (GetDrawingArea())
@@ -926,6 +982,7 @@ void CodeEditView::GetFocus()
 
 void CodeEditView::LoseFocus()
 {
+    CloseCompletion();
     m_bFocused = false;
     m_aBlink.Stop();
     m_bCaretOn = true;
@@ -1005,6 +1062,7 @@ void CodeEditView::Replace(const Range& rRange, const OUString& rNewText, bool b
         return;
     }
     ShiftTokens(rRange, rNewText);
+    ShiftDiagnostics(rRange, rNewText);
     const Position aEndNew = EndOf(rRange.Start, rNewText);
 
     if (bRecord)
@@ -1046,6 +1104,7 @@ void CodeEditView::Replace(const Range& rRange, const OUString& rNewText, bool b
 
 void CodeEditView::Undo()
 {
+    CloseCompletion();
     // a chain of steps is one action: back to the one that began it
     while (!m_aUndo.empty())
     {
@@ -1066,6 +1125,7 @@ void CodeEditView::Undo()
 
 void CodeEditView::Redo()
 {
+    CloseCompletion();
     bool bFirst = true;
     while (!m_aRedo.empty() && (bFirst || m_aRedo.back().bChained))
     {
@@ -1387,6 +1447,58 @@ bool CodeEditView::HandleKey(const KeyEvent& rEvent)
                 break;
         }
 
+    // the proposals take a few keys first
+    if (m_bCompActive && !bCtrl && !rCode.IsMod2())
+    {
+        switch (nKey)
+        {
+            case KEY_UP:
+                MoveCompletionSelection(-1);
+                return true;
+            case KEY_DOWN:
+                MoveCompletionSelection(1);
+                return true;
+            case KEY_PAGEUP:
+                MoveCompletionSelection(-9);
+                return true;
+            case KEY_PAGEDOWN:
+                MoveCompletionSelection(9);
+                return true;
+            case KEY_RETURN:
+            case KEY_TAB:
+                if (!bShift)
+                {
+                    AcceptCompletion();
+                    return true;
+                }
+                CloseCompletion();
+                break;
+            case KEY_ESCAPE:
+                CloseCompletion();
+                return true;
+            case KEY_LEFT:
+            case KEY_RIGHT:
+            case KEY_HOME:
+            case KEY_END:
+                CloseCompletion();
+                break;
+            default:
+                break;
+        }
+    }
+    else if (nKey == KEY_ESCAPE && !bCtrl && m_bCompPending)
+        CloseCompletion();
+    // Ctrl+Space asks for proposals by hand
+    if (bCtrl && !bShift && !rCode.IsMod2() && nKey == KEY_SPACE)
+    {
+        if (!m_bRect)
+        {
+            CloseCompletion();
+            RequestCompletion(WordStart(m_aCaret), false);
+        }
+        return true;
+    }
+
     const sal_Int32 nPage
         = std::max<sal_Int32>(1, GetOutputSizePixel().Height() / std::max<tools::Long>(1, m_nLineHeight) - 1);
     const Range aSelection = Selection();
@@ -1451,6 +1563,7 @@ bool CodeEditView::HandleKey(const KeyEvent& rEvent)
             return true;
         case KEY_BACKSPACE:
             DeleteBackward(bCtrl);
+            UpdateCompletionFilter();
             return true;
         case KEY_DELETE:
             if (bShift && !bCtrl)
@@ -1513,6 +1626,7 @@ bool CodeEditView::HandleKey(const KeyEvent& rEvent)
     if (cChar >= 32 && cChar != 127)
     {
         InsertText(OUString(cChar), true);
+        CompletionAfterTyping(cChar);
         return true;
     }
     return false;
@@ -1532,6 +1646,24 @@ bool CodeEditView::MouseButtonDown(const MouseEvent& rEvent)
     if (!rEvent.IsLeft() && !rEvent.IsMiddle())
         return false;
     GrabFocus();
+    if (m_bCompActive && rEvent.IsLeft())
+    {
+        const tools::Rectangle aRect = CompletionRect();
+        if (aRect.Contains(rEvent.GetPosPixel()))
+        {
+            const size_t nRow = (rEvent.GetPosPixel().Y() - aRect.Top() - 1) / m_nLineHeight;
+            if (m_nCompTop + nRow < m_aCompShown.size())
+            {
+                m_nCompSelected = m_nCompTop + nRow;
+                if (rEvent.GetClicks() >= 2)
+                    AcceptCompletion();
+                else
+                    Invalidate();
+            }
+            return true;
+        }
+        CloseCompletion();
+    }
     const Position aPosition = PositionAt(rEvent.GetPosPixel());
     // Alt+click, or the middle button: drag out a rectangle
     if (rEvent.IsMiddle() || rEvent.IsMod2())
@@ -1581,6 +1713,381 @@ bool CodeEditView::MouseButtonUp(const MouseEvent&)
     const bool bWasDragging = m_bDragging;
     m_bDragging = false;
     return bWasDragging;
+}
+
+// ---- diagnostics ----------------------------------------------------------
+
+// What was at a range moves the diagnostics that lay after it and drops those
+// that touched it; the analysis soon says the rest.
+void CodeEditView::ShiftDiagnostics(const Range& rRange, const OUString& rNewText)
+{
+    if (m_aDiagnostics.empty())
+        return;
+    const Position aEndNew = EndOf(rRange.Start, rNewText);
+    const sal_Int32 nLineDelta = aEndNew.Line - rRange.End.Line;
+    std::vector<Diagnostic> aNew;
+    for (Diagnostic aDiagnostic : m_aDiagnostics)
+    {
+        const Position& rAt = aDiagnostic.aStart;
+        if (Before(rAt, rRange.Start))
+        {
+            // a word that ends in the edit is changed by it
+            if (rAt.Line == rRange.Start.Line && rAt.Column + 1 >= rRange.Start.Column
+                && !rNewText.isEmpty())
+                continue;
+            aNew.push_back(std::move(aDiagnostic));
+        }
+        else if (!Before(rAt, rRange.End))
+        {
+            aDiagnostic.aStart.Line += nLineDelta;
+            if (rAt.Line == rRange.End.Line)
+                aDiagnostic.aStart.Column += aEndNew.Column - rRange.End.Column;
+            aNew.push_back(std::move(aDiagnostic));
+        }
+    }
+    m_aDiagnostics = std::move(aNew);
+}
+
+IMPL_LINK_NOARG(CodeEditView, DiagnosticsTimerHdl, Timer*, void) { StartDiagnostics(); }
+
+void CodeEditView::StartDiagnostics()
+{
+    OUString aUrl, aText;
+    sal_Int32 nVersion;
+    try
+    {
+        aUrl = m_xDocument->getUrl();
+        aText = m_xDocument->getText();
+        nVersion = m_xDocument->getVersion();
+    }
+    catch (const uno::Exception&)
+    {
+        return;
+    }
+    {
+        std::scoped_lock aGuard(m_xAsync->aMutex);
+        if (m_xAsync->bDiagRunning)
+        {
+            // one analysis at a time; the next one starts when it is done
+            m_aDiagnosticsTimer.Start();
+            return;
+        }
+        m_xAsync->bDiagRunning = true;
+    }
+    m_nDiagnosticsVersion = nVersion;
+    std::thread(
+        [xAsync = m_xAsync, xNotifier = m_xNotifier, aUrl, aText, nVersion]
+        {
+            std::vector<Diagnostic> aFound;
+            try
+            {
+                auto xContext = comphelper::getProcessComponentContext();
+                auto xAnalyzer
+                    = css::code::syntax::theSyntaxAnalyzers::get(xContext)->findAnalyzer(aUrl);
+                if (xAnalyzer.is())
+                {
+                    const css::code::syntax::ParseResult aResult
+                        = xAnalyzer->parseText(aUrl, aText);
+                    const OUString aPath = PathOf(aUrl);
+                    for (const auto& rDiagnostic : aResult.Diagnostics)
+                    {
+                        // notes and hints are not underlined; what an include
+                        // complains about is not this file's
+                        if (rDiagnostic.Level < css::code::core::Severity_WARNING)
+                            continue;
+                        if (!rDiagnostic.Url.isEmpty() && PathOf(rDiagnostic.Url) != aPath)
+                            continue;
+                        Diagnostic aDiagnostic;
+                        aDiagnostic.aStart = rDiagnostic.Location;
+                        aDiagnostic.eLevel = rDiagnostic.Level;
+                        aDiagnostic.aMessage = rDiagnostic.Message;
+                        aFound.push_back(std::move(aDiagnostic));
+                    }
+                }
+            }
+            catch (const uno::Exception& rException)
+            {
+                SAL_WARN("code", "diagnostics failed: " << rException.Message);
+            }
+            {
+                std::scoped_lock aGuard(xAsync->aMutex);
+                xAsync->bDiagRunning = false;
+                xAsync->bDiag = true;
+                xAsync->nDiagVersion = nVersion;
+                xAsync->aDiag = std::move(aFound);
+            }
+            xNotifier->Notify();
+        })
+        .detach();
+}
+
+// Main thread: takes what the threads left.
+void CodeEditView::ApplyAsync()
+{
+    bool bDiag, bComp;
+    sal_Int32 nDiagVersion;
+    std::vector<Diagnostic> aDiag;
+    sal_uInt64 nTicket;
+    Position aStart;
+    css::code::complete::CompletionResult aComp;
+    {
+        std::scoped_lock aGuard(m_xAsync->aMutex);
+        bDiag = std::exchange(m_xAsync->bDiag, false);
+        nDiagVersion = m_xAsync->nDiagVersion;
+        aDiag = std::move(m_xAsync->aDiag);
+        bComp = std::exchange(m_xAsync->bComp, false);
+        nTicket = m_xAsync->nCompTicket;
+        aStart = m_xAsync->aCompStart;
+        aComp = std::move(m_xAsync->aComp);
+    }
+    if (bDiag)
+    {
+        sal_Int32 nVersion = -1;
+        try
+        {
+            nVersion = m_xDocument->getVersion();
+        }
+        catch (const uno::Exception&)
+        {
+        }
+        if (nDiagVersion == nVersion)
+        {
+            m_aDiagnostics = std::move(aDiag);
+            Invalidate();
+        }
+        else
+            m_aDiagnosticsTimer.Start(); // the text moved on meanwhile
+    }
+    if (bComp && nTicket == m_nCompTicket)
+    {
+        m_bCompPending = false;
+        // still where the word began, and nothing but the word typed since
+        bool bFits = aStart.Line == m_aCaret.Line && m_aCaret.Column >= aStart.Column;
+        for (sal_Int32 i = aStart.Column; bFits && i < m_aCaret.Column; ++i)
+            bFits = IsWordChar(m_aLines[m_aCaret.Line][i]);
+        if (bFits && aComp.Items.hasElements())
+        {
+            m_aCompAll.assign(aComp.Items.begin(), aComp.Items.end());
+            m_aCompStart = aStart;
+            m_bCompActive = true;
+            UpdateCompletionFilter();
+        }
+    }
+}
+
+OUString CodeEditView::RequestHelp(tools::Rectangle& rHelpArea)
+{
+    if (!m_bFontMeasured || m_aDiagnostics.empty())
+        return OUString();
+    const Position aAt = PositionAt(rHelpArea.TopLeft());
+    OUStringBuffer aText;
+    for (const Diagnostic& rDiagnostic : m_aDiagnostics)
+    {
+        if (rDiagnostic.aStart.Line != aAt.Line)
+            continue;
+        const OUString& rLine = m_aLines[aAt.Line];
+        sal_Int32 nEnd = rDiagnostic.aStart.Column;
+        while (nEnd < rLine.getLength() && IsWordChar(rLine[nEnd]))
+            ++nEnd;
+        nEnd = std::max(nEnd, rDiagnostic.aStart.Column + 1);
+        if (aAt.Column < rDiagnostic.aStart.Column || aAt.Column >= nEnd)
+            continue;
+        if (!aText.isEmpty())
+            aText.append('\n');
+        aText.append(rDiagnostic.aMessage);
+    }
+    return aText.makeStringAndClear();
+}
+
+// ---- completion -----------------------------------------------------------
+
+bool CodeEditView::IsWordChar(sal_Unicode c) const
+{
+    return c == '_' || rtl::isAsciiAlphanumeric(c) || c > 0x7F;
+}
+
+CodeEditView::Position CodeEditView::WordStart(const Position& rPosition) const
+{
+    const OUString& rLine = m_aLines[rPosition.Line];
+    sal_Int32 nColumn = std::min(rPosition.Column, rLine.getLength());
+    while (nColumn > 0 && IsWordChar(rLine[nColumn - 1]))
+        --nColumn;
+    return { rPosition.Line, nColumn };
+}
+
+// Not in a comment or a string: there the words are prose.
+bool CodeEditView::InCode(const Position& rPosition) const
+{
+    if (rPosition.Line < 0 || static_cast<size_t>(rPosition.Line) >= m_aTokens.size())
+        return true;
+    for (const SemanticToken& rToken : m_aTokens[rPosition.Line])
+        if ((rToken.Kind == SemanticTokenKind_COMMENT || rToken.Kind == SemanticTokenKind_STRING)
+            && rPosition.Column > rToken.Start.Column
+            && rPosition.Column <= rToken.Start.Column + rToken.Length)
+            return false;
+    return true;
+}
+
+void CodeEditView::RequestCompletion(const Position& rStart, bool /*bDelay*/)
+{
+    m_bCompPending = true;
+    m_aCompPendingStart = rStart;
+    const sal_uInt64 nTicket = ++m_nCompTicket;
+    OUString aUrl, aText;
+    try
+    {
+        aUrl = m_xDocument->getUrl();
+        aText = m_xDocument->getText();
+    }
+    catch (const uno::Exception&)
+    {
+        return;
+    }
+    std::thread(
+        [xAsync = m_xAsync, xNotifier = m_xNotifier, aUrl, aText, rStart, nTicket]
+        {
+            css::code::complete::CompletionResult aResult;
+            try
+            {
+                css::code::complete::CompletionRequest aRequest;
+                aRequest.Url = aUrl;
+                aRequest.Position = rStart;
+                aRequest.Text = aText;
+                aResult = css::code::complete::theCompletionController::get(
+                              comphelper::getProcessComponentContext())
+                              ->complete(aRequest);
+            }
+            catch (const uno::Exception& rException)
+            {
+                SAL_WARN("code", "completion failed: " << rException.Message);
+            }
+            {
+                std::scoped_lock aGuard(xAsync->aMutex);
+                xAsync->bComp = true;
+                xAsync->nCompTicket = nTicket;
+                xAsync->aCompStart = rStart;
+                xAsync->aComp = std::move(aResult);
+            }
+            xNotifier->Notify();
+        })
+        .detach();
+}
+
+void CodeEditView::CloseCompletion()
+{
+    ++m_nCompTicket; // an answer on its way is no longer wanted
+    m_bCompPending = false;
+    if (!m_bCompActive)
+        return;
+    m_bCompActive = false;
+    m_aCompAll.clear();
+    m_aCompShown.clear();
+    Invalidate();
+}
+
+// The proposals that begin with what is typed since the word began, in the
+// provider's order.
+void CodeEditView::UpdateCompletionFilter()
+{
+    if (!m_bCompActive)
+        return;
+    if (m_aCaret.Line != m_aCompStart.Line || m_aCaret.Column < m_aCompStart.Column)
+    {
+        CloseCompletion();
+        return;
+    }
+    const OUString aPrefix = m_aLines[m_aCaret.Line]
+                                 .copy(m_aCompStart.Column, m_aCaret.Column - m_aCompStart.Column)
+                                 .toAsciiLowerCase();
+    m_aCompShown.clear();
+    for (size_t i = 0; i < m_aCompAll.size(); ++i)
+        if (aPrefix.isEmpty() || m_aCompAll[i].InsertText.toAsciiLowerCase().startsWith(aPrefix))
+            m_aCompShown.push_back(i);
+    if (m_aCompShown.empty())
+    {
+        CloseCompletion();
+        return;
+    }
+    m_nCompSelected = 0;
+    m_nCompTop = 0;
+    Invalidate();
+}
+
+void CodeEditView::CompletionAfterTyping(sal_Unicode cChar)
+{
+    if (m_bRect)
+        return;
+    if (IsWordChar(cChar))
+    {
+        if (m_bCompActive)
+        {
+            UpdateCompletionFilter();
+            return;
+        }
+        const Position aStart = WordStart(m_aCaret);
+        if (m_bCompPending && m_aCompPendingStart.Line == aStart.Line
+            && m_aCompPendingStart.Column == aStart.Column)
+            return;
+        const OUString& rLine = m_aLines[m_aCaret.Line];
+        if (m_aCaret.Column - aStart.Column >= 3 && !rtl::isAsciiDigit(rLine[aStart.Column])
+            && InCode(m_aCaret))
+            RequestCompletion(aStart, false);
+        return;
+    }
+    const OUString& rLine = m_aLines[m_aCaret.Line];
+    const sal_Int32 nBefore = m_aCaret.Column - 2;
+    const bool bTrigger = cChar == '.'
+                          || (cChar == '>' && nBefore >= 0 && rLine[nBefore] == '-')
+                          || (cChar == ':' && nBefore >= 0 && rLine[nBefore] == ':');
+    CloseCompletion();
+    if (bTrigger && InCode(m_aCaret))
+        RequestCompletion(m_aCaret, false);
+}
+
+void CodeEditView::AcceptCompletion()
+{
+    if (!m_bCompActive || m_aCompShown.empty())
+        return;
+    const OUString aText = m_aCompAll[m_aCompShown[m_nCompSelected]].InsertText;
+    const Range aRange{ m_aCompStart, m_aCaret };
+    CloseCompletion();
+    Replace(aRange, aText, true);
+}
+
+void CodeEditView::MoveCompletionSelection(sal_Int32 nDelta)
+{
+    const sal_Int64 nCount = m_aCompShown.size();
+    sal_Int64 nNew = static_cast<sal_Int64>(m_nCompSelected) + nDelta;
+    nNew = std::clamp<sal_Int64>(nNew, 0, nCount - 1);
+    m_nCompSelected = nNew;
+    constexpr size_t Rows = 10;
+    if (m_nCompSelected < m_nCompTop)
+        m_nCompTop = m_nCompSelected;
+    else if (m_nCompSelected >= m_nCompTop + Rows)
+        m_nCompTop = m_nCompSelected - Rows + 1;
+    Invalidate();
+}
+
+tools::Rectangle CodeEditView::CompletionRect() const
+{
+    constexpr size_t Rows = 10;
+    const tools::Long nTop = m_xScroll->vadjustment_get_value();
+    const Size aSize = GetOutputSizePixel();
+    sal_Int32 nChars = 20;
+    for (size_t nIndex : m_aCompShown)
+    {
+        const auto& rItem = m_aCompAll[nIndex];
+        nChars = std::max(nChars, rItem.Label.getLength() + 2 + rItem.Detail.getLength());
+    }
+    nChars = std::min(nChars, 70);
+    const tools::Long nWidth = std::min<tools::Long>(nChars * m_nCharWidth + 2 * Padding, aSize.Width());
+    const tools::Long nHeight = std::min(m_aCompShown.size(), Rows) * m_nLineHeight + 2;
+    tools::Long nX = ColumnX(m_aLines[m_aCompStart.Line], m_aCompStart.Column) - Padding;
+    nX = std::clamp<tools::Long>(nX, 0, std::max<tools::Long>(0, aSize.Width() - nWidth));
+    tools::Long nY = (m_aCompStart.Line + 1) * m_nLineHeight - nTop;
+    if (nY + nHeight > aSize.Height() && nY - m_nLineHeight - nHeight >= 0)
+        nY -= m_nLineHeight + nHeight; // above the line
+    return tools::Rectangle(Point(nX, nY), Size(nWidth, nHeight));
 }
 
 // ---- drawing --------------------------------------------------------------
@@ -1694,6 +2201,30 @@ void CodeEditView::Paint(vcl::RenderContext& rRenderContext, const tools::Rectan
         drawRun(nDone, rLine.getLength(), rStyle.GetFieldTextColor());
     }
 
+    // what the analysis found wrong, underlined
+    for (const Diagnostic& rDiagnostic : m_aDiagnostics)
+    {
+        const sal_Int32 nLine = rDiagnostic.aStart.Line;
+        if (nLine < nFirst || nLine > nLast)
+            continue;
+        const OUString& rLine = m_aLines[nLine];
+        const sal_Int32 nFrom = std::min(rDiagnostic.aStart.Column, rLine.getLength());
+        sal_Int32 nTo = nFrom;
+        while (nTo < rLine.getLength() && IsWordChar(rLine[nTo]))
+            ++nTo;
+        if (nTo == nFrom)
+            nTo = nFrom + 1; // nothing there to underline: the place itself
+        const tools::Long nY = nLine * m_nLineHeight - nTop + m_nLineHeight - 3;
+        const tools::Long nX1 = ColumnX(rLine, nFrom);
+        const tools::Long nX2 = std::max(ColumnX(rLine, std::min(nTo, rLine.getLength())),
+                                         nX1 + m_nCharWidth);
+        rRenderContext.SetLineColor(rDiagnostic.eLevel >= css::code::core::Severity_ERROR
+                                        ? Color(0xE5, 0x14, 0x00)
+                                        : Color(0x2E, 0xA0, 0x43));
+        rRenderContext.DrawWaveLine(Point(nX1, nY), Point(nX2, nY), 1, 2);
+    }
+    rRenderContext.SetLineColor();
+
     // the caret; a rectangle has one on each of its lines
     if (m_bRect)
     {
@@ -1732,6 +2263,46 @@ void CodeEditView::Paint(vcl::RenderContext& rRenderContext, const tools::Rectan
                       nLine * m_nLineHeight - nTop + 1),
                 aNumber);
         }
+    }
+
+    // the proposals, over everything
+    if (m_bCompActive && !m_aCompShown.empty())
+    {
+        constexpr size_t Rows = 10;
+        const tools::Rectangle aRect = CompletionRect();
+        rRenderContext.SetLineColor(rStyle.GetShadowColor());
+        rRenderContext.SetFillColor(rStyle.GetFieldColor());
+        rRenderContext.DrawRect(aRect);
+        rRenderContext.SetClipRegion(vcl::Region(aRect));
+        for (size_t nRow = 0; nRow < Rows && m_nCompTop + nRow < m_aCompShown.size(); ++nRow)
+        {
+            const size_t nIndex = m_nCompTop + nRow;
+            const auto& rItem = m_aCompAll[m_aCompShown[nIndex]];
+            const tools::Long nRowY = aRect.Top() + 1 + nRow * m_nLineHeight;
+            const bool bSelected = nIndex == m_nCompSelected;
+            if (bSelected)
+            {
+                rRenderContext.SetLineColor();
+                rRenderContext.SetFillColor(rStyle.GetHighlightColor());
+                rRenderContext.DrawRect(tools::Rectangle(Point(aRect.Left() + 1, nRowY),
+                                                         Size(aRect.GetWidth() - 2, m_nLineHeight)));
+            }
+            rRenderContext.SetTextColor(bSelected ? rStyle.GetHighlightTextColor()
+                                                  : rStyle.GetFieldTextColor());
+            rRenderContext.DrawText(Point(aRect.Left() + Padding, nRowY + 1), rItem.Label);
+            if (!rItem.Detail.isEmpty())
+            {
+                const tools::Long nDetailX
+                    = aRect.Right() - Padding - rItem.Detail.getLength() * m_nCharWidth;
+                if (nDetailX > aRect.Left() + Padding + (rItem.Label.getLength() + 1) * m_nCharWidth)
+                {
+                    rRenderContext.SetTextColor(bSelected ? rStyle.GetHighlightTextColor()
+                                                          : rStyle.GetDisableColor());
+                    rRenderContext.DrawText(Point(nDetailX, nRowY + 1), rItem.Detail);
+                }
+            }
+        }
+        rRenderContext.SetClipRegion();
     }
 }
 }

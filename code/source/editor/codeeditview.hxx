@@ -10,7 +10,9 @@
 #pragma once
 
 #include <com/sun/star/code/core/Position.hpp>
+#include <com/sun/star/code/complete/CompletionItem.hpp>
 #include <com/sun/star/code/core/Range.hpp>
+#include <com/sun/star/code/core/Severity.hpp>
 #include <com/sun/star/code/document/XTextDocument.hpp>
 #include <com/sun/star/code/semantic/SemanticToken.hpp>
 #include <tools/link.hxx>
@@ -20,9 +22,14 @@
 
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <vector>
 
 class CommandEvent;
+namespace code
+{
+class UiNotifier;
+}
 
 namespace weld
 {
@@ -43,7 +50,12 @@ namespace code
 /// The view is the widget (a weld::CustomWidgetController) and owns the
 /// scrolled window it sits in; scrolling is the view's own, in pixels.
 ///
-/// Not yet: several carets, rectangular selection, IME, wrapping, folding.
+/// It also asks the analysis for what is wrong with the text (wavy underlines,
+/// the message as a tooltip) and the completion service for proposals (a list
+/// drawn over the text: Ctrl+Space, or after ".", "->", "::" and a few typed
+/// letters).
+///
+/// Not yet: several carets, IME, wrapping, folding.
 class CodeEditView final : public weld::CustomWidgetController
 {
 public:
@@ -151,6 +163,7 @@ public:
     virtual bool MouseMove(const MouseEvent& rEvent) override;
     virtual bool MouseButtonUp(const MouseEvent& rEvent) override;
     virtual bool KeyInput(const KeyEvent& rEvent) override;
+    virtual OUString RequestHelp(tools::Rectangle& rHelpArea) override;
     virtual void GetFocus() override;
     virtual void LoseFocus() override;
 
@@ -174,6 +187,7 @@ private:
     DECL_LINK(ScrollHdl, weld::ScrolledWindow&, void);
     DECL_LINK(HScrollHdl, weld::Scrollbar&, void);
     DECL_LINK(BlinkHdl, Timer*, void);
+    DECL_LINK(DiagnosticsTimerHdl, Timer*, void);
 
     static void LoadSettings();
     void MeasureFont(vcl::RenderContext& rRenderContext);
@@ -240,6 +254,33 @@ private:
                      sal_Int32 nNewVisual);
     OUString RectText() const;
 
+    // what the analysis found wrong: where, how far, how bad
+    struct Diagnostic
+    {
+        Position aStart;
+        css::code::core::Severity eLevel = css::code::core::Severity_ERROR;
+        OUString aMessage;
+    };
+    // state shared with the threads that ask the services
+    struct Async;
+
+    // diagnostics
+    void StartDiagnostics();
+    void ShiftDiagnostics(const Range& rRange, const OUString& rNewText);
+    void ApplyAsync();
+
+    // completion
+    bool IsWordChar(sal_Unicode c) const;
+    Position WordStart(const Position& rPosition) const;
+    bool InCode(const Position& rPosition) const;
+    void RequestCompletion(const Position& rStart, bool bDelay);
+    void CompletionAfterTyping(sal_Unicode cChar);
+    void UpdateCompletionFilter();
+    void CloseCompletion();
+    void AcceptCompletion();
+    void MoveCompletionSelection(sal_Int32 nDelta);
+    tools::Rectangle CompletionRect() const;
+
     css::uno::Reference<css::code::document::XTextDocument> m_xDocument;
     std::unique_ptr<weld::ScrolledWindow> m_xScroll;
     std::unique_ptr<weld::Scrollbar> m_xHScroll;
@@ -289,6 +330,22 @@ private:
     std::function<void(int)> m_aZoomHdl;
     Status m_aLastStatus;
     bool m_bStatusKnown = false;
+
+    std::shared_ptr<Async> m_xAsync;
+    std::shared_ptr<UiNotifier> m_xNotifier;
+    Timer m_aDiagnosticsTimer;
+    sal_Int32 m_nDiagnosticsVersion = -2; // the version they were last asked for
+    std::vector<Diagnostic> m_aDiagnostics;
+
+    bool m_bCompActive = false;
+    bool m_bCompPending = false;
+    sal_uInt64 m_nCompTicket = 0;
+    Position m_aCompStart;        // where the word being completed begins
+    Position m_aCompPendingStart; // ... for the request on its way
+    std::vector<css::code::complete::CompletionItem> m_aCompAll;
+    std::vector<size_t> m_aCompShown; // indices into m_aCompAll
+    size_t m_nCompSelected = 0;
+    size_t m_nCompTop = 0;
 };
 }
 
