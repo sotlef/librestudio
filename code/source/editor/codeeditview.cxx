@@ -42,6 +42,8 @@
 #include <vcl/settings.hxx>
 #include <vcl/svapp.hxx>
 #include <vcl/weld/Builder.hxx>
+#include <vcl/weld/Dialog.hxx>
+#include <vcl/weld/Entry.hxx>
 #include <vcl/weld/Scrollbar.hxx>
 #include <vcl/weld/ScrolledWindow.hxx>
 #include <vcl/vclenum.hxx>
@@ -1415,6 +1417,12 @@ bool CodeEditView::HandleKey(const KeyEvent& rEvent)
     const bool bShift = rCode.IsShift();
     const bool bCtrl = rCode.IsMod1();
     // Alt+Shift+arrows grow a rectangular selection; any other Alt is the menu's
+    if (rCode.IsMod2() && !bShift && !bCtrl && (nKey == KEY_UP || nKey == KEY_DOWN))
+    {
+        CloseCompletion();
+        MoveLines(nKey == KEY_UP);
+        return true;
+    }
     if (rCode.IsMod2())
     {
         if (!bShift || (nKey != KEY_LEFT && nKey != KEY_RIGHT && nKey != KEY_UP && nKey != KEY_DOWN))
@@ -1488,6 +1496,42 @@ bool CodeEditView::HandleKey(const KeyEvent& rEvent)
     }
     else if (nKey == KEY_ESCAPE && !bCtrl && m_bCompPending)
         CloseCompletion();
+    if (bCtrl && !rCode.IsMod2())
+    {
+        switch (nKey)
+        {
+            case KEY_DIVIDE:
+                if (!bShift)
+                {
+                    ToggleComment();
+                    return true;
+                }
+                break;
+            case KEY_D:
+                if (!bShift)
+                {
+                    DuplicateLines();
+                    return true;
+                }
+                break;
+            case KEY_L:
+                if (bShift)
+                {
+                    DeleteLines();
+                    return true;
+                }
+                break;
+            case KEY_G:
+                if (!bShift)
+                {
+                    GoToLine();
+                    return true;
+                }
+                break;
+            default:
+                break;
+        }
+    }
     // Ctrl+Space asks for proposals by hand
     if (bCtrl && !bShift && !rCode.IsMod2() && nKey == KEY_SPACE)
     {
@@ -1575,6 +1619,12 @@ bool CodeEditView::HandleKey(const KeyEvent& rEvent)
         {
             if (bCtrl)
                 return false;
+            // several lines selected: all of them go in or out
+            if (!m_bRect && HasSelection() && Selection().Start.Line != Selection().End.Line)
+            {
+                IndentLines(bShift);
+                return true;
+            }
             if (bShift)
             {
                 // one level out of the caret's line
@@ -1625,6 +1675,8 @@ bool CodeEditView::HandleKey(const KeyEvent& rEvent)
     const sal_Unicode cChar = rEvent.GetCharCode();
     if (cChar >= 32 && cChar != 127)
     {
+        if (TryAutoClose(cChar))
+            return true;
         InsertText(OUString(cChar), true);
         CompletionAfterTyping(cChar);
         return true;
@@ -1713,6 +1765,348 @@ bool CodeEditView::MouseButtonUp(const MouseEvent&)
     const bool bWasDragging = m_bDragging;
     m_bDragging = false;
     return bWasDragging;
+}
+
+// ---- line commands --------------------------------------------------------
+
+// The lines a command works on: those the selection touches, not counting the
+// last when the selection ends at its very start.
+void CodeEditView::LineSpan(sal_Int32& rFirst, sal_Int32& rLast) const
+{
+    if (m_bRect)
+    {
+        rFirst = RectFirstLine();
+        rLast = RectLastLine();
+        return;
+    }
+    const Range aRange = Selection();
+    rFirst = aRange.Start.Line;
+    rLast = aRange.End.Line;
+    if (rLast > rFirst && aRange.End.Column == 0)
+        --rLast;
+}
+
+// Puts new lines in place of the lines nFirst..nLast, as one undo step, and
+// selects them.
+void CodeEditView::ReplaceLines(sal_Int32 nFirst, sal_Int32 nLast,
+                                const std::vector<OUString>& rLines)
+{
+    OUStringBuffer aText;
+    for (size_t i = 0; i < rLines.size(); ++i)
+    {
+        if (i)
+            aText.append('\n');
+        aText.append(rLines[i]);
+    }
+    m_bRect = false;
+    Replace(Range{ { nFirst, 0 }, { nLast, m_aLines[nLast].getLength() } },
+            aText.makeStringAndClear(), true);
+    m_aAnchor = { nFirst, 0 };
+    Invalidate();
+}
+
+void CodeEditView::ToggleComment()
+{
+    sal_Int32 nFirst, nLast;
+    LineSpan(nFirst, nLast);
+    // the comment mark of the language the file is in
+    OUString aUrl;
+    try
+    {
+        aUrl = m_xDocument->getUrl().toAsciiLowerCase();
+    }
+    catch (const uno::Exception&)
+    {
+    }
+    const bool bHash = aUrl.endsWith(".py") || aUrl.endsWith(".sh") || aUrl.endsWith(".cmake")
+                       || aUrl.endsWith("cmakelists.txt") || aUrl.endsWith(".yml")
+                       || aUrl.endsWith(".yaml") || aUrl.endsWith(".toml");
+    const OUString aMark = bHash ? u"#"_ustr : u"//"_ustr;
+
+    // all commented already: take the marks off; else put them in, at the
+    // shallowest indent so that the block stays aligned
+    bool bAll = true;
+    sal_Int32 nIndent = SAL_MAX_INT32;
+    for (sal_Int32 i = nFirst; i <= nLast; ++i)
+    {
+        const OUString& rLine = m_aLines[i];
+        sal_Int32 nBlank = 0;
+        while (nBlank < rLine.getLength() && (rLine[nBlank] == ' ' || rLine[nBlank] == '\t'))
+            ++nBlank;
+        if (nBlank == rLine.getLength())
+            continue; // an empty line does not count
+        nIndent = std::min(nIndent, nBlank);
+        if (!rLine.match(aMark, nBlank))
+            bAll = false;
+    }
+    if (nIndent == SAL_MAX_INT32)
+        return;
+    std::vector<OUString> aLines;
+    for (sal_Int32 i = nFirst; i <= nLast; ++i)
+    {
+        OUString aLine = m_aLines[i];
+        if (aLine.trim().isEmpty())
+        {
+        }
+        else if (bAll)
+        {
+            sal_Int32 nBlank = 0;
+            while (aLine[nBlank] == ' ' || aLine[nBlank] == '\t')
+                ++nBlank;
+            sal_Int32 nCut = aMark.getLength();
+            if (nBlank + nCut < aLine.getLength() && aLine[nBlank + nCut] == ' ')
+                ++nCut;
+            aLine = aLine.copy(0, nBlank) + aLine.copy(nBlank + nCut);
+        }
+        else
+            aLine = aLine.copy(0, nIndent) + aMark + " " + aLine.copy(nIndent);
+        aLines.push_back(aLine);
+    }
+    ReplaceLines(nFirst, nLast, aLines);
+}
+
+void CodeEditView::DuplicateLines()
+{
+    sal_Int32 nFirst, nLast;
+    LineSpan(nFirst, nLast);
+    OUStringBuffer aBlock;
+    for (sal_Int32 i = nFirst; i <= nLast; ++i)
+        aBlock.append("\n" + m_aLines[i]);
+    const Position aCaret = m_aCaret;
+    const Position aAnchor = m_aAnchor;
+    const sal_Int32 nCount = nLast - nFirst + 1;
+    m_bRect = false;
+    const Position aEnd{ nLast, m_aLines[nLast].getLength() };
+    Replace(Range{ aEnd, aEnd }, aBlock.makeStringAndClear(), true);
+    // the copy is the one that is on
+    m_aCaret = { aCaret.Line + nCount, aCaret.Column };
+    m_aAnchor = { aAnchor.Line + nCount, aAnchor.Column };
+    CaretMoved();
+    ScrollInto(m_aCaret, false);
+    Invalidate();
+}
+
+void CodeEditView::DeleteLines()
+{
+    sal_Int32 nFirst, nLast;
+    LineSpan(nFirst, nLast);
+    m_bRect = false;
+    const sal_Int32 nLines = m_aLines.size();
+    Range aRange;
+    if (nLast + 1 < nLines)
+        aRange = Range{ { nFirst, 0 }, { nLast + 1, 0 } };
+    else if (nFirst > 0)
+        aRange = Range{ { nFirst - 1, m_aLines[nFirst - 1].getLength() },
+                        { nLast, m_aLines[nLast].getLength() } };
+    else
+        aRange = Range{ { 0, 0 }, { nLast, m_aLines[nLast].getLength() } };
+    Replace(aRange, OUString(), true);
+}
+
+void CodeEditView::MoveLines(bool bUp)
+{
+    sal_Int32 nFirst, nLast;
+    LineSpan(nFirst, nLast);
+    if ((bUp && nFirst == 0) || (!bUp && static_cast<size_t>(nLast) + 1 >= m_aLines.size()))
+        return;
+    const Position aCaret = m_aCaret;
+    const Position aAnchor = m_aAnchor;
+    const sal_Int32 nFrom = bUp ? nFirst - 1 : nFirst;
+    const sal_Int32 nTo = bUp ? nLast : nLast + 1;
+    std::vector<OUString> aLines(m_aLines.begin() + nFrom, m_aLines.begin() + nTo + 1);
+    if (bUp)
+        std::rotate(aLines.begin(), aLines.begin() + 1, aLines.end());
+    else
+        std::rotate(aLines.begin(), aLines.end() - 1, aLines.end());
+    ReplaceLines(nFrom, nTo, aLines);
+    const sal_Int32 nDelta = bUp ? -1 : 1;
+    m_aCaret = { aCaret.Line + nDelta, aCaret.Column };
+    m_aAnchor = { aAnchor.Line + nDelta, aAnchor.Column };
+    CaretMoved();
+    ScrollInto(m_aCaret, false);
+    Invalidate();
+}
+
+void CodeEditView::IndentLines(bool bOut)
+{
+    sal_Int32 nFirst, nLast;
+    LineSpan(nFirst, nLast);
+    const OUString aUnit = InsertSpaces ? OUString(u"                "_ustr.copy(0, TabWidth))
+                                        : u"\t"_ustr;
+    std::vector<OUString> aLines;
+    bool bChanged = false;
+    for (sal_Int32 i = nFirst; i <= nLast; ++i)
+    {
+        OUString aLine = m_aLines[i];
+        if (!bOut)
+        {
+            if (!aLine.isEmpty())
+            {
+                aLine = aUnit + aLine;
+                bChanged = true;
+            }
+        }
+        else
+        {
+            sal_Int32 nCut = 0;
+            if (!aLine.isEmpty() && aLine[0] == '\t')
+                nCut = 1;
+            else
+                while (nCut < TabWidth && nCut < aLine.getLength() && aLine[nCut] == ' ')
+                    ++nCut;
+            if (nCut > 0)
+            {
+                aLine = aLine.copy(nCut);
+                bChanged = true;
+            }
+        }
+        aLines.push_back(aLine);
+    }
+    if (bChanged)
+        ReplaceLines(nFirst, nLast, aLines);
+}
+
+void CodeEditView::GoToLine()
+{
+    if (!GetDrawingArea())
+        return;
+    std::unique_ptr<weld::Builder> xBuilder(
+        Application::CreateBuilder(GetDrawingArea(), u"code/ui/gotolinedialog.ui"_ustr));
+    std::unique_ptr<weld::Dialog> xDialog(xBuilder->weld_dialog(u"GoToLineDialog"_ustr));
+    std::unique_ptr<weld::Entry> xLine(xBuilder->weld_entry(u"line"_ustr));
+    xLine->set_text(OUString::number(m_aCaret.Line + 1));
+    xLine->select_region(0, -1);
+    xLine->grab_focus();
+    if (xDialog->run() != RET_OK)
+        return;
+    const sal_Int32 nLine = xLine->get_text().trim().toInt32();
+    if (nLine < 1)
+        return;
+    xDialog.reset();
+    MoveCaret({ std::min<sal_Int32>(nLine - 1, m_aLines.size() - 1), 0 }, false);
+    ScrollInto(m_aCaret, true);
+    GrabFocus();
+}
+
+// ---- brackets -------------------------------------------------------------
+
+// The bracket at or just before the caret and the one it pairs with.
+bool CodeEditView::FindMatchingBracket(Position& rBracket, Position& rMatch) const
+{
+    const OUString& rLine = m_aLines[m_aCaret.Line];
+    auto bracketAt = [&](sal_Int32 nColumn) -> sal_Unicode
+    {
+        if (nColumn < 0 || nColumn >= rLine.getLength())
+            return 0;
+        const sal_Unicode c = rLine[nColumn];
+        return (c == '(' || c == ')' || c == '[' || c == ']' || c == '{' || c == '}') ? c : 0;
+    };
+    sal_Int32 nColumn = m_aCaret.Column;
+    sal_Unicode cBracket = bracketAt(nColumn);
+    if (!cBracket)
+    {
+        --nColumn;
+        cBracket = bracketAt(nColumn);
+    }
+    if (!cBracket)
+        return false;
+    rBracket = { m_aCaret.Line, nColumn };
+    if (!InCode({ rBracket.Line, rBracket.Column + 1 }))
+        return false;
+    const bool bForward = cBracket == '(' || cBracket == '[' || cBracket == '{';
+    const sal_Unicode cPair = cBracket == '(' ? ')' : cBracket == ')' ? '(' : cBracket == '['   ? ']'
+                              : cBracket == ']' ? '[' : cBracket == '{' ? '}' : '{';
+    sal_Int32 nDepth = 0;
+    sal_Int32 nBudget = 20000; // characters; a bracket far away is not worth the wait
+    sal_Int32 nLine = rBracket.Line;
+    sal_Int32 nPos = rBracket.Column;
+    const sal_Int32 nStep = bForward ? 1 : -1;
+    while (--nBudget >= 0)
+    {
+        nPos += nStep;
+        if (nPos < 0 || nPos >= m_aLines[nLine].getLength())
+        {
+            // on to the next line that has anything in it
+            do
+            {
+                nLine += nStep;
+                if (nLine < 0 || static_cast<size_t>(nLine) >= m_aLines.size())
+                    return false;
+            } while (m_aLines[nLine].isEmpty());
+            nPos = bForward ? 0 : m_aLines[nLine].getLength() - 1;
+        }
+        const sal_Unicode c = m_aLines[nLine][nPos];
+        if ((c != cBracket && c != cPair) || !InCode({ nLine, nPos + 1 }))
+            continue;
+        if (c == cBracket)
+            ++nDepth;
+        else if (nDepth-- == 0)
+        {
+            rMatch = { nLine, nPos };
+            return true;
+        }
+    }
+    return false;
+}
+
+// Typing a bracket or a quote: the pair, with the caret between; typing the
+// closing one where it already is steps over it.  True if the key was used.
+bool CodeEditView::TryAutoClose(sal_Unicode cChar)
+{
+    if (m_bRect || HasSelection())
+        return false;
+    const OUString& rLine = m_aLines[m_aCaret.Line];
+    const sal_Unicode cNext = m_aCaret.Column < rLine.getLength() ? rLine[m_aCaret.Column] : 0;
+    const sal_Unicode cPrev = m_aCaret.Column > 0 ? rLine[m_aCaret.Column - 1] : 0;
+    if ((cChar == ')' || cChar == ']' || cChar == '}' || cChar == '"' || cChar == '\'')
+        && cNext == cChar)
+    {
+        MoveCaret({ m_aCaret.Line, m_aCaret.Column + 1 }, false);
+        return true;
+    }
+    sal_Unicode cClose = 0;
+    switch (cChar)
+    {
+        case '(':
+            cClose = ')';
+            break;
+        case '[':
+            cClose = ']';
+            break;
+        case '{':
+            cClose = '}';
+            break;
+        case '"':
+        case '\'':
+            // a quote after a word is an apostrophe or the end of a string
+            if (!IsWordChar(cPrev) && cPrev != cChar && InCode(m_aCaret))
+                cClose = cChar;
+            break;
+        default:
+            break;
+    }
+    // before a word the pair would only be in the way
+    if (!cClose || IsWordChar(cNext) || (cChar != '"' && cChar != '\'' && !InCode(m_aCaret)))
+        return false;
+    InsertText(OUString(cChar) + OUString(cClose), false);
+    MoveCaret({ m_aCaret.Line, m_aCaret.Column - 1 }, false);
+    return true;
+}
+
+OUString CodeEditView::WordAtCaret() const
+{
+    if (m_bRect || HasSelection())
+        return OUString();
+    const OUString& rLine = m_aLines[m_aCaret.Line];
+    sal_Int32 nStart = std::min(m_aCaret.Column, rLine.getLength());
+    sal_Int32 nEnd = nStart;
+    while (nStart > 0 && IsWordChar(rLine[nStart - 1]))
+        --nStart;
+    while (nEnd < rLine.getLength() && IsWordChar(rLine[nEnd]))
+        ++nEnd;
+    if (nEnd - nStart < 2 || rtl::isAsciiDigit(rLine[nStart]))
+        return OUString();
+    return rLine.copy(nStart, nEnd - nStart);
 }
 
 // ---- diagnostics ----------------------------------------------------------
@@ -2167,6 +2561,48 @@ void CodeEditView::Paint(vcl::RenderContext& rRenderContext, const tools::Rectan
             if (nRight > nX)
                 rRenderContext.DrawRect(tools::Rectangle(
                     Point(nX, nLine * m_nLineHeight - nTop), Size(nRight - nX, m_nLineHeight)));
+        }
+    }
+
+    // the other places of the word under the caret, and the bracket pair
+    {
+        Color aMark = rStyle.GetHighlightColor();
+        aMark.Merge(rStyle.GetFieldColor(), 40);
+        rRenderContext.SetFillColor(aMark);
+        const OUString aWord = WordAtCaret();
+        if (!aWord.isEmpty() && InCode(m_aCaret))
+            for (sal_Int32 nLine = nFirst; nLine <= nLast; ++nLine)
+            {
+                const OUString& rLine = m_aLines[nLine];
+                for (sal_Int32 nAt = rLine.indexOf(aWord); nAt >= 0;
+                     nAt = rLine.indexOf(aWord, nAt + aWord.getLength()))
+                {
+                    const sal_Int32 nEnd = nAt + aWord.getLength();
+                    if ((nAt > 0 && IsWordChar(rLine[nAt - 1]))
+                        || (nEnd < rLine.getLength() && IsWordChar(rLine[nEnd])))
+                        continue;
+                    const tools::Long nX = std::max(ColumnX(rLine, nAt), nGutter);
+                    const tools::Long nRight = ColumnX(rLine, nEnd);
+                    if (nRight > nX)
+                        rRenderContext.DrawRect(tools::Rectangle(
+                            Point(nX, nLine * m_nLineHeight - nTop), Size(nRight - nX, m_nLineHeight)));
+                }
+            }
+        Position aBracket, aMatch;
+        if (!m_bRect && !HasSelection() && FindMatchingBracket(aBracket, aMatch))
+        {
+            Color aPair = rStyle.GetHighlightColor();
+            aPair.Merge(rStyle.GetFieldColor(), 90);
+            rRenderContext.SetFillColor(aPair);
+            for (const Position& rAt : { aBracket, aMatch })
+                if (rAt.Line >= nFirst && rAt.Line <= nLast)
+                {
+                    const OUString& rLine = m_aLines[rAt.Line];
+                    const tools::Long nX = ColumnX(rLine, rAt.Column);
+                    rRenderContext.DrawRect(tools::Rectangle(
+                        Point(nX, rAt.Line * m_nLineHeight - nTop),
+                        Size(ColumnX(rLine, rAt.Column + 1) - nX, m_nLineHeight)));
+                }
         }
     }
 

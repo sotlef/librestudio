@@ -269,6 +269,21 @@ private:
     void ShiftDiagnostics(const Range& rRange, const OUString& rNewText);
     void ApplyAsync();
 
+    // line commands
+    void LineSpan(sal_Int32& rFirst, sal_Int32& rLast) const;
+    void ReplaceLines(sal_Int32 nFirst, sal_Int32 nLast, const std::vector<OUString>& rLines);
+    void ToggleComment();
+    void DuplicateLines();
+    void DeleteLines();
+    void MoveLines(bool bUp);
+    void IndentLines(bool bOut);
+    void GoToLine();
+    // brackets
+    bool FindMatchingBracket(Position& rBracket, Position& rMatch) const;
+    bool TryAutoClose(sal_Unicode cChar);
+    // the word under the caret, for highlighting its other occurrences
+    OUString WordAtCaret() const;
+
     // completion
     bool IsWordChar(sal_Unicode c) const;
     Position WordStart(const Position& rPosition) const;

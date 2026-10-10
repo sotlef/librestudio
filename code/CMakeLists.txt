@@ -425,6 +425,7 @@ set(CODE_UI_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/code/ui/startwindow.ui"
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/code/ui/windowsdialog.ui"
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/code/ui/newbranchdialog.ui"
+    "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/code/ui/gotolinedialog.ui"
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/code/ui/optionsdialog.ui"
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/code/ui/optionspage_editorfont.ui"
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/code/ui/optionspage_environment.ui"
