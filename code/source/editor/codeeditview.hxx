@@ -11,6 +11,7 @@
 
 #include <com/sun/star/code/core/Position.hpp>
 #include <com/sun/star/code/complete/CompletionItem.hpp>
+#include <com/sun/star/code/complete/Signature.hpp>
 #include <com/sun/star/code/debug/XBreakpointListener.hpp>
 #include <com/sun/star/code/core/Range.hpp>
 #include <com/sun/star/code/core/Severity.hpp>
@@ -302,6 +303,20 @@ private:
     void MoveCompletionSelection(sal_Int32 nDelta);
     tools::Rectangle CompletionRect() const;
 
+    // signature help: the parameters of the call the caret is in
+    struct CallAtCaret
+    {
+        Position aParen;      // the call's opening parenthesis
+        Position aAsk;        // where the provider is asked: just after the paren
+        sal_Int32 nParameter; // the one being typed (commas before the caret)
+    };
+    bool FindCall(CallAtCaret& rCall) const;
+    void RequestSignatureHelp();
+    void UpdateSignatureHelp();
+    void CloseSignatureHelp();
+    tools::Rectangle SignatureRect() const;
+    size_t SignatureShown() const;
+
     css::uno::Reference<css::code::document::XTextDocument> m_xDocument;
     std::unique_ptr<weld::ScrolledWindow> m_xScroll;
     std::unique_ptr<weld::Scrollbar> m_xHScroll;
@@ -376,6 +391,12 @@ private:
     std::vector<size_t> m_aCompShown; // indices into m_aCompAll
     size_t m_nCompSelected = 0;
     size_t m_nCompTop = 0;
+
+    bool m_bSigActive = false;
+    sal_uInt64 m_nSigTicket = 0;
+    Position m_aSigParen;       // the call the help is for
+    sal_Int32 m_nSigParameter = 0;
+    std::vector<css::code::complete::Signature> m_aSignatures;
 };
 }
 

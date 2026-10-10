@@ -26,6 +26,9 @@
 #include <com/sun/star/code/complete/CompletionItemKind.hpp>
 #include <com/sun/star/code/complete/CompletionRequest.hpp>
 #include <com/sun/star/code/complete/CompletionResult.hpp>
+#include <com/sun/star/code/complete/Signature.hpp>
+#include <com/sun/star/code/complete/SignatureHelp.hpp>
+#include <com/sun/star/code/complete/SignatureParameter.hpp>
 #include <com/sun/star/code/complete/XCompletionProvider.hpp>
 #include <com/sun/star/code/complete/theCompletionController.hpp>
 #include <com/sun/star/code/core/XPlugin.hpp>
@@ -36,6 +39,7 @@
 #include <cppuhelper/implbase.hxx>
 #include <cppuhelper/supportsservice.hxx>
 #include <osl/file.hxx>
+#include <rtl/character.hxx>
 #include <rtl/ustrbuf.hxx>
 #include <sal/log.hxx>
 
@@ -326,6 +330,79 @@ void AppendChunks(CXCompletionString xString, OUStringBuffer& rLabel, Completion
     }
 }
 
+// The label of an overload candidate -- "int add(int a, int b)" -- and where
+// its parameters stand in it.  A parameter is a placeholder chunk; one with a
+// default argument is inside an optional chunk.
+void AppendSignature(CXCompletionString xString, OUStringBuffer& rLabel,
+                     std::vector<SignatureParameter>& rParameters)
+{
+    const unsigned nChunks = clang_getNumCompletionChunks(xString);
+    for (unsigned i = 0; i < nChunks; ++i)
+    {
+        const CXCompletionChunkKind eChunk = clang_getCompletionChunkKind(xString, i);
+        if (eChunk == CXCompletionChunk_Optional)
+        {
+            AppendSignature(clang_getCompletionChunkCompletionString(xString, i), rLabel,
+                            rParameters);
+            continue;
+        }
+        const OUString aText
+            = OUString::fromUtf8(Spelling(clang_getCompletionChunkText(xString, i)));
+        if (eChunk == CXCompletionChunk_ResultType)
+        {
+            rLabel.append(aText + " ");
+            continue;
+        }
+        if (eChunk == CXCompletionChunk_Placeholder || eChunk == CXCompletionChunk_CurrentParameter)
+        {
+            SignatureParameter aParameter;
+            aParameter.Start = rLabel.getLength();
+            rLabel.append(aText);
+            aParameter.End = rLabel.getLength();
+            rParameters.push_back(aParameter);
+            continue;
+        }
+        if (eChunk == CXCompletionChunk_Informative)
+            continue;
+        rLabel.append(aText);
+    }
+}
+
+// The name of the function a call's "(" follows, and where that name begins:
+// the request stands just after the parenthesis.  False for what is not a
+// plain name (the end of a template argument list, say).
+bool NameBeforeParenthesis(const CompletionRequest& rRequest, core::Position& rNameStart,
+                           OUString& rName)
+{
+    sal_Int32 nLineStart = 0;
+    for (sal_Int32 n = 0; n < rRequest.Position.Line; ++n)
+    {
+        nLineStart = rRequest.Text.indexOf('\n', nLineStart);
+        if (nLineStart < 0)
+            return false;
+        ++nLineStart;
+    }
+    sal_Int32 nEnd = rRequest.Text.indexOf('\n', nLineStart);
+    if (nEnd < 0)
+        nEnd = rRequest.Text.getLength();
+    const std::u16string_view aLine
+        = std::u16string_view(rRequest.Text).substr(nLineStart, nEnd - nLineStart);
+    sal_Int32 nPos = rRequest.Position.Column - 1; // the "("
+    if (nPos < 0 || nPos >= static_cast<sal_Int32>(aLine.size()) || aLine[nPos] != '(')
+        return false;
+    while (nPos > 0 && (aLine[nPos - 1] == ' ' || aLine[nPos - 1] == '\t'))
+        --nPos;
+    const sal_Int32 nNameEnd = nPos;
+    const auto isWord = [](sal_Unicode c) { return c == '_' || rtl::isAsciiAlphanumeric(c) || c > 0x7F; };
+    while (nPos > 0 && isWord(aLine[nPos - 1]))
+        --nPos;
+    if (nPos == nNameEnd)
+        return false;
+    rName = OUString(aLine.substr(nPos, nNameEnd - nPos));
+    rNameStart = { rRequest.Position.Line, nPos };
+    return true;
+}
+
 // zero-padded, so that the lexicographic order of SortText is the numeric
 // order of libclang's priority (smaller is better, and it fits in 5 digits)
 OUString SortTextOf(unsigned nPriority)
@@ -353,8 +430,13 @@ public:
     }
     sal_Bool SAL_CALL supports(const OUString& rUrl) override;
     CompletionResult SAL_CALL complete(const CompletionRequest& rRequest) override;
+    SignatureHelp SAL_CALL getSignatureHelp(const CompletionRequest& rRequest) override;
 
 private:
+    // the results of asking libclang what may stand at the request's place;
+    // null if it cannot.  Called with m_aMutex held, the caller disposes them.
+    CXCodeCompleteResults* Ask(const CompletionRequest& rRequest, std::unique_lock<std::mutex>& rGuard);
+
     // the cached unit for this file and these arguments, parsing if there is
     // none; null if parsing failed.  Called with m_aMutex held.
     CachedUnit* GetUnit(const std::string& rFile, const std::string& rText,
@@ -408,11 +490,10 @@ CachedUnit* ClangCompletionProvider::GetUnit(const std::string& rFile, const std
     return m_aUnits.front().get();
 }
 
-CompletionResult ClangCompletionProvider::complete(const CompletionRequest& rRequest)
+CXCodeCompleteResults* ClangCompletionProvider::Ask(const CompletionRequest& rRequest,
+                                                    std::unique_lock<std::mutex>& rGuard)
 {
-    CompletionResult aResult;
-    aResult.Incomplete = false;
-
+    (void)rGuard; // the proof that the mutex is held
     const std::string aFile = ToPath(rRequest.Url);
     std::string aText;
     if (rRequest.Text.isEmpty())
@@ -435,10 +516,9 @@ CompletionResult ClangCompletionProvider::complete(const CompletionRequest& rReq
                                                            << rException.Message);
     }
 
-    std::unique_lock aGuard(m_aMutex);
     CachedUnit* pUnit = GetUnit(aFile, aText, aBuildArguments);
     if (!pUnit)
-        return aResult;
+        return nullptr;
 
     const Lines aLines(aText);
     const unsigned nLine = static_cast<unsigned>(rRequest.Position.Line) + 1;
@@ -449,11 +529,105 @@ CompletionResult ClangCompletionProvider::complete(const CompletionRequest& rReq
                                clang_defaultCodeCompleteOptions() | CXCodeComplete_IncludeMacros
                                    | CXCodeComplete_IncludeBriefComments);
     if (!pResults)
-    {
         SAL_WARN("code.clang", "libclang cannot complete in " << rRequest.Url << " at " << nLine
                                                               << ":" << nColumn);
-        return aResult;
+    return pResults;
+}
+
+SignatureHelp ClangCompletionProvider::getSignatureHelp(const CompletionRequest& rRequest)
+{
+    SignatureHelp aHelp;
+    std::unique_lock aGuard(m_aMutex);
+    CXCodeCompleteResults* pResults = Ask(rRequest, aGuard);
+    if (!pResults)
+        return aHelp;
+
+    // asked just after the opening parenthesis, where libclang offers the
+    // candidates of the call (and nothing of the kind anywhere else)
+    struct Candidate
+    {
+        Signature aSignature;
+        unsigned nPriority;
+    };
+    std::vector<Candidate> aCandidates;
+    for (unsigned i = 0; i < pResults->NumResults; ++i)
+    {
+        const CXCompletionResult& rCandidate = pResults->Results[i];
+        if (rCandidate.CursorKind != CXCursor_OverloadCandidate)
+            continue;
+        Candidate aCandidateOut;
+        OUStringBuffer aLabel;
+        std::vector<SignatureParameter> aParameters;
+        AppendSignature(rCandidate.CompletionString, aLabel, aParameters);
+        aCandidateOut.aSignature.Label = aLabel.makeStringAndClear();
+        aCandidateOut.aSignature.Parameters = comphelper::containerToSequence(aParameters);
+        aCandidateOut.aSignature.Documentation = OUString::fromUtf8(
+            Spelling(clang_getCompletionBriefComment(rCandidate.CompletionString)));
+        aCandidateOut.nPriority = clang_getCompletionPriority(rCandidate.CompletionString);
+        if (!aCandidateOut.aSignature.Label.isEmpty())
+            aCandidates.push_back(std::move(aCandidateOut));
     }
+    clang_disposeCodeCompleteResults(pResults);
+
+    // A function declared with a type libclang cannot resolve (a header not
+    // found, say) is no overload candidate, though it is among the proposals
+    // of its name: the signatures are then taken from those.
+    if (aCandidates.empty())
+    {
+        CompletionRequest aByName = rRequest;
+        OUString aName;
+        if (NameBeforeParenthesis(rRequest, aByName.Position, aName))
+            if (CXCodeCompleteResults* pNames = Ask(aByName, aGuard))
+            {
+                for (unsigned i = 0; i < pNames->NumResults; ++i)
+                {
+                    const CXCompletionResult& rName = pNames->Results[i];
+                    if (rName.CursorKind != CXCursor_FunctionDecl
+                        && rName.CursorKind != CXCursor_CXXMethod
+                        && rName.CursorKind != CXCursor_FunctionTemplate
+                        && rName.CursorKind != CXCursor_Constructor)
+                        continue;
+                    if (clang_getCompletionAvailability(rName.CompletionString)
+                        == CXAvailability_NotAvailable)
+                        continue;
+                    Candidate aCandidateOut;
+                    OUStringBuffer aLabel;
+                    std::vector<SignatureParameter> aParameters;
+                    AppendSignature(rName.CompletionString, aLabel, aParameters);
+                    // the typed text is the name; a proposal of another name is not it
+                    const sal_Int32 nAt = aLabel.toString().indexOf(OUString(aName + "("));
+                    if (nAt < 0 || (nAt > 0 && aLabel[nAt - 1] != ' '))
+                        continue;
+                    aCandidateOut.aSignature.Label = aLabel.makeStringAndClear();
+                    aCandidateOut.aSignature.Parameters = comphelper::containerToSequence(aParameters);
+                    aCandidateOut.aSignature.Documentation = OUString::fromUtf8(
+                        Spelling(clang_getCompletionBriefComment(rName.CompletionString)));
+                    aCandidateOut.nPriority = clang_getCompletionPriority(rName.CompletionString);
+                    aCandidates.push_back(std::move(aCandidateOut));
+                }
+                clang_disposeCodeCompleteResults(pNames);
+            }
+    }
+
+    std::stable_sort(aCandidates.begin(), aCandidates.end(),
+                     [](const Candidate& rA, const Candidate& rB)
+                     { return rA.nPriority < rB.nPriority; });
+    std::vector<Signature> aSignatures;
+    for (Candidate& rCandidate : aCandidates)
+        aSignatures.push_back(std::move(rCandidate.aSignature));
+    aHelp.Signatures = comphelper::containerToSequence(aSignatures);
+    return aHelp;
+}
+
+CompletionResult ClangCompletionProvider::complete(const CompletionRequest& rRequest)
+{
+    CompletionResult aResult;
+    aResult.Incomplete = false;
+
+    std::unique_lock aGuard(m_aMutex);
+    CXCodeCompleteResults* pResults = Ask(rRequest, aGuard);
+    if (!pResults)
+        return aResult;
 
     std::vector<CompletionItem> aItems;
     aItems.reserve(pResults->NumResults);

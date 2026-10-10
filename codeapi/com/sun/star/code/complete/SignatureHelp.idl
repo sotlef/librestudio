@@ -1,0 +1,22 @@
+/* -*- Mode: C++; tab-width: 4; indent-tabs-mode: nil; c-basic-offset: 4 -*- */
+/*
+ * This file is part of the LibreStudio project.
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/.
+ */
+
+module com { module sun { module star { module code { module complete {
+
+/** The answer to a signature help request: the signatures that may be meant by
+    the call the caret is in, the provider's likeliest first.  Which parameter
+    is being typed is not here; the editor counts the commas as the user types. */
+struct SignatureHelp
+{
+    sequence< ::com::sun::star::code::complete::Signature > Signatures;
+};
+
+}; }; }; }; };
+
+/* vim:set shiftwidth=4 softtabstop=4 expandtab: */

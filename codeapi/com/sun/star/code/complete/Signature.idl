@@ -1,0 +1,25 @@
+/* -*- Mode: C++; tab-width: 4; indent-tabs-mode: nil; c-basic-offset: 4 -*- */
+/*
+ * This file is part of the LibreStudio project.
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/.
+ */
+
+module com { module sun { module star { module code { module complete {
+
+/** One way to call a function: the overloads of a call are several of these. */
+struct Signature
+{
+    /** the whole of it, e.g. "int add(int a, int b)" */
+    string Label;
+    /** the brief documentation comment of the function, where the source has one */
+    string Documentation;
+    /** the parameters, in order, as ranges of Label */
+    sequence< ::com::sun::star::code::complete::SignatureParameter > Parameters;
+};
+
+}; }; }; }; };
+
+/* vim:set shiftwidth=4 softtabstop=4 expandtab: */

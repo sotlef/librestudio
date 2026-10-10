@@ -9,6 +9,7 @@
 
 #include <com/sun/star/code/complete/CompletionRequest.hpp>
 #include <com/sun/star/code/complete/CompletionResult.hpp>
+#include <com/sun/star/code/complete/SignatureHelp.hpp>
 #include <com/sun/star/code/complete/XCompletionController.hpp>
 #include <com/sun/star/code/complete/XCompletionProvider.hpp>
 #include <com/sun/star/lang/IllegalArgumentException.hpp>
@@ -44,6 +45,7 @@ public:
     void SAL_CALL unregisterProvider(const OUString& rName) override;
     uno::Sequence<uno::Reference<XCompletionProvider>> SAL_CALL getProviders() override;
     CompletionResult SAL_CALL complete(const CompletionRequest& rRequest) override;
+    SignatureHelp SAL_CALL getSignatureHelp(const CompletionRequest& rRequest) override;
 
     // XServiceInfo
     OUString SAL_CALL getImplementationName() override
@@ -113,6 +115,32 @@ CompletionResult CompletionController::complete(const CompletionRequest& rReques
     CompletionResult aNone;
     aNone.Incomplete = false;
     return aNone;
+}
+
+SignatureHelp CompletionController::getSignatureHelp(const CompletionRequest& rRequest)
+{
+    std::vector<uno::Reference<XCompletionProvider>> aProviders;
+    {
+        std::unique_lock aGuard(m_aMutex);
+        throwIfDisposed(aGuard);
+        aProviders = m_aProviders;
+    }
+    for (const auto& xProvider : aProviders)
+    {
+        try
+        {
+            if (!xProvider->supports(rRequest.Url))
+                continue;
+            return xProvider->getSignatureHelp(rRequest);
+        }
+        catch (const uno::Exception& rException)
+        {
+            SAL_WARN("code.services", "signature help of " << rRequest.Url
+                                                           << " failed: " << rException.Message);
+            break;
+        }
+    }
+    return SignatureHelp();
 }
 
 void CompletionController::disposing(std::unique_lock<std::mutex>& rGuard)

@@ -27,6 +27,7 @@
 #include <boost/property_tree/json_parser.hpp>
 #include <boost/property_tree/ptree.hpp>
 
+#include <algorithm>
 #include <map>
 #include <mutex>
 #include <set>
@@ -156,6 +157,69 @@ Arguments UsefulArguments(const std::vector<std::string>& rWords, const OUString
     return aResult;
 }
 
+// ---- the File API ---------------------------------------------------------
+// A CMake project that does not export a compile_commands.json is still
+// described by cmake's own reply (cmake-file-api(7)), which the project
+// already asks for: per target, the compile groups with flags, definitions
+// and include directories, and the sources each group compiles.
+
+bool IsReplyIndex(const OUString& rKey) { return rKey.indexOf("/.cmake/api/v1/reply/index-") > 0; }
+
+bool ReadJsonFile(const OUString& rUrl, pt::ptree& rTree)
+{
+    try
+    {
+        const OString aPath = OUStringToOString(ToSystemPath(rUrl), RTL_TEXTENCODING_UTF8);
+        pt::read_json(std::string(aPath.getStr(), aPath.getLength()), rTree);
+        return true;
+    }
+    catch (const std::exception& rException)
+    {
+        SAL_WARN("code.services", "cannot read " << rUrl << ": " << rException.what());
+        return false;
+    }
+}
+
+// the newest index-*.json of a reply directory (their names sort by time)
+OUString NewestReplyIndex(const OUString& rReplyUrl)
+{
+    osl::Directory aDirectory(rReplyUrl);
+    if (aDirectory.open() != osl::FileBase::E_None)
+        return OUString();
+    OUString aNewest;
+    osl::DirectoryItem aItem;
+    while (aDirectory.getNextItem(aItem) == osl::FileBase::E_None)
+    {
+        osl::FileStatus aStatus(osl_FileStatus_Mask_FileName);
+        if (aItem.getFileStatus(aStatus) != osl::FileBase::E_None)
+            continue;
+        const OUString aName = aStatus.getFileName();
+        if (aName.startsWith("index-") && aName.endsWith(".json") && aName > aNewest)
+            aNewest = aName;
+    }
+    return aNewest.isEmpty() ? aNewest : rReplyUrl + "/" + aNewest;
+}
+
+std::vector<std::string> GroupWords(const pt::ptree& rGroup)
+{
+    std::vector<std::string> aWords{ "compiler" }; // [0] is the compiler
+    if (auto oFragments = rGroup.get_child_optional("compileCommandFragments"))
+        for (const auto& rFragment : *oFragments)
+            for (std::string& rWord : SplitCommand(rFragment.second.get<std::string>("fragment", "")))
+                aWords.push_back(std::move(rWord));
+    if (auto oDefines = rGroup.get_child_optional("defines"))
+        for (const auto& rDefine : *oDefines)
+            aWords.push_back("-D" + rDefine.second.get<std::string>("define", ""));
+    if (auto oIncludes = rGroup.get_child_optional("includes"))
+        for (const auto& rInclude : *oIncludes)
+        {
+            // one word, so that the path is not taken for a source file
+            aWords.push_back((rInclude.second.get<bool>("isSystem", false) ? "-isystem" : "-I")
+                             + rInclude.second.get<std::string>("path", ""));
+        }
+    return aWords;
+}
+
 class CompileCommandProvider final
     : public comphelper::WeakComponentImplHelper<XCompileCommandProvider, lang::XServiceInfo>
 {
@@ -182,6 +246,7 @@ public:
 private:
     std::vector<OUString> CandidateFiles(const OUString& rUrl);
     const Database* Load(const OUString& rJsonUrl); // lock held
+    static void LoadReply(const OUString& rIndexUrl, Database& rDatabase);
     static sal_uInt64 ModifiedOf(const OUString& rUrl);
 
     uno::Reference<uno::XComponentContext> m_xContext;
@@ -231,7 +296,95 @@ std::vector<OUString> CompileCommandProvider::CandidateFiles(const OUString& rUr
                                        OUString(rRoot + "/build/compile_commands.json") })
             if (aSeen.insert(rName).second)
                 aFiles.push_back(rName);
+
+    // the build trees cmake described: <root>, <root>/build, <root>/build/*;
+    // the most recently configured first
+    std::vector<std::pair<sal_uInt64, OUString>> aReplies;
+    const auto addReply = [&](const OUString& rBuildUrl)
+    {
+        const OUString aIndex = NewestReplyIndex(rBuildUrl + "/.cmake/api/v1/reply");
+        if (!aIndex.isEmpty() && aSeen.insert(aIndex).second)
+            aReplies.emplace_back(ModifiedOf(aIndex), aIndex);
+    };
+    for (const OUString& rRoot : aRoots)
+    {
+        addReply(rRoot);
+        addReply(rRoot + "/build");
+        osl::Directory aBuilds(rRoot + "/build");
+        if (aBuilds.open() != osl::FileBase::E_None)
+            continue;
+        osl::DirectoryItem aItem;
+        while (aBuilds.getNextItem(aItem) == osl::FileBase::E_None)
+        {
+            osl::FileStatus aStatus(osl_FileStatus_Mask_FileName | osl_FileStatus_Mask_Type);
+            if (aItem.getFileStatus(aStatus) == osl::FileBase::E_None
+                && aStatus.getFileType() == osl::FileStatus::Directory)
+                addReply(rRoot + "/build/" + aStatus.getFileName());
+        }
+    }
+    std::stable_sort(aReplies.begin(), aReplies.end(),
+                     [](const auto& rA, const auto& rB) { return rA.first > rB.first; });
+    for (auto& rReply : aReplies)
+        aFiles.push_back(std::move(rReply.second));
     return aFiles;
+}
+
+void CompileCommandProvider::LoadReply(const OUString& rIndexUrl, Database& rDatabase)
+{
+    const OUString aReplyUrl = DirectoryOf(rIndexUrl);
+    pt::ptree aIndex;
+    if (!ReadJsonFile(rIndexUrl, aIndex) || !aIndex.get_child_optional("objects"))
+        return;
+    std::string aModelFile;
+    for (const auto& rObject : aIndex.get_child("objects"))
+        if (rObject.second.get<std::string>("kind", "") == "codemodel")
+            aModelFile = rObject.second.get<std::string>("jsonFile", "");
+    pt::ptree aModel;
+    if (aModelFile.empty() || !ReadJsonFile(aReplyUrl + "/" + FromUtf8(aModelFile), aModel))
+        return;
+    const OUString aSourceRoot = ToUrl(FromUtf8(aModel.get<std::string>("paths.source", "")));
+    const OUString aBuildRoot = ToUrl(FromUtf8(aModel.get<std::string>("paths.build", "")));
+    if (aSourceRoot.isEmpty() || aBuildRoot.isEmpty())
+        return;
+    const auto oConfigurations = aModel.get_child_optional("configurations");
+    if (!oConfigurations)
+        return;
+    for (const auto& rConfiguration : *oConfigurations)
+    {
+        const auto oTargets = rConfiguration.second.get_child_optional("targets");
+        if (!oTargets)
+            continue;
+        for (const auto& rTargetRef : *oTargets)
+        {
+            pt::ptree aTarget;
+            if (!ReadJsonFile(aReplyUrl + "/" + FromUtf8(rTargetRef.second.get<std::string>("jsonFile", "")),
+                              aTarget))
+                continue;
+            const auto oGroups = aTarget.get_child_optional("compileGroups");
+            const auto oSources = aTarget.get_child_optional("sources");
+            if (!oGroups || !oSources)
+                continue;
+            OUString aDirectory;
+            osl::FileBase::getAbsoluteFileURL(
+                aBuildRoot + "/", FromUtf8(aTarget.get<std::string>("paths.build", ".")), aDirectory);
+            std::vector<Arguments> aGroups;
+            for (const auto& rGroup : *oGroups)
+                aGroups.push_back(UsefulArguments(GroupWords(rGroup.second), aDirectory));
+            for (const auto& rSource : *oSources)
+            {
+                const auto oIndex = rSource.second.get_optional<size_t>("compileGroupIndex");
+                if (!oIndex || *oIndex >= aGroups.size())
+                    continue; // not compiled
+                OUString aFileUrl;
+                osl::FileBase::getAbsoluteFileURL(
+                    aSourceRoot + "/", FromUtf8(rSource.second.get<std::string>("path", "")), aFileUrl);
+                if (aFileUrl.isEmpty())
+                    continue;
+                rDatabase.aByFile.try_emplace(aFileUrl, aGroups[*oIndex]);
+                rDatabase.aSiblings.try_emplace(DirectoryOf(aFileUrl), aFileUrl);
+            }
+        }
+    }
 }
 
 const Database* CompileCommandProvider::Load(const OUString& rJsonUrl)
@@ -248,6 +401,15 @@ const Database* CompileCommandProvider::Load(const OUString& rJsonUrl)
 
     Database aDatabase;
     aDatabase.nModified = nModified;
+    if (IsReplyIndex(rJsonUrl))
+    {
+        // a newer configure run leaves an index of a new name: the old ones go
+        const OUString aReplyUrl = DirectoryOf(rJsonUrl) + "/";
+        std::erase_if(m_aDatabases, [&](const auto& rEntry)
+                      { return rEntry.first != rJsonUrl && rEntry.first.startsWith(aReplyUrl); });
+        LoadReply(rJsonUrl, aDatabase);
+        return &(m_aDatabases[rJsonUrl] = std::move(aDatabase));
+    }
     try
     {
         const OUString aPath = ToSystemPath(rJsonUrl);

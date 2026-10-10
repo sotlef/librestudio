@@ -11,6 +11,7 @@
 
 #include <com/sun/star/code/complete/CompletionRequest.hpp>
 #include <com/sun/star/code/complete/CompletionResult.hpp>
+#include <com/sun/star/code/complete/SignatureHelp.hpp>
 #include <com/sun/star/code/complete/XCompletionController.hpp>
 #include <com/sun/star/code/complete/theCompletionController.hpp>
 #include <com/sun/star/code/debug/Breakpoint.hpp>
@@ -154,6 +155,10 @@ struct CodeEditView::Async
     sal_uInt64 nCompTicket = 0;
     Position aCompStart;
     css::code::complete::CompletionResult aComp;
+    bool bSig = false;
+    sal_uInt64 nSigTicket = 0;
+    Position aSigParen;
+    css::code::complete::SignatureHelp aSig;
 };
 
 namespace
@@ -870,6 +875,7 @@ void CodeEditView::ReplaceRange(const css::code::core::Range& rRange, const OUSt
 
 void CodeEditView::CaretMoved()
 {
+    UpdateSignatureHelp();
     ResetBlink();
     NotifyStatus();
     if (m_aViewChangedHdl)
@@ -1587,6 +1593,17 @@ bool CodeEditView::HandleKey(const KeyEvent& rEvent)
     }
     else if (nKey == KEY_ESCAPE && !bCtrl && m_bCompPending)
         CloseCompletion();
+    if (nKey == KEY_ESCAPE && !bCtrl && m_bSigActive)
+    {
+        CloseSignatureHelp();
+        return true;
+    }
+    // Ctrl+Shift+Space asks for the parameters of the call by hand
+    if (bCtrl && bShift && !rCode.IsMod2() && nKey == KEY_SPACE)
+    {
+        RequestSignatureHelp();
+        return true;
+    }
     if (nKey == KEY_F9 && !bCtrl && !bShift && !rCode.IsMod2())
     {
         ToggleBreakpointAt(m_aCaret.Line);
@@ -1772,7 +1789,11 @@ bool CodeEditView::HandleKey(const KeyEvent& rEvent)
     if (cChar >= 32 && cChar != 127)
     {
         if (TryAutoClose(cChar))
+        {
+            if (cChar == '(')
+                RequestSignatureHelp();
             return true;
+        }
         InsertText(OUString(cChar), true);
         CompletionAfterTyping(cChar);
         return true;
@@ -2319,7 +2340,10 @@ void CodeEditView::StartDiagnostics()
 // Main thread: takes what the threads left.
 void CodeEditView::ApplyAsync()
 {
-    bool bDiag, bComp;
+    bool bDiag, bComp, bSig;
+    sal_uInt64 nSigTicket;
+    Position aSigParen;
+    css::code::complete::SignatureHelp aSig;
     sal_Int32 nDiagVersion;
     std::vector<Diagnostic> aDiag;
     sal_uInt64 nTicket;
@@ -2334,6 +2358,24 @@ void CodeEditView::ApplyAsync()
         nTicket = m_xAsync->nCompTicket;
         aStart = m_xAsync->aCompStart;
         aComp = std::move(m_xAsync->aComp);
+        bSig = std::exchange(m_xAsync->bSig, false);
+        nSigTicket = m_xAsync->nSigTicket;
+        aSigParen = m_xAsync->aSigParen;
+        aSig = std::move(m_xAsync->aSig);
+    }
+    if (bSig && nSigTicket == m_nSigTicket)
+    {
+        CallAtCaret aCall;
+        // still in the call it was asked for
+        if (aSig.Signatures.hasElements() && FindCall(aCall) && aCall.aParen.Line == aSigParen.Line
+            && aCall.aParen.Column == aSigParen.Column)
+        {
+            m_aSignatures.assign(aSig.Signatures.begin(), aSig.Signatures.end());
+            m_aSigParen = aSigParen;
+            m_nSigParameter = aCall.nParameter;
+            m_bSigActive = true;
+            Invalidate();
+        }
     }
     if (bDiag)
     {
@@ -2537,6 +2579,8 @@ void CodeEditView::CompletionAfterTyping(sal_Unicode cChar)
     CloseCompletion();
     if (bTrigger && InCode(m_aCaret))
         RequestCompletion(m_aCaret, false);
+    if (cChar == ',' || cChar == '(')
+        RequestSignatureHelp();
 }
 
 void CodeEditView::AcceptCompletion()
@@ -2582,6 +2626,175 @@ tools::Rectangle CodeEditView::CompletionRect() const
     tools::Long nY = (m_aCompStart.Line + 1) * m_nLineHeight - nTop;
     if (nY + nHeight > aSize.Height() && nY - m_nLineHeight - nHeight >= 0)
         nY -= m_nLineHeight + nHeight; // above the line
+    return tools::Rectangle(Point(nX, nY), Size(nWidth, nHeight));
+}
+
+// ---- signature help ------------------------------------------------------
+
+// The call the caret stands in: the nearest opening parenthesis before it
+// that is not closed by then, outside comments and strings, with the
+// function's name before it.
+bool CodeEditView::FindCall(CallAtCaret& rCall) const
+{
+    sal_Int32 nLine = m_aCaret.Line;
+    sal_Int32 nPos = m_aCaret.Column;
+    sal_Int32 nDepth = 0;
+    sal_Int32 nCommas = 0;
+    sal_Int32 nBudget = 4000;
+    while (--nBudget >= 0)
+    {
+        --nPos;
+        if (nPos < 0)
+        {
+            // on to the previous line
+            if (--nLine < 0)
+                return false;
+            nPos = m_aLines[nLine].getLength();
+            continue;
+        }
+        const sal_Unicode c = m_aLines[nLine][nPos];
+        if (c != '(' && c != ')' && c != '[' && c != ']' && c != '{' && c != '}' && c != ','
+            && c != ';')
+            continue;
+        if (!InCode({ nLine, nPos + 1 }))
+            continue;
+        if (c == ')' || c == ']' || c == '}')
+            ++nDepth;
+        else if (c == ',')
+        {
+            if (nDepth == 0)
+                ++nCommas;
+        }
+        else if (c == ';')
+        {
+            if (nDepth == 0)
+                return false;
+        }
+        else if (nDepth > 0)
+            --nDepth;
+        else if (c != '(')
+            return false; // an opening bracket or brace that is not a call's
+        else
+        {
+            // the function's name: a word, or a template's end, before it
+            sal_Int32 nBefore = nPos - 1;
+            while (nBefore >= 0 && (m_aLines[nLine][nBefore] == ' ' || m_aLines[nLine][nBefore] == '\t'))
+                --nBefore;
+            if (nBefore < 0 || (!IsWordChar(m_aLines[nLine][nBefore]) && m_aLines[nLine][nBefore] != '>'))
+                return false;
+            rCall.aParen = { nLine, nPos };
+            rCall.aAsk = Position{ nLine, nPos + 1 }; // just after the parenthesis
+            rCall.nParameter = nCommas;
+            return true;
+        }
+    }
+    return false;
+}
+
+void CodeEditView::RequestSignatureHelp()
+{
+    CallAtCaret aCall;
+    if (m_bRect || !FindCall(aCall))
+        return;
+    const sal_uInt64 nTicket = ++m_nSigTicket;
+    OUString aUrl, aText;
+    try
+    {
+        aUrl = m_xDocument->getUrl();
+        aText = m_xDocument->getText();
+    }
+    catch (const uno::Exception&)
+    {
+        return;
+    }
+    std::thread(
+        [xAsync = m_xAsync, xNotifier = m_xNotifier, aUrl, aText, aCall, nTicket]
+        {
+            css::code::complete::SignatureHelp aResult;
+            try
+            {
+                css::code::complete::CompletionRequest aRequest;
+                aRequest.Url = aUrl;
+                aRequest.Position = aCall.aAsk;
+                aRequest.Text = aText;
+                aResult = css::code::complete::theCompletionController::get(
+                              comphelper::getProcessComponentContext())
+                              ->getSignatureHelp(aRequest);
+            }
+            catch (const uno::Exception& rException)
+            {
+                SAL_WARN("code", "signature help failed: " << rException.Message);
+            }
+            {
+                std::scoped_lock aGuard(xAsync->aMutex);
+                xAsync->bSig = true;
+                xAsync->nSigTicket = nTicket;
+                xAsync->aSigParen = aCall.aParen;
+                xAsync->aSig = std::move(aResult);
+            }
+            xNotifier->Notify();
+        })
+        .detach();
+}
+
+void CodeEditView::CloseSignatureHelp()
+{
+    ++m_nSigTicket; // an answer on its way is no longer wanted
+    if (!m_bSigActive)
+        return;
+    m_bSigActive = false;
+    m_aSignatures.clear();
+    Invalidate();
+}
+
+// The caret moved or the text changed: the help stays while the caret is in
+// the call it is for, and follows it from one parameter to the next.
+void CodeEditView::UpdateSignatureHelp()
+{
+    if (!m_bSigActive)
+        return;
+    CallAtCaret aCall;
+    if (!FindCall(aCall) || aCall.aParen.Line != m_aSigParen.Line
+        || aCall.aParen.Column != m_aSigParen.Column)
+    {
+        CloseSignatureHelp();
+        return;
+    }
+    if (aCall.nParameter != m_nSigParameter)
+    {
+        m_nSigParameter = aCall.nParameter;
+        Invalidate();
+    }
+}
+
+// The overload shown: the first that has the parameter being typed.
+size_t CodeEditView::SignatureShown() const
+{
+    for (size_t i = 0; i < m_aSignatures.size(); ++i)
+        if (m_aSignatures[i].Parameters.getLength() > m_nSigParameter)
+            return i;
+    return 0;
+}
+
+tools::Rectangle CodeEditView::SignatureRect() const
+{
+    const css::code::complete::Signature& rSignature = m_aSignatures[SignatureShown()];
+    const tools::Long nTop = m_xScroll->vadjustment_get_value();
+    const Size aSize = GetOutputSizePixel();
+    sal_Int32 nChars = rSignature.Label.getLength() + 2;
+    if (m_aSignatures.size() > 1)
+        nChars += 6;
+    const sal_Int32 nDocChars = std::min<sal_Int32>(rSignature.Documentation.getLength() + 2, 80);
+    const tools::Long nWidth = std::min<tools::Long>(
+        std::max(nChars, nDocChars) * m_nCharWidth + 2 * Padding, aSize.Width());
+    const tools::Long nRows = rSignature.Documentation.isEmpty() ? 1 : 2;
+    const tools::Long nHeight = nRows * m_nLineHeight + 2;
+    tools::Long nX = ColumnX(m_aLines[m_aSigParen.Line], m_aSigParen.Column) - Padding;
+    nX = std::clamp<tools::Long>(nX, 0, std::max<tools::Long>(0, aSize.Width() - nWidth));
+    // above the line the caret is on, below it if there is no room
+    tools::Long nY = m_aCaret.Line * m_nLineHeight - nTop - nHeight;
+    if (nY < 0)
+        nY = (m_aCaret.Line + 1) * m_nLineHeight - nTop;
     return tools::Rectangle(Point(nX, nY), Size(nWidth, nHeight));
 }
 
@@ -2914,6 +3127,57 @@ void CodeEditView::Paint(vcl::RenderContext& rRenderContext, const tools::Rectan
                     rRenderContext.DrawText(Point(nDetailX, nRowY + 1), rItem.Detail);
                 }
             }
+        }
+        rRenderContext.SetClipRegion();
+    }
+
+    // the parameters of the call, over everything
+    if (m_bSigActive && !m_aSignatures.empty()
+        && m_aSigParen.Line < static_cast<sal_Int32>(m_aLines.size()))
+    {
+        const size_t nShown = SignatureShown();
+        const css::code::complete::Signature& rSignature = m_aSignatures[nShown];
+        const tools::Rectangle aRect = SignatureRect();
+        rRenderContext.SetLineColor(rStyle.GetShadowColor());
+        rRenderContext.SetFillColor(rStyle.GetFieldColor());
+        rRenderContext.DrawRect(aRect);
+        rRenderContext.SetClipRegion(vcl::Region(aRect));
+        OUString aCounter;
+        if (m_aSignatures.size() > 1)
+            aCounter = OUString::number(nShown + 1) + "/" + OUString::number(m_aSignatures.size())
+                       + " ";
+        sal_Int32 nFrom = 0, nTo = 0;
+        if (m_nSigParameter < rSignature.Parameters.getLength())
+        {
+            nFrom = rSignature.Parameters[m_nSigParameter].Start;
+            nTo = rSignature.Parameters[m_nSigParameter].End;
+        }
+        const OUString& rLabel = rSignature.Label;
+        nFrom = std::clamp<sal_Int32>(nFrom, 0, rLabel.getLength());
+        nTo = std::clamp<sal_Int32>(nTo, nFrom, rLabel.getLength());
+        const OUString aBefore = aCounter + rLabel.copy(0, nFrom);
+        const vcl::Font aOldFont = rRenderContext.GetFont();
+        vcl::Font aBold = aOldFont;
+        aBold.SetWeight(WEIGHT_BOLD);
+        tools::Long nX = aRect.Left() + Padding;
+        const tools::Long nY = aRect.Top() + 1;
+        rRenderContext.SetTextColor(rStyle.GetFieldTextColor());
+        rRenderContext.DrawText(Point(nX, nY), aBefore);
+        nX += rRenderContext.GetTextWidth(aBefore);
+        rRenderContext.SetFont(aBold);
+        rRenderContext.SetTextColor(rStyle.GetActiveColor().IsDark() ? Color(0x4F, 0xC1, 0xFF)
+                                                                     : Color(0x00, 0x5A, 0xB5));
+        const OUString aCurrent = rLabel.copy(nFrom, nTo - nFrom);
+        rRenderContext.DrawText(Point(nX, nY), aCurrent);
+        nX += rRenderContext.GetTextWidth(aCurrent);
+        rRenderContext.SetFont(aOldFont);
+        rRenderContext.SetTextColor(rStyle.GetFieldTextColor());
+        rRenderContext.DrawText(Point(nX, nY), rLabel.copy(nTo));
+        if (!rSignature.Documentation.isEmpty())
+        {
+            rRenderContext.SetTextColor(rStyle.GetDisableColor());
+            rRenderContext.DrawText(Point(aRect.Left() + Padding, nY + m_nLineHeight),
+                                    rSignature.Documentation.replaceAll("\n", " "));
         }
         rRenderContext.SetClipRegion();
     }

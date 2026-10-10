@@ -22,6 +22,9 @@ interface XCompletionController
         empty result if there is none or it fails. */
     ::com::sun::star::code::complete::CompletionResult complete(
         [in] ::com::sun::star::code::complete::CompletionRequest Request );
+    /** The same routing for the signatures of the call at the caret. */
+    ::com::sun::star::code::complete::SignatureHelp getSignatureHelp(
+        [in] ::com::sun::star::code::complete::CompletionRequest Request );
 };
 
 }; }; }; }; };

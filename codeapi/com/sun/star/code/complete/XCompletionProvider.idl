@@ -28,6 +28,11 @@ interface XCompletionProvider
     boolean supports( [in] string Url );
     ::com::sun::star::code::complete::CompletionResult complete(
         [in] ::com::sun::star::code::complete::CompletionRequest Request );
+    /** The signatures of the function the caret is calling (Request::Position
+        is anywhere inside the argument list); empty if it is not in a call or
+        the function is not known. */
+    ::com::sun::star::code::complete::SignatureHelp getSignatureHelp(
+        [in] ::com::sun::star::code::complete::CompletionRequest Request );
 };
 
 }; }; }; }; };
