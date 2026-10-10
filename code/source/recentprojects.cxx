@@ -8,6 +8,7 @@
  */
 
 #include "recentprojects.hxx"
+#include "settings.hxx"
 
 #include <osl/detail/file.h>
 #include <osl/file.hxx>
@@ -81,8 +82,8 @@ std::vector<OUString> Load()
         SAL_WARN("code", "unreadable recent projects " << aFileUrl << ": " << rException.what());
         aRecent.clear();
     }
-    if (aRecent.size() > RecentProjects::Max)
-        aRecent.resize(RecentProjects::Max);
+    if (aRecent.size() > RecentProjects::Max())
+        aRecent.resize(RecentProjects::Max());
     return aRecent;
 }
 
@@ -118,6 +119,8 @@ void Save(const std::vector<OUString>& rRecent)
 }
 }
 
+size_t RecentProjects::Max() { return Settings::GetBehavior().nRecentProjects; }
+
 std::vector<OUString> RecentProjects::Get()
 {
     std::scoped_lock aGuard(g_aMutex);
@@ -130,8 +133,8 @@ void RecentProjects::Add(const OUString& rUrl)
     std::vector<OUString> aRecent = Load();
     std::erase(aRecent, rUrl);
     aRecent.insert(aRecent.begin(), rUrl);
-    if (aRecent.size() > Max)
-        aRecent.resize(Max);
+    if (aRecent.size() > Max())
+        aRecent.resize(Max());
     Save(aRecent);
 }
 

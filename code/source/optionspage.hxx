@@ -14,7 +14,6 @@
 #include <memory>
 #include <span>
 
-namespace comphelper { class ConfigurationChanges; }
 namespace weld
 {
 class Builder;
@@ -24,9 +23,9 @@ class Container;
 namespace code
 {
 /// One page of Tools > Options.  A page owns the widgets of its .ui file
-/// (built into the dialog's page area), reads its settings from officecfg when
-/// it is made and writes them into a configuration batch when the dialog is
-/// closed with OK.
+/// (built into the dialog's page area), reads its settings from the settings files when
+/// it is made and writes them to the settings files (settings.hxx) when the
+/// dialog is closed with OK.
 class OptionsPage
 {
 public:
@@ -35,7 +34,7 @@ public:
     virtual ~OptionsPage();
 
     void Show(bool bShow);
-    virtual void Store(const std::shared_ptr<comphelper::ConfigurationChanges>& rBatch) = 0;
+    virtual void Store() = 0;
     /// The texts of the page's labels and check buttons, which Tools > Options'
     /// search looks in besides the titles.  A page names the widgets that carry
     /// text: GetStrings({labels}, {check buttons}).

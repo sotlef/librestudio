@@ -23,10 +23,9 @@
 #include <com/sun/star/code/search/XFinder.hpp>
 #include <com/sun/star/code/search/theFinder.hpp>
 #include <com/sun/star/lang/IllegalArgumentException.hpp>
-#include <comphelper/configuration.hxx>
 #include <comphelper/processfactory.hxx>
 #include <sal/log.hxx>
-#include <officecfg/Office/Code.hxx>
+#include "settings.hxx"
 #include <osl/file.hxx>
 #include <osl/process.h>
 #include <vcl/svapp.hxx>
@@ -57,8 +56,6 @@ namespace code
 {
 namespace
 {
-using Find = officecfg::Office::Code::Find;
-
 /// the most entries a history keeps
 constexpr size_t MaxHistory = 20;
 
@@ -78,12 +75,6 @@ struct FindState
     bool bSubfolders = true;
     sal_Int32 nSelection = 0;
 };
-
-/// a history of the configuration; none is stored until the first search
-template <class T> css::uno::Sequence<OUString> Hist()
-{
-    return T::get().value_or(css::uno::Sequence<OUString>());
-}
 
 /// the scope that is one document: there is no file to skip in it
 OUString CurrentDocument() { return u"Current document"_ustr; }
@@ -136,14 +127,14 @@ OUString CurrentDirectory()
     return OUString();
 }
 
-void FillHistory(weld::ComboBox& rBox, const css::uno::Sequence<OUString>& rHistory)
+void FillHistory(weld::ComboBox& rBox, const std::vector<OUString>& rHistory)
 {
     for (const OUString& rEntry : rHistory)
         rBox.append_text(rEntry);
 }
 
 /// puts rText on the top of the list, the way the lists of the other IDEs do
-std::vector<OUString> Remember(const css::uno::Sequence<OUString>& rOld, const OUString& rText)
+std::vector<OUString> Remember(const std::vector<OUString>& rOld, const OUString& rText)
 {
     std::vector<OUString> aNew;
     if (!rText.isEmpty())
@@ -191,9 +182,10 @@ public:
         m_xLookIn->append_text(CurrentDocument());
         m_xLookIn->connect_changed(LINK(this, FindPage, LookInHdl));
 
-        FillHistory(*m_xFindWhat, Hist<Find::FindHistory>());
-        FillHistory(*m_xReplaceWith, Hist<Find::ReplaceHistory>());
-        FillHistory(*m_xFileTypes, Hist<Find::FileTypesHistory>());
+        const BehaviorSettings aSettings = Settings::GetBehavior();
+        FillHistory(*m_xFindWhat, aSettings.aFindHistory);
+        FillHistory(*m_xReplaceWith, aSettings.aReplaceHistory);
+        FillHistory(*m_xFileTypes, aSettings.aFileTypesHistory);
 
         if (bReplace)
         {
@@ -335,25 +327,23 @@ public:
         , m_aFind(m_pFindHost, false, CurrentDirectory())
         , m_aReplace(m_pReplaceHost, true, CurrentDirectory())
     {
+        const BehaviorSettings aSettings = Settings::GetBehavior();
         FindState aState;
-        aState.aFindWhat = OUString();
-        aState.aLookIn = Find::LookIn::get();
-        aState.aFileTypes = Find::FileTypes::get();
-        aState.bMatchCase = Find::MatchCase::get();
-        aState.bWholeWord = Find::MatchWholeWord::get();
-        aState.bRegex = Find::UseRegex::get();
-        aState.bPreserveCase = Find::PreserveCase::get();
-        aState.bExternal = Find::IncludeExternal::get();
-        aState.bMisc = Find::IncludeMisc::get();
-        aState.bSubfolders = Find::IncludeSubfolders::get();
-        aState.nSelection = Find::SelectionScope::get();
+        aState.aLookIn = aSettings.aFindLookIn;
+        aState.aFileTypes = aSettings.aFindFileTypes;
+        aState.bMatchCase = aSettings.bFindMatchCase;
+        aState.bWholeWord = aSettings.bFindWholeWord;
+        aState.bRegex = aSettings.bFindRegex;
+        aState.bPreserveCase = aSettings.bFindPreserveCase;
+        aState.bExternal = aSettings.bFindExternal;
+        aState.bMisc = aSettings.bFindMisc;
+        aState.bSubfolders = aSettings.bFindSubfolders;
+        aState.nSelection = aSettings.nFindSelection;
         // the latest search is what Find in Files opens with
-        const css::uno::Sequence<OUString> aFinds = Hist<Find::FindHistory>();
-        if (aFinds.hasElements())
-            aState.aFindWhat = aFinds[0];
-        const css::uno::Sequence<OUString> aReplaces = Hist<Find::ReplaceHistory>();
-        if (aReplaces.hasElements())
-            aState.aReplaceWith = aReplaces[0];
+        if (!aSettings.aFindHistory.empty())
+            aState.aFindWhat = aSettings.aFindHistory.front();
+        if (!aSettings.aReplaceHistory.empty())
+            aState.aReplaceWith = aSettings.aReplaceHistory.front();
         if (pInitial)
             ApplyOptions(aState, *pInitial);
         m_aFind.Set(aState);
@@ -382,7 +372,9 @@ public:
     /// with Replace and ReplaceWith set), rPreserveCase is the check box of Replace All
     Result Run(css::code::search::FindOptions& rOptions, bool& rPreserveCase)
     {
+        Settings::RestoreDialog(*m_xDialog, u"find"_ustr);
         m_xDialog->run();
+        Settings::SaveDialog(*m_xDialog, u"find"_ustr);
         Store();
         rOptions = m_aOptions;
         rPreserveCase = m_bPreserveCase;
@@ -624,30 +616,22 @@ private:
     void Store()
     {
         const FindState aState = Active().Get();
-        auto xBatch = comphelper::ConfigurationChanges::create();
-        Find::FindHistory::set(
-            comphelper::containerToSequence(Remember(Hist<Find::FindHistory>(), aState.aFindWhat)),
-            xBatch);
+        BehaviorSettings aSettings = Settings::GetBehavior();
+        aSettings.aFindHistory = Remember(aSettings.aFindHistory, aState.aFindWhat);
         if (m_nTab == 1)
-            Find::ReplaceHistory::set(
-                comphelper::containerToSequence(
-                    Remember(Hist<Find::ReplaceHistory>(), aState.aReplaceWith)),
-                xBatch);
-        Find::FileTypesHistory::set(
-            comphelper::containerToSequence(
-                Remember(Hist<Find::FileTypesHistory>(), aState.aFileTypes)),
-            xBatch);
-        Find::LookIn::set(aState.aLookIn, xBatch);
-        Find::FileTypes::set(aState.aFileTypes, xBatch);
-        Find::MatchCase::set(aState.bMatchCase, xBatch);
-        Find::MatchWholeWord::set(aState.bWholeWord, xBatch);
-        Find::UseRegex::set(aState.bRegex, xBatch);
-        Find::PreserveCase::set(aState.bPreserveCase, xBatch);
-        Find::IncludeExternal::set(aState.bExternal, xBatch);
-        Find::IncludeMisc::set(aState.bMisc, xBatch);
-        Find::IncludeSubfolders::set(aState.bSubfolders, xBatch);
-        Find::SelectionScope::set(aState.nSelection, xBatch);
-        xBatch->commit();
+            aSettings.aReplaceHistory = Remember(aSettings.aReplaceHistory, aState.aReplaceWith);
+        aSettings.aFileTypesHistory = Remember(aSettings.aFileTypesHistory, aState.aFileTypes);
+        aSettings.aFindLookIn = aState.aLookIn;
+        aSettings.aFindFileTypes = aState.aFileTypes;
+        aSettings.bFindMatchCase = aState.bMatchCase;
+        aSettings.bFindWholeWord = aState.bWholeWord;
+        aSettings.bFindRegex = aState.bRegex;
+        aSettings.bFindPreserveCase = aState.bPreserveCase;
+        aSettings.bFindExternal = aState.bExternal;
+        aSettings.bFindMisc = aState.bMisc;
+        aSettings.bFindSubfolders = aState.bSubfolders;
+        aSettings.nFindSelection = aState.nSelection;
+        Settings::SetBehavior(aSettings);
     }
 
     std::unique_ptr<weld::Builder> m_xBuilder;

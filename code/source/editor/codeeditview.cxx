@@ -23,7 +23,7 @@
 #include <com/sun/star/datatransfer/clipboard/XClipboard.hpp>
 #include <sfx2/viewsh.hxx>
 #include <vcl/event.hxx>
-#include <officecfg/Office/Code.hxx>
+#include "../settings.hxx"
 #include <vcl/keycodes.hxx>
 #include <vcl/unohelp2.hxx>
 #include <vcl/ptrstyle.hxx>
@@ -42,11 +42,15 @@ namespace code
 {
 namespace
 {
-// The user's Tools > Options settings (officecfg Office/Code.xcs, Editor): one
+// The user's Tools > Options settings (settings.hxx): one
 // set for every editor of the process, reloaded by CodeEditView::LoadSettings().
 sal_Int32 TabWidth = 4;
 bool InsertSpaces = true;
 bool LineNumbers = true;
+bool AutoIndent = true;
+bool IndentAfterBrace = true;
+bool CaretBlink = true;
+sal_Int32 CaretBlinkMs = 530;
 OUString FontName = u"monospace"_ustr;
 sal_Int32 FontSize = 0;
 constexpr tools::Long Padding = 6; // around the line numbers, and before the text
@@ -120,12 +124,12 @@ CodeEditView::CodeEditView(weld::Builder& rBuilder,
     , m_xScroll(rBuilder.weld_scrolled_window(u"EditorDocumentContent"_ustr, true))
     , m_aBlink("code::CodeEditView caret blink")
 {
-    m_aBlink.SetTimeout(530);
     m_aBlink.SetInvokeHandler(LINK(this, CodeEditView, BlinkHdl));
     m_xScroll->connect_vadjustment_value_changed(LINK(this, CodeEditView, ScrollHdl));
     m_xScroll->connect_hadjustment_value_changed(LINK(this, CodeEditView, ScrollHdl));
     m_xDrawing = std::make_unique<weld::CustomWeld>(rBuilder, u"editview"_ustr, *this);
     LoadSettings();
+    m_aBlink.SetTimeout(CaretBlinkMs);
     Refresh();
 }
 
@@ -133,18 +137,24 @@ CodeEditView::~CodeEditView() { m_aBlink.Stop(); }
 
 void CodeEditView::LoadSettings()
 {
-    TabWidth = std::clamp<sal_Int32>(officecfg::Office::Code::Editor::TabWidth::get(), 1, 16);
-    InsertSpaces = officecfg::Office::Code::Editor::InsertSpaces::get();
-    LineNumbers = officecfg::Office::Code::Editor::LineNumbers::get();
-    FontName = officecfg::Office::Code::Editor::FontName::get();
-    if (FontName.isEmpty())
-        FontName = u"monospace"_ustr;
-    FontSize = std::max<sal_Int32>(0, officecfg::Office::Code::Editor::FontSize::get());
+    const BehaviorSettings aBehavior = Settings::GetBehavior();
+    TabWidth = aBehavior.nTabWidth;
+    InsertSpaces = aBehavior.bInsertSpaces;
+    AutoIndent = aBehavior.bAutoIndent;
+    IndentAfterBrace = aBehavior.bIndentAfterBrace;
+    const VisualSettings aVisual = Settings::GetVisual();
+    LineNumbers = aVisual.bLineNumbers;
+    CaretBlink = aVisual.bCaretBlink;
+    CaretBlinkMs = aVisual.nCaretBlinkMs;
+    FontName = aVisual.aFontName;
+    FontSize = aVisual.nFontSize;
 }
 
 void CodeEditView::SettingsChanged()
 {
     LoadSettings();
+    m_aBlink.SetTimeout(CaretBlinkMs);
+    ResetBlink();
     m_bFontMeasured = false;
     if (GetDrawingArea())
     {
@@ -620,7 +630,9 @@ void CodeEditView::ReplaceRange(const css::code::core::Range& rRange, const OUSt
 void CodeEditView::ResetBlink()
 {
     m_bCaretOn = true;
-    if (m_bFocused)
+    if (!CaretBlink)
+        m_aBlink.Stop();
+    else if (m_bFocused)
         m_aBlink.Start();
 }
 
@@ -952,7 +964,7 @@ void CodeEditView::InsertNewLine()
     const OUString& rLine = m_aLines[Selection().Start.Line];
     const sal_Int32 nColumn = Selection().Start.Column;
     sal_Int32 nIndent = 0;
-    while (nIndent < rLine.getLength() && nIndent < nColumn
+    while (AutoIndent && nIndent < rLine.getLength() && nIndent < nColumn
            && (rLine[nIndent] == ' ' || rLine[nIndent] == '\t'))
         ++nIndent;
     OUString aText = u"\n"_ustr + rLine.copy(0, nIndent);
@@ -960,7 +972,7 @@ void CodeEditView::InsertNewLine()
     sal_Int32 nBefore = nColumn;
     while (nBefore > 0 && (rLine[nBefore - 1] == ' ' || rLine[nBefore - 1] == '\t'))
         --nBefore;
-    if (nBefore > 0 && rLine[nBefore - 1] == '{')
+    if (AutoIndent && IndentAfterBrace && nBefore > 0 && rLine[nBefore - 1] == '{')
         aText += u"    "_ustr;
     InsertText(aText, false);
 }

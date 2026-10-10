@@ -55,6 +55,9 @@
 #include <codeids.hxx>
 #include "configurationcontrol.hxx"
 #include "startupcontrol.hxx"
+#include "settings.hxx"
+#include <svtools/viewoptions.hxx>
+#include <sfx2/childwin.hxx>
 #include "workbench.hxx"
 #include <sfx2/app.hxx>
 #include <sfx2/chalign.hxx>
@@ -305,6 +308,7 @@ int CodeApplication::Main()
             WB_APP | WB_STDWORK | WB_SIZEABLE | WB_CLOSEABLE | WB_CLIPCHILDREN);
         xMainWindow->SetText(u"LibreStudio Code"_ustr);
         xMainWindow->SetSizePixel(Size(1200, 800));
+        ::code::Settings::RestoreMainWindow(*xMainWindow, u"main"_ustr);
 
         // LayoutManager::implts_doLayout() (framework/source/layoutmanager/
         // layoutmanager.cxx) bails out immediately whenever m_bParentWindowVisible
@@ -354,6 +358,25 @@ int CodeApplication::Main()
         aLoadArgs.put(u"URL"_ustr, u"private:factory/scode"_ustr);
 
         uno::Reference<frame::XFrame> xFrameBase(xFrame, uno::UNO_QUERY_THROW);
+        // the docks as the user left them: the framework reads its window
+        // state from the view options, which are filled from our file
+        const sal_uInt16 nSidebarId = sfx2::sidebar::SidebarChildWindow::GetChildWindowId();
+        const sal_uInt16 nOutputId = ::code::sidebar::OutputChildWindow::GetChildWindowId();
+        bool bShowSidebar = true, bShowOutput = true;
+        for (const auto& [nId, pShow] : { std::pair{ nSidebarId, &bShowSidebar },
+                                          std::pair{ nOutputId, &bShowOutput } })
+        {
+            ::code::Settings::DockState aState;
+            if (!::code::Settings::GetDockState(OUString::number(nId), aState))
+                continue;
+            *pShow = aState.bVisible;
+            if (aState.aData.isEmpty())
+                continue;
+            SvtViewOptions aOptions(EViewType::Window, OUString::number(nId));
+            aOptions.SetVisible(aState.bVisible);
+            aOptions.SetUserData({ { u"Data"_ustr, uno::Any(aState.aData) } });
+        }
+
         xLoader->load(aLoadArgs.getPropertyValues(), xFrameBase);
 
         // AppearWithUpdate(), not plain Appear(): SfxFrame::Appear() only
@@ -376,11 +399,11 @@ int CodeApplication::Main()
         // UpdateChildWindow pass) consults to auto-create default-visible
         // child windows -- our hand-built Frame/FrameLoader sequence never
         // runs that cascade either, so ask for the sidebar explicitly.
-        if (pViewFrame)
-            pViewFrame->ShowChildWindow(sfx2::sidebar::SidebarChildWindow::GetChildWindowId());
+        if (pViewFrame && bShowSidebar)
+            pViewFrame->ShowChildWindow(nSidebarId);
 
-        if (pViewFrame)
-            pViewFrame->ShowChildWindow(::code::sidebar::OutputChildWindow::GetChildWindowId());
+        if (pViewFrame && bShowOutput)
+            pViewFrame->ShowChildWindow(nOutputId);
 
         // PropertyDeck (officecfg's Sidebar.xcu) is scoped "any, any,
         // visible" -- a generic default meant for real document modules
@@ -481,6 +504,26 @@ int CodeApplication::Main()
         }
 
         Execute();
+        ::code::Settings::SaveMainWindow(*xMainWindow, u"main"_ustr);
+        if (SfxViewFrame* pFrame = SfxViewFrame::GetFirst(xDocShell.get(), false))
+            for (sal_uInt16 nId : { sfx2::sidebar::SidebarChildWindow::GetChildWindowId(),
+                                    ::code::sidebar::OutputChildWindow::GetChildWindowId() })
+            {
+                ::code::Settings::DockState aState;
+                if (SfxChildWindow* pChild = pFrame->GetChildWindow(nId))
+                {
+                    ::code::Settings::GetDockState(OUString::number(nId), aState);
+                    const SfxChildWinInfo aInfo = pChild->GetInfo();
+                    aState.bVisible = true;
+                    aState.aData = u"V2,V,"_ustr + OUString::number(static_cast<sal_Int32>(aInfo.nFlags))
+                                   + (aInfo.aExtraString.isEmpty() ? OUString() : "," + aInfo.aExtraString);
+                }
+                else if (!::code::Settings::GetDockState(OUString::number(nId), aState))
+                    continue; // never shown, nothing to keep
+                else
+                    aState.bVisible = false; // closed by the user
+                ::code::Settings::SetDockState(OUString::number(nId), aState);
+            }
 
         // Let go of the shell before it is torn down: the services outlive
         // this function (they are disposed with the UNO context), and must

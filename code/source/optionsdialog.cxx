@@ -9,8 +9,8 @@
 
 #include "optionsdialog.hxx"
 #include "optionspage.hxx"
+#include "settings.hxx"
 
-#include <comphelper/configuration.hxx>
 #include <vcl/svapp.hxx>
 #include <vcl/vclenum.hxx>
 #include <vcl/weld/Builder.hxx>
@@ -56,13 +56,14 @@ public:
 
     bool Run()
     {
-        if (m_xDialog->run() != RET_OK)
+        Settings::RestoreDialog(*m_xDialog, u"options"_ustr);
+        const short nResult = m_xDialog->run();
+        Settings::SaveDialog(*m_xDialog, u"options"_ustr);
+        if (nResult != RET_OK)
             return false;
         // only the pages the user opened can have changed
-        auto xBatch = comphelper::ConfigurationChanges::create();
         for (auto& rPage : m_aPages)
-            rPage.second->Store(xBatch);
-        xBatch->commit();
+            rPage.second->Store();
         return true;
     }
 

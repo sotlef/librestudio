@@ -9,6 +9,7 @@
 
 #include "gotosymboldialog.hxx"
 
+#include "settings.hxx"
 #include "workbench.hxx"
 
 #include <com/sun/star/code/core/Position.hpp>
@@ -145,7 +146,10 @@ public:
     /// true if the user picked a symbol; it is then in rSymbol
     bool Run(Symbol& rSymbol)
     {
-        if (m_xDialog->run() != RET_OK)
+        Settings::RestoreDialog(*m_xDialog, u"gotosymbol"_ustr);
+        const short nResult = m_xDialog->run();
+        Settings::SaveDialog(*m_xDialog, u"gotosymbol"_ustr);
+        if (nResult != RET_OK)
             return false;
         const int nRow = m_xTable->get_selected_index();
         if (nRow < 0 || static_cast<size_t>(nRow) >= m_aShown.size())

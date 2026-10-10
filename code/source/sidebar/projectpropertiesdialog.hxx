@@ -23,7 +23,9 @@ namespace code::sidebar
 /// of itself (XProjectProperties) and knows nothing of the format.
 void RunProjectPropertiesDialog(
     weld::Widget* pParent, const OUString& rTitle,
-    const css::uno::Reference<css::code::project::XProjectProperties>& xProperties);
+    const css::uno::Reference<css::code::project::XProjectProperties>& xProperties,
+    /// the path of the page to show first (ProjectPropertyPage::Path); empty: the first
+    const OUString& rInitialPage = OUString());
 }
 
 /* vim:set shiftwidth=4 softtabstop=4 expandtab: */

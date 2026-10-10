@@ -18,7 +18,7 @@ namespace code
 {
 /// Edit > Find in Files / Replace in Files: the Find and Replace dialog with
 /// its two tabs.  The texts, the options and the histories are kept in
-/// officecfg's Office/Code.xcs (group Find), so they outlive the dialog and
+/// settings.json (settings.hxx), so they outlive the dialog and
 /// the application.  The searching itself is not there yet: the buttons only
 /// put the entered text into the histories.
 /// Runs the dialog.  Find All starts the search in theFinder and closes the

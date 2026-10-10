@@ -8,6 +8,7 @@
  */
 
 #include "projectpropertiesdialog.hxx"
+#include "../settings.hxx"
 
 #include <com/sun/star/code/project/ProjectProperty.hpp>
 #include <com/sun/star/code/project/ProjectPropertyPage.hpp>
@@ -43,7 +44,7 @@ class PropertiesDialog
 public:
     PropertiesDialog(weld::Widget* pParent, const OUString& rTitle,
                      const uno::Reference<XProjectProperties>& xProperties,
-                     const uno::Sequence<ProjectPropertyPage>& rPages)
+                     const uno::Sequence<ProjectPropertyPage>& rPages, const OUString& rInitialPage)
         : m_xBuilder(Application::CreateBuilder(pParent, u"code/ui/projectpropertiesdialog.ui"_ustr))
         , m_xDialog(m_xBuilder->weld_dialog(u"ProjectPropertiesDialog"_ustr))
         , m_xPages(m_xBuilder->weld_tree_view(u"pages"_ustr))
@@ -69,6 +70,13 @@ public:
         m_xPages->connect_selection_changed(LINK(this, PropertiesDialog, PageHdl));
         m_xProperties->connect_selection_changed(LINK(this, PropertiesDialog, PropertyHdl));
         FillPages();
+        for (sal_Int32 nPage = 0; !rInitialPage.isEmpty() && nPage < m_aPages.getLength(); ++nPage)
+            if (m_aPages[nPage].Path == rInitialPage)
+            {
+                m_xPages->select_id(OUString::number(nPage));
+                ShowPage();
+                break;
+            }
     }
 
     ~PropertiesDialog()
@@ -77,7 +85,12 @@ public:
             Application::RemoveUserEvent(m_pRefreshEvent);
     }
 
-    void Run() { m_xDialog->run(); }
+    void Run()
+    {
+        Settings::RestoreDialog(*m_xDialog, u"projectproperties"_ustr);
+        m_xDialog->run();
+        Settings::SaveDialog(*m_xDialog, u"projectproperties"_ustr);
+    }
 
 private:
     DECL_LINK(PageHdl, weld::ItemView&, void);
@@ -287,7 +300,8 @@ IMPL_LINK_NOARG(PropertiesDialog, RefreshHdl, void*, void)
 }
 
 void RunProjectPropertiesDialog(weld::Widget* pParent, const OUString& rTitle,
-                                const uno::Reference<XProjectProperties>& xProperties)
+                                const uno::Reference<XProjectProperties>& xProperties,
+                                const OUString& rInitialPage)
 {
     uno::Sequence<ProjectPropertyPage> aPages;
     try
@@ -298,7 +312,7 @@ void RunProjectPropertiesDialog(weld::Widget* pParent, const OUString& rTitle,
     {
         SAL_WARN("code", "cannot read the properties of " << rTitle << ": " << rException.Message);
     }
-    PropertiesDialog(pParent, rTitle, xProperties, aPages).Run();
+    PropertiesDialog(pParent, rTitle, xProperties, aPages, rInitialPage).Run();
 }
 }
 

@@ -103,4 +103,10 @@
 // Runs the startup target without it (.uno:CodeStartWithoutDebugging).
 #define SID_CODE_START_WITHOUT_DEBUGGING (SID_CODE_START + 23)
 
+// The optional arguments of the two start slots: a project (its URL) and one
+// of its targets (its name) to run instead of the startup target.  Solution
+// Explorer's context menu gives them; the toolbar and the menu do not.
+#define SID_CODE_ARG_PROJECTURL      (SID_CODE_START + 24)
+#define SID_CODE_ARG_TARGETNAME      (SID_CODE_START + 25)
+
 /* vim:set shiftwidth=4 softtabstop=4 expandtab: */

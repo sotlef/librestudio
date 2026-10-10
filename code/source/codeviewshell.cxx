@@ -8,6 +8,7 @@
  */
 
 #include "codeviewshell.hxx"
+#include "settings.hxx"
 
 #include "codedocshell.hxx"
 #include "editormdipanel.hxx"
@@ -306,7 +307,8 @@ void Shell::Execute(SfxRequest& rReq)
                     break;
                 }
                 // what is on disk is what gets built
-                css::code::document::theDocumentManager::get(xContext)->saveAll();
+                if (Settings::GetBehavior().bSaveBeforeBuild)
+                    css::code::document::theDocumentManager::get(xContext)->saveAll();
                 auto xBuild = css::code::build::theBuildController::get(xContext);
                 if (rReq.GetSlot() == SID_CODE_REBUILD)
                     xBuild->rebuild(xBuildable);
@@ -335,7 +337,26 @@ void Shell::Execute(SfxRequest& rReq)
                 if (!xProject.is())
                     if (const auto aOpen = xManager->getOpenProjects(); aOpen.hasElements())
                         xProject = aOpen[0];
-                const auto xTarget = startup::ResolveStartupTarget(xContext, xProject);
+                css::uno::Reference<css::code::project::XProjectTarget> xTarget;
+                // Solution Explorer names the target to run; else it is the startup target
+                const SfxStringItem* pProjectUrl = rReq.GetArg<SfxStringItem>(SID_CODE_ARG_PROJECTURL);
+                const SfxStringItem* pTargetName = rReq.GetArg<SfxStringItem>(SID_CODE_ARG_TARGETNAME);
+                if (pProjectUrl && pTargetName)
+                {
+                    for (const auto& xOpen : xManager->getOpenProjects())
+                    {
+                        if (xOpen->getUrl() != pProjectUrl->GetValue())
+                            continue;
+                        css::uno::Reference<css::code::project::XProjectTargets> xTargets(xOpen, css::uno::UNO_QUERY);
+                        if (xTargets.is())
+                            for (const auto& xCandidate : xTargets->getTargets())
+                                if (xCandidate->getName() == pTargetName->GetValue())
+                                    xTarget = xCandidate;
+                        break;
+                    }
+                }
+                else
+                    xTarget = startup::ResolveStartupTarget(xContext, xProject);
                 css::uno::Reference<css::code::debug::XLaunchable> xLaunchable(xTarget, css::uno::UNO_QUERY);
                 if (!xLaunchable.is())
                 {
@@ -367,7 +388,8 @@ void Shell::Execute(SfxRequest& rReq)
                     ShowStartMessage(u"A build is already running."_ustr);
                     break;
                 }
-                css::code::document::theDocumentManager::get(xContext)->saveAll();
+                if (Settings::GetBehavior().bSaveBeforeBuild)
+                    css::code::document::theDocumentManager::get(xContext)->saveAll();
                 rtl::Reference<StartAfterBuild> xStart
                     = new StartAfterBuild(xContext, aDescriptor, bWithDebugger);
                 xStart->Watch(xBuild->build(xBuildable));

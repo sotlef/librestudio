@@ -25,7 +25,8 @@ namespace code
 class RecentProjects
 {
 public:
-    static constexpr size_t Max = 10;
+    /// the most the list keeps, as the user set it (Tools > Options)
+    static size_t Max();
 
     /// the entries; empty if there is no list, or it cannot be read
     static std::vector<OUString> Get();

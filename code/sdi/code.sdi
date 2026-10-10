@@ -148,7 +148,7 @@ SfxVoidItem CodeStartup SID_CODE_STARTUP
 
 // Runs the startup target under the debugger.
 SfxVoidItem CodeStartDebugging SID_CODE_START_DEBUGGING
-()
+(SfxStringItem ProjectUrl SID_CODE_ARG_PROJECTURL, SfxStringItem TargetName SID_CODE_ARG_TARGETNAME)
 [
     AutoUpdate = FALSE,
     FastCall = FALSE,
@@ -167,7 +167,7 @@ SfxVoidItem CodeStartDebugging SID_CODE_START_DEBUGGING
 // Runs the startup target without the debugger; its output goes to the
 // Output dock's Run channel.
 SfxVoidItem CodeStartWithoutDebugging SID_CODE_START_WITHOUT_DEBUGGING
-()
+(SfxStringItem ProjectUrl SID_CODE_ARG_PROJECTURL, SfxStringItem TargetName SID_CODE_ARG_TARGETNAME)
 [
     AutoUpdate = FALSE,
     FastCall = FALSE,

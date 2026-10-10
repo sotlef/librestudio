@@ -14,8 +14,8 @@ namespace weld { class Window; }
 namespace code
 {
 /// Tools > Options: Code's own settings dialog, replacing the cui-hosted
-/// options tree of the office applications.  The settings live in officecfg's
-/// Office/Code.xcs; the dialog reads them, and writes them back when it is
+/// options tree of the office applications.  The settings live in
+/// settings.json and visual-<toolkit>.json (settings.hxx); the dialog reads them, and writes them back when it is
 /// closed with OK.  Returns true then, so the caller can refresh what shows
 /// the settings.
 bool RunOptionsDialog(weld::Window* pParent);
