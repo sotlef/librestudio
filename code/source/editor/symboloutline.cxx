@@ -257,6 +257,57 @@ SymbolOutline::SymbolOutline(const std::vector<OUString>& rLines,
         else if (aEntry.bHasExtent && !m_aFunctions[it->second].bHasExtent)
             m_aFunctions[it->second] = std::move(aEntry);
     }
+    // A class whose methods are defined here but declared elsewhere (the usual
+    // .cpp next to its header) has no declaration in this file, yet it is the
+    // scope those methods are in: the index names it as their Container.  It
+    // is a scope of the file too, as far as its methods reach.
+    {
+        std::map<OUString, Entry> aImplied;
+        for (const Entry& rFunction : m_aFunctions)
+        {
+            const OUString& rContainer = rFunction.aSymbol.Container;
+            if (rContainer.isEmpty())
+                continue;
+            const bool bKnown = std::any_of(m_aScopes.begin(), m_aScopes.end(),
+                                            [&](const Entry& rScope)
+                                            { return rScope.aSymbol.QualifiedName == rContainer; });
+            if (bKnown)
+                continue;
+            auto [it, bNew] = aImplied.try_emplace(rContainer);
+            Entry& rScope = it->second;
+            if (bNew)
+            {
+                const sal_Int32 nSplit = rContainer.lastIndexOf(u"::");
+                rScope.aSymbol.Id = "implied:" + rContainer;
+                rScope.aSymbol.QualifiedName = rContainer;
+                rScope.aSymbol.Name = nSplit < 0 ? rContainer : rContainer.copy(nSplit + 2);
+                rScope.aSymbol.Container = nSplit < 0 ? OUString() : rContainer.copy(0, nSplit);
+                rScope.aSymbol.Kind = SymbolKind_CLASS;
+                rScope.aSymbol.Url = rFunction.aSymbol.Url;
+                rScope.aSymbol.Range = rFunction.aSymbol.Range;
+            }
+            else if (Before(rFunction.aSymbol.Range.Start, rScope.aSymbol.Range.Start))
+                rScope.aSymbol.Range = rFunction.aSymbol.Range;
+            if (rFunction.bHasExtent)
+            {
+                if (!rScope.bHasExtent)
+                {
+                    rScope.aExtent = rFunction.aExtent;
+                    rScope.bHasExtent = true;
+                }
+                else
+                {
+                    if (Before(rFunction.aExtent.Start, rScope.aExtent.Start))
+                        rScope.aExtent.Start = rFunction.aExtent.Start;
+                    if (Before(rScope.aExtent.End, rFunction.aExtent.End))
+                        rScope.aExtent.End = rFunction.aExtent.End;
+                }
+            }
+        }
+        for (auto& rImplied : aImplied)
+            m_aScopes.push_back(std::move(rImplied.second));
+    }
+
     const auto aByPlace = [](const Entry& rA, const Entry& rB)
     { return Before(rA.aSymbol.Range.Start, rB.aSymbol.Range.Start); };
     std::stable_sort(m_aScopes.begin(), m_aScopes.end(), aByPlace);
