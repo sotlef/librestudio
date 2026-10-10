@@ -9,6 +9,7 @@
 
 #include "codeviewshell.hxx"
 #include "settings.hxx"
+#include "windowsdialog.hxx"
 
 #include "codedocshell.hxx"
 #include "editormdipanel.hxx"
@@ -529,6 +530,17 @@ void Shell::Execute(SfxRequest& rReq)
             }
             break;
         }
+        case SID_CODE_CLOSETAB:
+            if (Workbench* pWorkbench = Workbench::Instance())
+                pWorkbench->CloseCurrentTab();
+            break;
+        case SID_CODE_CLOSEALLTABS:
+            if (Workbench* pWorkbench = Workbench::Instance())
+                pWorkbench->CloseAllTabs();
+            break;
+        case SID_CODE_WINDOWS:
+            RunWindowsDialog(rReq.GetFrameWeld());
+            break;
         case SID_CODE_SAVEALL:
             try
             {
@@ -622,6 +634,19 @@ void Shell::GetState(SfxItemSet& rSet)
                 rSet.DisableItem(SID_CODE_START_DEBUGGING);
             if (rSet.GetItemState(SID_CODE_START_WITHOUT_DEBUGGING, false) != SfxItemState::UNKNOWN)
                 rSet.DisableItem(SID_CODE_START_WITHOUT_DEBUGGING);
+        }
+    }
+    // Window > Close, Close All and Windows... need a tab
+    if (rSet.GetItemState(SID_CODE_CLOSETAB, false) != SfxItemState::UNKNOWN
+        || rSet.GetItemState(SID_CODE_CLOSEALLTABS, false) != SfxItemState::UNKNOWN
+        || rSet.GetItemState(SID_CODE_WINDOWS, false) != SfxItemState::UNKNOWN)
+    {
+        const bool bTabs = Workbench::Instance() && !Workbench::Instance()->OpenTabUrls().empty();
+        if (!bTabs)
+        {
+            rSet.DisableItem(SID_CODE_CLOSETAB);
+            rSet.DisableItem(SID_CODE_CLOSEALLTABS);
+            rSet.DisableItem(SID_CODE_WINDOWS);
         }
     }
     if (rSet.GetItemState(SID_CODE_STATUS_TASKS, false) != SfxItemState::UNKNOWN)

@@ -13,6 +13,10 @@
       constructor="com_sun_star_comp_code_RecentProjectsMenuController_get_implementation">
     <service name="com.sun.star.frame.PopupMenuController"/>
   </implementation>
+  <implementation name="com.sun.star.comp.code.WindowMenuController"
+      constructor="com_sun_star_comp_code_WindowMenuController_get_implementation">
+    <service name="com.sun.star.frame.PopupMenuController"/>
+  </implementation>
   <implementation name="com.sun.star.comp.code.sidebar.PanelFactory"
       constructor="com_sun_star_comp_code_sidebar_PanelFactory_get_implementation">
     <service name="com.sun.star.ui.UIElementFactory"/>

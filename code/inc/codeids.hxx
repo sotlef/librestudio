@@ -109,4 +109,11 @@
 #define SID_CODE_ARG_PROJECTURL      (SID_CODE_START + 24)
 #define SID_CODE_ARG_TARGETNAME      (SID_CODE_START + 25)
 
+// Window > Close (.uno:CodeCloseTab), Close All (.uno:CodeCloseAllTabs) and
+// Windows... (.uno:CodeWindows, the list of the open tabs): on the tabs of the
+// editor.
+#define SID_CODE_CLOSETAB            (SID_CODE_START + 26)
+#define SID_CODE_CLOSEALLTABS        (SID_CODE_START + 27)
+#define SID_CODE_WINDOWS             (SID_CODE_START + 28)
+
 /* vim:set shiftwidth=4 softtabstop=4 expandtab: */

@@ -75,6 +75,10 @@ public:
 
     /// The open tabs in order, each with where the user is in it.
     virtual std::vector<EditorTab> OpenTabs() = 0;
+    /// Closes the tab of the document as the user closes it: a changed document
+    /// is asked about first.  False if the user cancelled (or there is no such tab).
+    virtual bool CloseTab(const OUString& rUrl) = 0;
+
     /// Opens the tab (not showing it, unless it is the first) with the caret and
     /// the scrolling as given.
     virtual void RestoreTab(const EditorTab& rTab) = 0;
@@ -108,6 +112,14 @@ public:
 
     /// The editor area registers itself here, and withdraws with nullptr.
     void SetEditorSurface(EditorSurface* pSurface);
+
+    /// Window > Close and Close All; false if the user cancelled one of the questions.
+    /// Main thread.
+    bool CloseTab(const OUString& rUrl);
+    bool CloseCurrentTab();
+    bool CloseAllTabs();
+    /// the URLs of the open tabs, in order of the strip
+    std::vector<OUString> OpenTabUrls();
 
     /// The tabs and where the user is in each are kept per project, in the
     /// profile, and put back when the project is opened again.  Both main thread.
@@ -156,6 +168,7 @@ public:
     void SAL_CALL revealRange(const OUString& rUrl, const css::code::core::Range& rRange,
                               sal_Bool bTakeFocus) override;
     OUString SAL_CALL getCurrentDocumentUrl() override { return CurrentDocumentUrl(); }
+    css::uno::Sequence<OUString> SAL_CALL getOpenTabs() override;
 
     // XDialogs
     css::code::frontend::SaveChoice SAL_CALL askSaveChanges(const OUString& rDocumentName) override;

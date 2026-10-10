@@ -57,6 +57,7 @@ public:
     virtual bool DoEditCommand(::code::EditCommand eCommand) override;
     virtual std::vector<::code::EditorTab> OpenTabs() override;
     virtual void RestoreTab(const ::code::EditorTab& rTab) override;
+    virtual bool CloseTab(const OUString& rUrl) override;
 
     /// Tools > Options changed: every open editor lays its text out anew.
     void SettingsChanged();
@@ -85,6 +86,8 @@ private:
     void SyncWithDocuments();
 
     DECL_LINK(CloseRequestHdl, int, void);
+    /// the tab's closing, with the question for a changed document; false if cancelled
+    bool CloseDocumentTab(int nDocId);
     DECL_LINK(CurrentDocumentHdl, int, void);
     void UpdateOutlines();
 

@@ -618,6 +618,17 @@
           <value>datatablemenu</value>
         </prop>
       </node>
+      <node oor:name="CodeWindowList" oor:op="replace">
+        <prop oor:name="Command">
+          <value>.uno:WindowList</value>
+        </prop>
+        <prop oor:name="Module">
+          <value>com.sun.star.code.CodeDocument</value>
+        </prop>
+        <prop oor:name="Controller">
+          <value>com.sun.star.comp.code.WindowMenuController</value>
+        </prop>
+      </node>
       <node oor:name="WindowListMenu" oor:op="replace">
         <prop oor:name="Command">
           <value>.uno:WindowList</value>

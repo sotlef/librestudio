@@ -141,7 +141,15 @@ void QtInstanceWindow::set_window_state(const vcl::WindowData& rState)
         if (eMask & vcl::WindowDataMask::Height)
             aGeometry.setHeight(rState.height());
 
-        getQWidget()->setGeometry(aGeometry);
+        // A size alone is a resize: setGeometry() marks the window as placed by
+        // somebody, and Qt does not centre such a dialog on its parent then (it
+        // came up where the not yet shown window was, at 0,0).
+        const bool bPosition
+            = bool(eMask & vcl::WindowDataMask::X) || bool(eMask & vcl::WindowDataMask::Y);
+        if (bPosition)
+            getQWidget()->setGeometry(aGeometry);
+        else if (eMask & (vcl::WindowDataMask::Width | vcl::WindowDataMask::Height))
+            getQWidget()->resize(aGeometry.size());
 
         if (eMask & vcl::WindowDataMask::State)
         {

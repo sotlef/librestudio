@@ -62,6 +62,7 @@
 // what is relevant for that particular one, without having to implement the full
 // weld API at once.
 constexpr auto SUPPORTED_UI_FILES = frozen::make_unordered_set<std::u16string_view>({
+    u"code/ui/windowsdialog.ui",
     u"cui/ui/aboutconfigdialog.ui",
     u"cui/ui/aboutdialog.ui",
     u"cui/ui/additionsdialog.ui",

@@ -382,6 +382,60 @@ SfxVoidItem CodeRecentProjects SID_CODE_RECENTPROJECTS
     GroupId = SfxGroupId::Application;
 ]
 
+// Window > Close: the tab that is showing.
+SfxVoidItem CodeCloseTab SID_CODE_CLOSETAB
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = TRUE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = TRUE,
+    GroupId = SfxGroupId::Application;
+]
+
+// Window > Close All: every tab.
+SfxVoidItem CodeCloseAllTabs SID_CODE_CLOSEALLTABS
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = TRUE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = TRUE,
+    GroupId = SfxGroupId::Application;
+]
+
+// Window > Windows...: the list of the open tabs.
+SfxVoidItem CodeWindows SID_CODE_WINDOWS
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = TRUE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = TRUE,
+    GroupId = SfxGroupId::Application;
+]
+
 // File > Save All: saves every document with unsaved changes.
 SfxVoidItem CodeSaveAll SID_CODE_SAVEALL
 ()
@@ -523,6 +577,24 @@ shell code_Shell
     SID_CODE_SAVEALL
     [
         ExecMethod = Execute;
+    ]
+
+    SID_CODE_CLOSETAB
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    SID_CODE_CLOSEALLTABS
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    SID_CODE_WINDOWS
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
     ]
 
     SID_CODE_STATUS_TASKS

@@ -392,13 +392,13 @@ IMPL_LINK(EditorMDIPanel, CurrentDocumentHdl, int, nDocId, void)
         pWorkbench->SessionChanged();
 }
 
-IMPL_LINK(EditorMDIPanel, CloseRequestHdl, int, nDocId, void)
+bool EditorMDIPanel::CloseDocumentTab(int nDocId)
 {
     const auto it = maDocumentContents.find(nDocId);
     if (it == maDocumentContents.end())
     {
         mxMDI->close_document(nDocId);
-        return;
+        return true;
     }
     const OUString aUrl = it->second.msUrl;
 
@@ -417,7 +417,7 @@ IMPL_LINK(EditorMDIPanel, CloseRequestHdl, int, nDocId, void)
                                       : css::code::frontend::SaveChoice_DISCARD)
                 {
                     case css::code::frontend::SaveChoice_CANCEL:
-                        return; // the tab stays
+                        return false; // the tab stays
                     case css::code::frontend::SaveChoice_SAVE:
                         xDocument->save();
                         break;
@@ -433,7 +433,7 @@ IMPL_LINK(EditorMDIPanel, CloseRequestHdl, int, nDocId, void)
             SAL_WARN("code", "cannot save " << aUrl << ": " << rException.Message);
             if (::code::Workbench* pWorkbench = ::code::Workbench::Instance())
                 pWorkbench->showMessage(u"Cannot save: "_ustr + rException.Message, 8000);
-            return;
+            return false;
         }
     }
 
@@ -450,6 +450,19 @@ IMPL_LINK(EditorMDIPanel, CloseRequestHdl, int, nDocId, void)
     {
         SAL_WARN("code", "cannot close " << aUrl << ": " << rException.Message);
     }
+    return true;
+}
+
+IMPL_LINK(EditorMDIPanel, CloseRequestHdl, int, nDocId, void) { CloseDocumentTab(nDocId); }
+
+bool EditorMDIPanel::CloseTab(const OUString& rUrl)
+{
+    if (!mxMDI)
+        return false;
+    for (const auto& [nId, rContent] : maDocumentContents)
+        if (rContent.msUrl == rUrl)
+            return CloseDocumentTab(nId);
+    return false;
 }
 
 /* vim:set shiftwidth=4 softtabstop=4 expandtab: */

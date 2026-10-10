@@ -26,6 +26,7 @@
 #include <sfx2/sidebar/SidebarController.hxx>
 
 #include <algorithm>
+#include <comphelper/sequence.hxx>
 #include <osl/file.hxx>
 
 #include <com/sun/star/code/core/XBackgroundJob.hpp>
@@ -280,6 +281,41 @@ OUString ProjectDirectory(const OUString& rProjectUrl)
         aRoot = aRoot.copy(0, aRoot.lastIndexOf('/'));
     return aRoot.endsWith("/") ? aRoot : aRoot + "/";
 }
+}
+
+bool Workbench::CloseTab(const OUString& rUrl)
+{
+    return m_pEditorSurface && m_pEditorSurface->CloseTab(rUrl);
+}
+
+bool Workbench::CloseCurrentTab()
+{
+    const OUString aUrl = CurrentDocumentUrl();
+    return aUrl.isEmpty() || CloseTab(aUrl);
+}
+
+bool Workbench::CloseAllTabs()
+{
+    // the list is made first: closing changes it
+    for (const OUString& rUrl : OpenTabUrls())
+        if (!CloseTab(rUrl))
+            return false;
+    return true;
+}
+
+std::vector<OUString> Workbench::OpenTabUrls()
+{
+    std::vector<OUString> aUrls;
+    if (m_pEditorSurface)
+        for (const EditorTab& rTab : m_pEditorSurface->OpenTabs())
+            aUrls.push_back(rTab.aUrl);
+    return aUrls;
+}
+
+uno::Sequence<OUString> Workbench::getOpenTabs()
+{
+    SolarMutexGuard aGuard;
+    return comphelper::containerToSequence(OpenTabUrls());
 }
 
 void Workbench::SessionChanged()
