@@ -102,8 +102,10 @@ protected:
     void handleActionWidget(xmlreader::XmlReader& reader);
     void handleInterfaceDomain(xmlreader::XmlReader& rReader);
     static bool isToolbarItemClass(std::u16string_view sClass);
-    static std::vector<vcl::EnumContext::Context> handleStyle(xmlreader::XmlReader& reader,
-                                                              int& nPriority);
+    /// pClasses, if given, gets the names of all the style classes
+    static std::vector<vcl::EnumContext::Context>
+    handleStyle(xmlreader::XmlReader& reader, int& nPriority,
+                std::vector<OUString>* pClasses = nullptr);
     static OUString getStyleClass(xmlreader::XmlReader& reader);
     static bool hasOrientationVertical(stringmap& rMap);
 

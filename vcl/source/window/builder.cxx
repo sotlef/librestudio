@@ -2933,7 +2933,8 @@ void VclBuilder::applyPackingProperties(vcl::Window* pCurrent, vcl::Window* pPar
     }
 }
 
-std::vector<vcl::EnumContext::Context> BuilderBase::handleStyle(xmlreader::XmlReader &reader, int &nPriority)
+std::vector<vcl::EnumContext::Context> BuilderBase::handleStyle(xmlreader::XmlReader &reader, int &nPriority,
+                                                                std::vector<OUString>* pClasses)
 {
     std::vector<vcl::EnumContext::Context> aContext;
 
@@ -2957,6 +2958,8 @@ std::vector<vcl::EnumContext::Context> BuilderBase::handleStyle(xmlreader::XmlRe
             {
                 OUString classStyle = getStyleClass(reader);
                 std::u16string_view rest;
+                if (pClasses)
+                    pClasses->push_back(classStyle);
 
                 if (classStyle.startsWith("context-", &rest))
                 {

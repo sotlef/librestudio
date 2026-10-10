@@ -34,6 +34,8 @@
 #include <QtWidgets/QCalendarWidget>
 #include <QtWidgets/QCheckBox>
 #include <QtWidgets/QComboBox>
+#include <QtWidgets/QAbstractButton>
+#include <QtGui/QFontMetrics>
 #include <QtWidgets/QDialog>
 #include <QtWidgets/QDialogButtonBox>
 #include <QtWidgets/QGroupBox>
@@ -529,7 +531,10 @@ QObject* QtBuilder::insertObject(QObject* pParent, const OUString& rClass, std::
     }
     else if (rClass == u"GtkScrollbar")
     {
-        pObject = new QScrollBar(pParentWidget);
+        // QScrollBar is vertical unless told otherwise; GtkScrollbar is
+        // horizontal unless the .ui says "vertical"
+        pObject = new QScrollBar(hasOrientationVertical(rProps) ? Qt::Vertical : Qt::Horizontal,
+                                 pParentWidget);
     }
     else if (rClass == u"GtkScrolledWindow")
     {
@@ -727,6 +732,23 @@ QObject* QtBuilder::insertObject(QObject* pParent, const OUString& rClass, std::
         }
     }
 
+    // A box or grid inside another container got a wrapper widget for its layout
+    // (above), and so comes down the widget branch, which never reaches the
+    // margins and the spacing of the layout branch below: the layout kept the
+    // style's own (6 px each under Breeze), whatever the .ui said -- a bar of
+    // 25 px high combo boxes was 37 high, with 6 px between the boxes.
+    if (pLayoutParentWidget)
+        if (QLayout* pOwnLayout = qobject_cast<QLayout*>(pObject))
+        {
+            setLayoutMargins(*pOwnLayout, rProps);
+            if (QBoxLayout* pOwnBoxLayout = qobject_cast<QBoxLayout*>(pOwnLayout))
+            {
+                auto aSpacingIt = rProps.find(u"spacing"_ustr);
+                pOwnBoxLayout->setSpacing(aSpacingIt != rProps.end() ? aSpacingIt->second.toInt32()
+                                                                     : 0);
+            }
+        }
+
     if (pWidget)
     {
         if (!pParentLayout && pParentWidget)
@@ -837,6 +859,19 @@ QObject* QtBuilder::insertObject(QObject* pParent, const OUString& rClass, std::
 
     if (pObject)
         pObject->setObjectName(toQString(rId));
+
+    // <style><class name="small-button"/> and "novertpad" ask for a widget without
+    // the generous padding of a style such as Breeze (a combo box is 32 px high
+    // there, 25 px in Fusion, a text line is 17): keep it to its text.
+    if (auto* pWidget = qobject_cast<QWidget*>(pObject))
+    {
+        const auto aClassesIt = rProps.find(u"style-classes"_ustr);
+        if (aClassesIt != rProps.end()
+            && (aClassesIt->second.indexOf(u"small-button") >= 0
+                || aClassesIt->second.indexOf(u"novertpad") >= 0)
+            && (qobject_cast<QComboBox*>(pWidget) || qobject_cast<QAbstractButton*>(pWidget)))
+            pWidget->setMaximumHeight(QFontMetrics(pWidget->font()).height() + 8);
+    }
 
     if (pWidget)
         m_aWidgets[rId] = pWidget;

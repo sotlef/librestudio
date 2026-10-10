@@ -99,6 +99,8 @@ private:
     /// the scope list: entry 0 is the global scope, entry n the scope n - 1
     int m_nShownScope = -1;
     bool m_bUpdating = false;
+    // a button's menu is being shown
+    bool m_bMenuUp = false;
     bool m_bOutdated = true;
 };
 }

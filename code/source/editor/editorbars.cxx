@@ -19,6 +19,8 @@
 #include <com/sun/star/code/project/XProjectTargets.hpp>
 #include <com/sun/star/code/project/theProjectManager.hpp>
 #include <comphelper/processfactory.hxx>
+#include <comphelper/scopeguard.hxx>
+#include <vcl/svapp.hxx>
 #include <sal/log.hxx>
 #include <vcl/weld/Builder.hxx>
 #include <vcl/weld/Button.hxx>
@@ -182,6 +184,12 @@ IMPL_LINK_NOARG(EditorBars, ZoomEnterHdl, weld::ComboBox&, bool)
 
 tools::Rectangle EditorBars::ButtonArea(weld::Button& rButton) const
 {
+    // The toolkits read the rectangle of popup_at_rect differently: Qt takes it
+    // relative to the parent widget (the button) and maps it to the screen
+    // itself; gtk3 takes it in the coordinates of the window the button is
+    // drawn in, which here is the editor's, not the button's.
+    if (!Application::GetToolkitName().startsWith("gtk"))
+        return tools::Rectangle(Point(0, 0), rButton.get_preferred_size());
     int nX = 0, nY = 0, nWidth = 0, nHeight = 0;
     if (!rButton.get_extents_relative_to(m_rOrigin, nX, nY, nWidth, nHeight))
         return tools::Rectangle(Point(0, 0), rButton.get_preferred_size());
@@ -190,6 +198,12 @@ tools::Rectangle EditorBars::ButtonArea(weld::Button& rButton) const
 
 IMPL_LINK(EditorBars, EolHdl, weld::Button&, rButton, void)
 {
+    // The menu runs its own loop: a click on a button while one is up must not
+    // open a second inside it, or the window cannot be closed.
+    if (m_bMenuUp)
+        return;
+    m_bMenuUp = true;
+    comphelper::ScopeGuard aDone([this] { m_bMenuUp = false; });
     // the one the file has is marked
     const CodeEditView::LineEnding eNow = m_rView.GetStatus().eLineEnding;
     m_xEolMenu->set_active(u"eolcrlf"_ustr, eNow == CodeEditView::LineEnding::CRLF);
@@ -208,6 +222,10 @@ IMPL_LINK(EditorBars, EolHdl, weld::Button&, rButton, void)
 
 IMPL_LINK(EditorBars, IndentHdl, weld::Button&, rButton, void)
 {
+    if (m_bMenuUp)
+        return;
+    m_bMenuUp = true;
+    comphelper::ScopeGuard aDone([this] { m_bMenuUp = false; });
     const CodeEditView::IndentStyle eNow = m_rView.GetStatus().eIndent;
     m_xIndentMenu->set_active(u"indentspaces"_ustr, eNow == CodeEditView::IndentStyle::Spaces);
     m_xIndentMenu->set_active(u"indenttabs"_ustr, eNow == CodeEditView::IndentStyle::Tabs);

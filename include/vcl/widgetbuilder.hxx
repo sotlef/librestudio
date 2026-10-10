@@ -243,8 +243,20 @@ protected:
                 else if (name == "style")
                 {
                     int nPriority = 0;
+                    std::vector<OUString> aClasses;
                     std::vector<vcl::EnumContext::Context> aContext
-                        = handleStyle(reader, nPriority);
+                        = handleStyle(reader, nPriority, &aClasses);
+                    // For a toolkit that cares (the Qt one reads "small-button" and
+                    // "novertpad"): the classes go to the object with its properties,
+                    // as long as it is not made yet -- a style after the first child
+                    // comes too late for that.
+                    if (!pCurrentChild && !aClasses.empty())
+                    {
+                        OUString aJoined;
+                        for (const OUString& rClass : aClasses)
+                            aJoined += (aJoined.isEmpty() ? u""_ustr : u" "_ustr) + rClass;
+                        aProperties[u"style-classes"_ustr] = aJoined;
+                    }
                     if (nPriority != 0)
                         setPriority(pCurrentChild, nPriority);
                     if (!aContext.empty())
