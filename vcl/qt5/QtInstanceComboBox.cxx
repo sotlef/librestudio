@@ -29,6 +29,13 @@ QtInstanceComboBox::QtInstanceComboBox(QComboBox* pComboBox)
                      &QtInstanceComboBox::signalChanged);
     QObject::connect(m_pComboBox, &QComboBox::editTextChanged, this,
                      &QtInstanceComboBox::signalChanged);
+
+    // Enter in the entry of an editable box: the owner of the box is told, as it
+    // is by the other toolkits (without it a value typed into such a box never
+    // reached its owner)
+    if (QLineEdit* pLineEdit = m_pComboBox->lineEdit())
+        QObject::connect(pLineEdit, &QLineEdit::returnPressed, this,
+                         &QtInstanceComboBox::signalEntryActivate);
 }
 
 void QtInstanceComboBox::do_insert(int nPos, const OUString& rStr, const OUString* pId,
@@ -424,6 +431,13 @@ void QtInstanceComboBox::set_mru_entries(const std::vector<OUString>&)
 }
 
 void QtInstanceComboBox::set_max_drop_down_rows(int) { assert(false && "Not implemented yet"); }
+
+void QtInstanceComboBox::signalEntryActivate()
+{
+    SolarMutexGuard g;
+    if (m_aEntryActivateHdl.IsSet())
+        m_aEntryActivateHdl.Call(*this);
+}
 
 void QtInstanceComboBox::signalChanged()
 {

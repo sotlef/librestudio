@@ -45,6 +45,7 @@
 #include <QtWidgets/QListView>
 #include <QtWidgets/QLayout>
 #include <QtWidgets/QProgressBar>
+#include <QtWidgets/QProxyStyle>
 #include <QtWidgets/QPushButton>
 #include <QtWidgets/QRadioButton>
 #include <QtWidgets/QScrollArea>
@@ -191,6 +192,26 @@ Qt::Orientations declaredExpandingDirections(const QLayout& rLayout)
 }
 
 const char* const PROPERTY_ALIGNMENT = "property-alignment";
+
+namespace
+{
+/// The style the widget already has, with the text field of a combo box set in
+/// from its left edge.
+class InsetComboStyle : public QProxyStyle
+{
+public:
+    using QProxyStyle::QProxyStyle;
+
+    QRect subControlRect(ComplexControl eControl, const QStyleOptionComplex* pOption,
+                         SubControl eSubControl, const QWidget* pWidget) const override
+    {
+        QRect aRect = QProxyStyle::subControlRect(eControl, pOption, eSubControl, pWidget);
+        if (eControl == CC_ComboBox && eSubControl == SC_ComboBoxEditField)
+            aRect.adjust(6, 0, 0, 0);
+        return aRect;
+    }
+};
+}
 
 QtBuilder::QtBuilder(QWidget* pParent, std::u16string_view sUIRoot, const OUString& rUIFile)
     : WidgetBuilder(sUIRoot, rUIFile, false)
@@ -872,7 +893,23 @@ QObject* QtBuilder::insertObject(QObject* pParent, const OUString& rClass, std::
                 || aClassesIt->second.indexOf(u"novertpad") >= 0)
             && (qobject_cast<QComboBox*>(pWidget) || qobject_cast<QAbstractButton*>(pWidget)))
         {
-            pWidget->setMaximumHeight(QFontMetrics(pWidget->font()).height() + 8);
+            // An editable combo box needs 12 px more than its text, or Breeze
+            // draws no frame at all (measured: a frame at 29 px, none at 28
+            // for a 17 px text); the paddings inside do not change that.
+            QComboBox* pCombo = qobject_cast<QComboBox*>(pWidget);
+            // The text of a combo box this size is set against its left edge:
+            // give it the room a text field has.  Not by a style sheet (that
+            // replaces the style's own drawing of the box, frame and all), but by
+            // a proxy of the style that moves the field of the text; the list that
+            // pops up is not affected.
+            if (pCombo)
+            {
+                auto* pStyle = new InsetComboStyle(QApplication::style()->name());
+                pStyle->setParent(pCombo); // goes with it
+                pCombo->setStyle(pStyle);
+            }
+            pWidget->setMaximumHeight(QFontMetrics(pWidget->font()).height()
+                                      + (pCombo && pCombo->isEditable() ? 12 : 8));
             // A push button is at least 84 px wide in Breeze, whatever it says
             // ("LF" and "Spaces" alike); a small one is as wide as its text.
             // QtInstanceButton::set_label keeps it so when the text changes.
@@ -1359,6 +1396,15 @@ void QtBuilder::setButtonProperties(QAbstractButton& rButton, stringmap& rProps,
         else if (rKey == u"label")
         {
             rButton.setText(convertAccelerator(rValue));
+        }
+        else if (rKey == u"relief" && rValue == u"none")
+        {
+            // GtkButton relief "none": the text alone, a background only while
+            // hovered or pressed -- no 3D frame
+            if (QPushButton* pPushButton = qobject_cast<QPushButton*>(&rButton))
+                pPushButton->setFlat(true);
+            else if (QToolButton* pToolButton = qobject_cast<QToolButton*>(&rButton))
+                pToolButton->setAutoRaise(true);
         }
     }
 
