@@ -14,8 +14,13 @@
 #include <QtInstanceDrawingArea.moc>
 
 #include <vcl/qt/QtUtils.hxx>
+#include <vcl/commandevent.hxx>
+#include <vcl/event.hxx>
 
 #include <QtGui/QHelpEvent>
+#include <QtGui/QMouseEvent>
+#include <QtGui/QWheelEvent>
+#include <QtGui/QContextMenuEvent>
 #include <QtWidgets/QToolTip>
 
 QtInstanceDrawingArea::QtInstanceDrawingArea(
@@ -122,6 +127,42 @@ bool QtInstanceDrawingArea::eventFilter(QObject* pObject, QEvent* pEvent)
         case QEvent::Paint:
             handlePaintEvent();
             return false;
+        case QEvent::MouseButtonDblClick:
+        case QEvent::MouseButtonPress:
+        case QEvent::MouseButtonRelease:
+        case QEvent::MouseMove:
+        {
+            const QMouseEvent* pMouseEvent = static_cast<QMouseEvent*>(pEvent);
+            MouseEvent aEvent = toVclMouseEvent(*pMouseEvent);
+            aEvent = MouseEvent(scaled(pMouseEvent->pos()), aEvent.GetClicks(), aEvent.GetMode(),
+                                aEvent.GetButtons(), aEvent.GetModifier());
+            if (pEvent->type() == QEvent::MouseMove)
+                return signal_mouse_motion(aEvent);
+            if (pEvent->type() == QEvent::MouseButtonRelease)
+                return signal_mouse_release(aEvent);
+            return signal_mouse_press(aEvent);
+        }
+        case QEvent::ContextMenu:
+        {
+            const QContextMenuEvent* pMenuEvent = static_cast<QContextMenuEvent*>(pEvent);
+            CommandEvent aCEvt(scaled(pMenuEvent->pos()), CommandEventId::ContextMenu,
+                               pMenuEvent->reason() == QContextMenuEvent::Mouse);
+            return signal_command(aCEvt);
+        }
+        case QEvent::Wheel:
+        {
+            const QWheelEvent* pWheelEvent = static_cast<QWheelEvent*>(pEvent);
+            if (!(pWheelEvent->modifiers() & Qt::ControlModifier))
+                return false;
+            const int nDelta = pWheelEvent->angleDelta().y();
+            if (nDelta == 0)
+                return false;
+            CommandWheelData aWheelData(nDelta, nDelta < 0 ? -1 : 1, 3, CommandWheelMode::ZOOM,
+                                        KEY_MOD1, false, false);
+            CommandEvent aCEvt(scaled(pWheelEvent->position().toPoint()), CommandEventId::Wheel,
+                               true, &aWheelData);
+            return signal_command(aCEvt);
+        }
         default:
             break;
     }
@@ -131,11 +172,13 @@ bool QtInstanceDrawingArea::eventFilter(QObject* pObject, QEvent* pEvent)
 
 void QtInstanceDrawingArea::handlePaintEvent()
 {
-    tools::Rectangle aRect(0, 0, m_pLabel->width(), m_pLabel->height());
+    applyDevicePixelRatio();
+    tools::Rectangle aRect(Point(), m_xDevice->GetOutputSizePixel());
     aRect = m_xDevice->PixelToLogic(aRect);
     m_xDevice->Erase(aRect);
     m_aDrawHdl.Call(std::pair<vcl::RenderContext&, const tools::Rectangle&>(*m_xDevice, aRect));
     QPixmap aPixmap = toQPixmap(*m_xDevice);
+    aPixmap.setDevicePixelRatio(m_fRatio);
 
     // set new pixmap if it changed
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
@@ -146,25 +189,55 @@ void QtInstanceDrawingArea::handlePaintEvent()
         m_pLabel->setPixmap(aPixmap);
 }
 
+// The device is drawn in physical pixels (logical size times the device pixel
+// ratio of the screen), so that Qt shows the pixmap 1:1 instead of scaling it
+// up, which blurs the text. The DPI of the device grows with the ratio so
+// that font sizes stay the same; events are brought into device pixels by
+// scaled().
+void QtInstanceDrawingArea::applyDevicePixelRatio()
+{
+    const qreal fRatio = m_pLabel->devicePixelRatioF();
+    if (fRatio == m_fRatio && m_bRatioApplied)
+        return;
+    if (!m_bRatioApplied)
+    {
+        m_nBaseDPIX = m_xDevice->GetDPIX();
+        m_nBaseDPIY = m_xDevice->GetDPIY();
+    }
+    m_bRatioApplied = true;
+    m_fRatio = fRatio;
+    m_xDevice->SetDPIX(m_nBaseDPIX * fRatio + 0.5);
+    m_xDevice->SetDPIY(m_nBaseDPIY * fRatio + 0.5);
+}
+
+Point QtInstanceDrawingArea::scaled(const QPoint& rPos) const
+{
+    return Point(qRound(rPos.x() * m_fRatio), qRound(rPos.y() * m_fRatio));
+}
+
 void QtInstanceDrawingArea::handleResizeEvent()
 {
+    applyDevicePixelRatio();
     const QMargins aMargins = m_pLabel->contentsMargins();
     const QSize aMarginSize(aMargins.left() + aMargins.right(), aMargins.top() + aMargins.bottom());
-    const QSize aLabelSize = m_pLabel->size();
-    const Size aOutputSize = toSize(aLabelSize - aMarginSize);
+    const QSize aLabelSize = m_pLabel->size() - aMarginSize;
+    const Size aOutputSize(qRound(aLabelSize.width() * m_fRatio),
+                           qRound(aLabelSize.height() * m_fRatio));
     m_xDevice->SetOutputSizePixel(aOutputSize);
 
-    QtInstanceWidget::handleResizeEvent();
+    signal_size_allocate(Size(qRound(m_pLabel->width() * m_fRatio),
+                              qRound(m_pLabel->height() * m_fRatio)));
 }
 
 bool QtInstanceDrawingArea::handleToolTipEvent(const QHelpEvent& rHelpEvent)
 {
-    tools::Rectangle aHelpArea(toPoint(rHelpEvent.pos()), Size(0, 0));
+    tools::Rectangle aHelpArea(scaled(rHelpEvent.pos()), Size(0, 0));
     const OUString sToolTipText = signal_query_tooltip(aHelpArea);
     if (sToolTipText.isEmpty())
         return QtInstanceWidget::handleToolTipEvent(rHelpEvent);
 
-    const QPoint aPos = getQWidget()->mapToGlobal(toQRect(aHelpArea).topLeft());
+    const QPoint aPos = getQWidget()->mapToGlobal(
+        QPoint(qRound(aHelpArea.Left() / m_fRatio), qRound(aHelpArea.Top() / m_fRatio)));
     QToolTip::showText(aPos, toRichTextTooltip(sToolTipText), getQWidget());
     return true;
 }

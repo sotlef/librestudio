@@ -25,6 +25,10 @@ class QtInstanceDrawingArea : public QtInstanceWidget, public virtual weld::Draw
     QLabel* m_pLabel;
     ScopedVclPtrInstance<VirtualDevice> m_xDevice;
     const rtl::Reference<comphelper::OAccessible> m_pAccessible;
+    qreal m_fRatio = 1.0;
+    bool m_bRatioApplied = false;
+    sal_Int32 m_nBaseDPIX = 96;
+    sal_Int32 m_nBaseDPIY = 96;
 
 public:
     QtInstanceDrawingArea(QLabel* pLabel,
@@ -55,6 +59,8 @@ public:
 
 private:
     void handlePaintEvent();
+    void applyDevicePixelRatio();
+    Point scaled(const QPoint& rPos) const;
     virtual void handleResizeEvent() override;
     virtual bool handleToolTipEvent(const QHelpEvent& rHelpEvent) override;
 };

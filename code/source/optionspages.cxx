@@ -208,7 +208,7 @@ public:
     {
         // in the order of VisualSettings::DirtyIndicator
         m_xIndicator->append_text(u"Default (*)"_ustr);
-        m_xIndicator->append_text(u"Dot"_ustr);
+        m_xIndicator->append_text(u"Dot (\u25CF)"_ustr);
         m_xIndicator->set_active(Settings::GetVisual().nDirtyIndicator);
     }
 
