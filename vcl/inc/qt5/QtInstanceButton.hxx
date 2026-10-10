@@ -25,6 +25,10 @@ class QtInstanceButton : public QtInstanceWidget, public virtual weld::Button
 public:
     QtInstanceButton(QAbstractButton* pButton);
 
+    /// A button with the style class "small-button" (property "small-button") is
+    /// as wide as its text: Breeze would make it 84 px at least.  Main thread.
+    static void fitSmallButton(QAbstractButton& rButton);
+
     virtual void set_label(const OUString& rText) override;
     virtual void set_image(VirtualDevice* pDevice) override;
     virtual void set_image(const css::uno::Reference<css::graphic::XGraphic>& rImage) override;

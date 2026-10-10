@@ -22,6 +22,11 @@ class QtInstanceScrollbar : public QtInstanceWidget, public virtual weld::Scroll
     Q_OBJECT
 
     QScrollBar* m_pScrollBar;
+    // GTK's adjustment is the size of the content and of the part shown of it;
+    // QScrollBar's range is the difference, so the two are kept and combined
+    int m_nUpper = -1;
+    int m_nPageSize = 0;
+    void applyRange();
 
 public:
     QtInstanceScrollbar(QScrollBar* pScrollBar);

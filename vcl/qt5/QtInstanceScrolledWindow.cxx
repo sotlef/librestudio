@@ -212,8 +212,14 @@ void QtInstanceScrolledWindow::set_hpolicy(VclPolicyType eHPolicy)
 {
     SolarMutexGuard g;
 
-    GetQtInstance().RunInMainThread(
-        [&] { m_pScrollArea->setHorizontalScrollBarPolicy(toQtPolicy(eHPolicy)); });
+    GetQtInstance().RunInMainThread([&] {
+        const Qt::ScrollBarPolicy eQtPolicy = toQtPolicy(eHPolicy);
+        // a scroll area that decides its bars from the owner's extents takes the
+        // owner's policy as what it is to decide within ("never" stays never)
+        if (m_pUserManaged)
+            m_pUserManaged->axis(Qt::Horizontal).ePolicy = eQtPolicy;
+        m_pScrollArea->setHorizontalScrollBarPolicy(eQtPolicy);
+    });
 }
 
 VclPolicyType QtInstanceScrolledWindow::get_hpolicy() const
@@ -359,8 +365,14 @@ void QtInstanceScrolledWindow::set_vpolicy(VclPolicyType eVPolicy)
 {
     SolarMutexGuard g;
 
-    GetQtInstance().RunInMainThread(
-        [&] { m_pScrollArea->setVerticalScrollBarPolicy(toQtPolicy(eVPolicy)); });
+    GetQtInstance().RunInMainThread([&] {
+        const Qt::ScrollBarPolicy eQtPolicy = toQtPolicy(eVPolicy);
+        // a scroll area that decides its bars from the owner's extents takes the
+        // owner's policy as what it is to decide within ("never" stays never)
+        if (m_pUserManaged)
+            m_pUserManaged->axis(Qt::Vertical).ePolicy = eQtPolicy;
+        m_pScrollArea->setVerticalScrollBarPolicy(eQtPolicy);
+    });
 }
 
 VclPolicyType QtInstanceScrolledWindow::get_vpolicy() const

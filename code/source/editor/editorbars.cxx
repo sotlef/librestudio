@@ -168,8 +168,13 @@ void EditorBars::ApplyZoomText()
 
 IMPL_LINK_NOARG(EditorBars, ZoomPickHdl, weld::ComboBox&, void)
 {
-    // a key typed into the box changes it too; only a pick from the list is meant
-    if (!m_bUpdating && m_xZoom->changed_by_direct_pick())
+    // A key typed into the box changes it too; only a pick from the list is
+    // meant, which is when the text is exactly that of an entry.  (Not
+    // changed_by_direct_pick(): the Qt box does not have it.)
+    if (m_bUpdating)
+        return;
+    const int nActive = m_xZoom->get_active();
+    if (nActive >= 0 && m_xZoom->get_text(nActive) == m_xZoom->get_active_text())
         ApplyZoomText();
 }
 

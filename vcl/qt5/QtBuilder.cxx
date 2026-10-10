@@ -13,6 +13,7 @@
 #include <QtDoubleSpinBox.hxx>
 #include <QtExpander.hxx>
 #include <QtInstanceMenu.hxx>
+#include <QtInstanceButton.hxx>
 #include <QtInstanceMenuButton.hxx>
 #include <QtInstanceMessageDialog.hxx>
 #include <QtInstanceNotebook.hxx>
@@ -870,7 +871,18 @@ QObject* QtBuilder::insertObject(QObject* pParent, const OUString& rClass, std::
             && (aClassesIt->second.indexOf(u"small-button") >= 0
                 || aClassesIt->second.indexOf(u"novertpad") >= 0)
             && (qobject_cast<QComboBox*>(pWidget) || qobject_cast<QAbstractButton*>(pWidget)))
+        {
             pWidget->setMaximumHeight(QFontMetrics(pWidget->font()).height() + 8);
+            // A push button is at least 84 px wide in Breeze, whatever it says
+            // ("LF" and "Spaces" alike); a small one is as wide as its text.
+            // QtInstanceButton::set_label keeps it so when the text changes.
+            if (auto* pButton = qobject_cast<QAbstractButton*>(pWidget);
+                pButton && aClassesIt->second.indexOf(u"small-button") >= 0)
+            {
+                pButton->setProperty("small-button", true);
+                QtInstanceButton::fitSmallButton(*pButton);
+            }
+        }
     }
 
     if (pWidget)

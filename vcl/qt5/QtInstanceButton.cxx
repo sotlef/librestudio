@@ -13,6 +13,8 @@
 
 #include <vcl/qt/QtUtils.hxx>
 
+#include <QtGui/QFontMetrics>
+
 // Name of QObject property to indicate whether a click handler
 // was set on the button: If that property is set and has a value
 // of true, then a custom click handler is set, otherwise not.
@@ -27,11 +29,26 @@ QtInstanceButton::QtInstanceButton(QAbstractButton* pButton)
     connect(m_pButton, &QAbstractButton::clicked, this, &QtInstanceButton::buttonClicked);
 }
 
+void QtInstanceButton::fitSmallButton(QAbstractButton& rButton)
+{
+    if (!rButton.property("small-button").toBool())
+        return;
+    QString aText = rButton.text();
+    aText.remove(u'&');
+    // the width of the text with some room at both sides, and of the icon if any
+    int nWidth = QFontMetrics(rButton.font()).horizontalAdvance(aText) + 16;
+    if (!rButton.icon().isNull())
+        nWidth += rButton.iconSize().width() + 4;
+    rButton.setMaximumWidth(nWidth);
+}
+
 void QtInstanceButton::set_label(const OUString& rText)
 {
     SolarMutexGuard g;
-    GetQtInstance().RunInMainThread(
-        [&] { m_pButton->setText(vclToQtStringWithAccelerator(rText)); });
+    GetQtInstance().RunInMainThread([&] {
+        m_pButton->setText(vclToQtStringWithAccelerator(rText));
+        fitSmallButton(*m_pButton);
+    });
 }
 
 void QtInstanceButton::setImage(const QPixmap& rPixmap)

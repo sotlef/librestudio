@@ -12,6 +12,8 @@
 #include <QtInstanceScrollbar.hxx>
 #include <QtInstanceScrollbar.moc>
 
+#include <algorithm>
+
 QtInstanceScrollbar::QtInstanceScrollbar(QScrollBar* pScrollBar)
     : QtInstanceWidget(pScrollBar)
     , m_pScrollBar(pScrollBar)
@@ -39,8 +41,25 @@ void QtInstanceScrollbar::adjustment_set_value(int nValue)
     GetQtInstance().RunInMainThread([&] { m_pScrollBar->setValue(nValue); });
 }
 
+void QtInstanceScrollbar::applyRange()
+{
+    // must run on the main thread
+    if (m_nUpper < 0)
+        return;
+    if (m_nPageSize > 0)
+    {
+        m_pScrollBar->setMaximum(std::max(0, m_nUpper - m_nPageSize));
+        m_pScrollBar->setPageStep(m_nPageSize);
+    }
+    else
+        m_pScrollBar->setMaximum(m_nUpper);
+}
+
 int QtInstanceScrollbar::adjustment_get_upper() const
 {
+    if (m_nUpper >= 0)
+        return m_nUpper;
+
     SolarMutexGuard g;
 
     int nMax = 0;
@@ -53,16 +72,23 @@ void QtInstanceScrollbar::adjustment_set_upper(int nUpper)
 {
     SolarMutexGuard g;
 
-    GetQtInstance().RunInMainThread([&] { m_pScrollBar->setMaximum(nUpper); });
+    GetQtInstance().RunInMainThread([&] {
+        m_nUpper = nUpper;
+        applyRange();
+    });
 }
 
-int QtInstanceScrollbar::adjustment_get_page_size() const
+int QtInstanceScrollbar::adjustment_get_page_size() const { return m_nPageSize; }
+
+void QtInstanceScrollbar::adjustment_set_page_size(int nSize)
 {
-    assert(false && "Not implemented yet");
-    return 0;
-}
+    SolarMutexGuard g;
 
-void QtInstanceScrollbar::adjustment_set_page_size(int) { assert(false && "not implemented yet"); }
+    GetQtInstance().RunInMainThread([&] {
+        m_nPageSize = nSize;
+        applyRange();
+    });
+}
 
 int QtInstanceScrollbar::adjustment_get_page_increment() const
 {
@@ -78,7 +104,11 @@ void QtInstanceScrollbar::adjustment_set_page_increment(int nSize)
 {
     SolarMutexGuard g;
 
-    GetQtInstance().RunInMainThread([&] { m_pScrollBar->setPageStep(nSize); });
+    // with a page size the page step is that (the thumb's length)
+    GetQtInstance().RunInMainThread([&] {
+        if (m_nPageSize <= 0)
+            m_pScrollBar->setPageStep(nSize);
+    });
 }
 
 int QtInstanceScrollbar::adjustment_get_step_increment() const

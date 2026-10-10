@@ -19,6 +19,7 @@
 #include <vcl/transfer.hxx>
 
 #include <QtGui/QMouseEvent>
+#include <QtGui/QWheelEvent>
 #include <QtGui/QTextDocumentFragment>
 #include <QtWidgets/QTabWidget>
 #include <QtWidgets/QToolTip>
@@ -278,6 +279,23 @@ bool QtInstanceWidget::eventFilter(QObject* pObject, QEvent* pEvent)
             QContextMenuEvent* pContextMenuEvent = static_cast<QContextMenuEvent*>(pEvent);
             CommandEvent aCEvt(toPoint(pContextMenuEvent->pos()), CommandEventId::ContextMenu,
                                pContextMenuEvent->reason() == QContextMenuEvent::Mouse);
+            return signal_command(aCEvt);
+        }
+        case QEvent::Wheel:
+        {
+            // Only Ctrl + wheel is handed on as a command (the zoom of the
+            // widgets that have one); the plain wheel scrolls through Qt's own
+            // scroll areas, as before.
+            QWheelEvent* pWheelEvent = static_cast<QWheelEvent*>(pEvent);
+            if (!(pWheelEvent->modifiers() & Qt::ControlModifier))
+                return false;
+            const int nDelta = pWheelEvent->angleDelta().y();
+            if (nDelta == 0)
+                return false;
+            CommandWheelData aWheelData(nDelta, nDelta < 0 ? -1 : 1, 3, CommandWheelMode::ZOOM,
+                                        KEY_MOD1, false, false);
+            CommandEvent aCEvt(toPoint(pWheelEvent->position().toPoint()), CommandEventId::Wheel,
+                               true, &aWheelData);
             return signal_command(aCEvt);
         }
         case QEvent::DragEnter:
