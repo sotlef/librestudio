@@ -362,6 +362,7 @@ private:
         bool bEnabled;
     };
     std::vector<MarkedBreakpoint> m_aBreakpoints; // of this file
+    sal_Int32 m_nExecutionLine = -1; // where the program stands stopped in this file
     Timer m_aDiagnosticsTimer;
     sal_Int32 m_nDiagnosticsVersion = -2; // the version they were last asked for
     std::vector<Diagnostic> m_aDiagnostics;

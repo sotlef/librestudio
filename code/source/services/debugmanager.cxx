@@ -54,6 +54,8 @@ public:
     uno::Sequence<Breakpoint> SAL_CALL getBreakpoints() override;
     void SAL_CALL setBreakpoints(const uno::Sequence<Breakpoint>& rBreakpoints) override;
     void SAL_CALL toggleBreakpoint(const OUString& rUrl, sal_Int32 nLine) override;
+    void SAL_CALL setExecutionPoint(const OUString& rUrl, sal_Int32 nLine) override;
+    sal_Bool SAL_CALL getExecutionPoint(OUString& rUrl, sal_Int32& rLine) override;
     void SAL_CALL
     addBreakpointListener(const uno::Reference<XBreakpointListener>& xListener) override;
     void SAL_CALL
@@ -81,6 +83,8 @@ private:
     std::vector<uno::Reference<XDebugManagerListener>> m_aListeners;
     std::vector<uno::Reference<XBreakpointListener>> m_aBreakpointListeners;
     std::vector<Breakpoint> m_aBreakpoints;
+    OUString m_aExecutionUrl;
+    sal_Int32 m_nExecutionLine = 0;
 
     void notifyBreakpoints(std::vector<uno::Reference<XBreakpointListener>> aListeners);
     // A request made while no one listens (the asker opens the lazily
@@ -206,6 +210,40 @@ uno::Sequence<Breakpoint> DebugManager::getBreakpoints()
     return comphelper::containerToSequence(m_aBreakpoints);
 }
 
+void DebugManager::setExecutionPoint(const OUString& rUrl, sal_Int32 nLine)
+{
+    std::vector<uno::Reference<XBreakpointListener>> aListeners;
+    {
+        std::unique_lock aGuard(m_aMutex);
+        throwIfDisposed(aGuard);
+        const sal_Int32 nNewLine = rUrl.isEmpty() ? 0 : nLine;
+        if (m_aExecutionUrl == rUrl && m_nExecutionLine == nNewLine)
+            return;
+        m_aExecutionUrl = rUrl;
+        m_nExecutionLine = nNewLine;
+        aListeners = m_aBreakpointListeners;
+    }
+    for (const auto& xListener : aListeners)
+    {
+        try
+        {
+            xListener->executionPointChanged();
+        }
+        catch (const uno::Exception& rException)
+        {
+            SAL_WARN("code.services", "breakpoint listener failed: " << rException.Message);
+        }
+    }
+}
+
+sal_Bool DebugManager::getExecutionPoint(OUString& rUrl, sal_Int32& rLine)
+{
+    std::unique_lock aGuard(m_aMutex);
+    rUrl = m_aExecutionUrl;
+    rLine = m_nExecutionLine;
+    return !m_aExecutionUrl.isEmpty();
+}
+
 void DebugManager::notifyBreakpoints(std::vector<uno::Reference<XBreakpointListener>> aListeners)
 {
     // told without the lock, on the changing thread; the UI marshals
@@ -289,6 +327,7 @@ void DebugManager::disposing(std::unique_lock<std::mutex>& rGuard)
     m_aListeners.clear();
     m_aBreakpointListeners.clear();
     m_aBreakpoints.clear();
+    m_aExecutionUrl.clear();
     m_oPending.reset();
     comphelper::WeakComponentImplHelperBase::disposing(rGuard);
 }

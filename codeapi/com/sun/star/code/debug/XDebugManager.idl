@@ -34,6 +34,14 @@ interface XDebugManager
     void setBreakpoints( [in] sequence< ::com::sun::star::code::debug::Breakpoint > Breakpoints );
     /** Sets a breakpoint at the place, or takes the one there away. */
     void toggleBreakpoint( [in] string Url, [in] long Line );
+    /** The place where the program stands stopped, for the editors to mark:
+        the debugging UI sets it on a stop and when another frame is chosen,
+        and clears it (empty Url) when the program runs on or ends.  Listeners
+        hear executionPointChanged if it differs.  Line is zero-based. */
+    void setExecutionPoint( [in] string Url, [in] long Line );
+    /** False (and empty Url) when the program does not stand stopped. */
+    boolean getExecutionPoint( [out] string Url, [out] long Line );
+
     void addBreakpointListener(
             [in] ::com::sun::star::code::debug::XBreakpointListener Listener );
     void removeBreakpointListener(

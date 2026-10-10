@@ -14,6 +14,9 @@ module com { module sun { module star { module code { module debug {
 interface XBreakpointListener : ::com::sun::star::lang::XEventListener
 {
     void breakpointsChanged();
+
+    /** The place where the program stands stopped changed, or was cleared. */
+    void executionPointChanged();
 };
 
 }; }; }; }; };

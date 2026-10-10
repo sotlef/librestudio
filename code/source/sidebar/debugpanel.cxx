@@ -211,6 +211,7 @@ public:
     {
     }
 
+    void SAL_CALL executionPointChanged() override {}
     void SAL_CALL breakpointsChanged() override
     {
         {
@@ -308,6 +309,7 @@ DebugPanel::DebugPanel(weld::Widget* pParent)
 
 DebugPanel::~DebugPanel()
 {
+    MarkExecution(OUString(), 0);
     *mpAlive = false; // an answer on its way finds nobody to tell
     mxNotifier->Detach();
     if (mxManager.is())
@@ -370,6 +372,24 @@ void DebugPanel::ProcessEvents()
 // before the launch call returned the session to the panel (the listener is
 // on from inside the launch): the handlers that need the session check for
 // it themselves, the rest (output, state) are safe without one.
+// Tells the editors where the program stands (nothing: it does not).
+void DebugPanel::MarkExecution(const OUString& rUrl, sal_Int32 nLine)
+{
+    if (!mxManager.is())
+        return;
+    try
+    {
+        if (rUrl.startsWith("file:"))
+            mxManager->setExecutionPoint(rUrl, nLine);
+        else
+            mxManager->setExecutionPoint(OUString(), 0);
+    }
+    catch (const uno::Exception& rException)
+    {
+        SAL_WARN("code", "cannot mark the execution point: " << rException.Message);
+    }
+}
+
 void DebugPanel::HandleEvent(const DebugEvent& rEvent)
 {
     meState = rEvent.State;
@@ -383,6 +403,7 @@ void DebugPanel::HandleEvent(const DebugEvent& rEvent)
                 mnCurrentFrame = 0;
                 mxStack->clear();
                 ShowVariables({});
+                MarkExecution(OUString(), 0);
             }
             else if (meState == DebugSessionState_STOPPED)
             {
@@ -412,6 +433,7 @@ void DebugPanel::OnExited()
     maFrames.clear();
     mnCurrentFrame = 0;
     mnStoppedThread = 0;
+    MarkExecution(OUString(), 0);
     mxThreads->clear();
     mxStack->clear();
     ShowVariables({});
@@ -906,6 +928,11 @@ void DebugPanel::ShowFrames(const std::vector<StackFrame>& rFrames)
     if (!rFrames.empty())
         mxStack->select(0); // the innermost frame: where it stopped
     mbFilling = false;
+    if (!rFrames.empty())
+    {
+        MarkExecution(rFrames[0].Url, rFrames[0].Line);
+        Reveal(rFrames[0].Url, rFrames[0].Line); // show where it stopped
+    }
 }
 
 void DebugPanel::ShowVariables(const std::vector<Variable>& rVariables)
@@ -989,6 +1016,7 @@ IMPL_LINK_NOARG(DebugPanel, FrameSelectedHdl, weld::ItemView&, void)
     if (nFrame == mnCurrentFrame)
         return;
     mnCurrentFrame = nFrame;
+    MarkExecution(maFrames[nRow].Url, maFrames[nRow].Line);
     RefreshVariables(nFrame);
 }
 

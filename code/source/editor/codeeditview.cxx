@@ -167,6 +167,7 @@ public:
     {
     }
     void SAL_CALL breakpointsChanged() override { m_xNotifier->Notify(); }
+    void SAL_CALL executionPointChanged() override { m_xNotifier->Notify(); }
     void SAL_CALL disposing(const css::lang::EventObject&) override {}
 
 private:
@@ -251,6 +252,7 @@ tools::Long CodeEditView::MarginWidth() const { return m_nLineHeight; }
 void CodeEditView::ReadBreakpoints()
 {
     m_aBreakpoints.clear();
+    m_nExecutionLine = -1;
     try
     {
         auto xManager = css::code::debug::theDebugManager::get(comphelper::getProcessComponentContext());
@@ -258,6 +260,10 @@ void CodeEditView::ReadBreakpoints()
         for (const auto& rBreakpoint : xManager->getBreakpoints())
             if (rBreakpoint.Url == aUrl)
                 m_aBreakpoints.push_back({ rBreakpoint.Line, bool(rBreakpoint.Enabled) });
+        OUString aStoppedUrl;
+        sal_Int32 nStoppedLine = 0;
+        if (xManager->getExecutionPoint(aStoppedUrl, nStoppedLine) && aStoppedUrl == aUrl)
+            m_nExecutionLine = nStoppedLine;
     }
     catch (const uno::Exception& rException)
     {
@@ -2619,6 +2625,16 @@ void CodeEditView::Paint(vcl::RenderContext& rRenderContext, const tools::Rectan
     const sal_Int32 nLast = std::min<sal_Int32>(m_aLines.size() - 1,
                                                 (nTop + aSize.Height()) / m_nLineHeight);
 
+    // the line the program stands stopped at
+    if (m_nExecutionLine >= nFirst && m_nExecutionLine <= nLast)
+    {
+        rRenderContext.SetFillColor(rStyle.GetFieldColor().IsDark() ? Color(0x5A, 0x4A, 0x00)
+                                                                    : Color(0xFF, 0xEE, 0x62));
+        rRenderContext.DrawRect(tools::Rectangle(
+            Point(nGutter, m_nExecutionLine * m_nLineHeight - nTop),
+            Size(aSize.Width() - nGutter, m_nLineHeight)));
+    }
+
     // the selection, under the text
     if (m_bRect)
     {
@@ -2756,6 +2772,23 @@ void CodeEditView::Paint(vcl::RenderContext& rRenderContext, const tools::Rectan
     }
     rRenderContext.SetLineColor();
 
+    // the message of what is wrong on the caret's line, after the text
+    if (m_aCaret.Line >= nFirst && m_aCaret.Line <= nLast)
+        for (const Diagnostic& rDiagnostic : m_aDiagnostics)
+        {
+            if (rDiagnostic.aStart.Line != m_aCaret.Line)
+                continue;
+            const OUString& rLine = m_aLines[m_aCaret.Line];
+            const OUString aMessage = rDiagnostic.aMessage.replaceAll("\n", " ");
+            rRenderContext.SetTextColor(rDiagnostic.eLevel >= css::code::core::Severity_ERROR
+                                            ? Color(0xE5, 0x14, 0x00)
+                                            : Color(0x2E, 0xA0, 0x43));
+            rRenderContext.DrawText(Point(ColumnX(rLine, rLine.getLength()) + 3 * m_nCharWidth,
+                                          m_aCaret.Line * m_nLineHeight - nTop + 1),
+                                    aMessage);
+            break;
+        }
+
     // the caret; a rectangle has one on each of its lines
     if (m_bRect)
     {
@@ -2798,6 +2831,26 @@ void CodeEditView::Paint(vcl::RenderContext& rRenderContext, const tools::Rectan
         const tools::Long nDot = std::max<tools::Long>(4, m_nLineHeight - 8);
         const AntialiasingFlags nOldAA = rRenderContext.GetAntialiasing();
         rRenderContext.SetAntialiasing(nOldAA | AntialiasingFlags::Enable);
+        if (m_nExecutionLine >= nFirst && m_nExecutionLine <= nLast)
+        {
+            // an arrow at the line the program stands at
+            const tools::Long nArrowY = m_nExecutionLine * m_nLineHeight - nTop;
+            const tools::Long nPad = 3;
+            const tools::Long nMid = nArrowY + m_nLineHeight / 2;
+            const tools::Long nShaft = (MarginWidth() - 2 * nPad) / 2;
+            basegfx::B2DPolygon aArrow;
+            aArrow.append(basegfx::B2DPoint(nPad, nMid - m_nLineHeight / 6.0));
+            aArrow.append(basegfx::B2DPoint(nPad + nShaft, nMid - m_nLineHeight / 6.0));
+            aArrow.append(basegfx::B2DPoint(nPad + nShaft, nArrowY + nPad));
+            aArrow.append(basegfx::B2DPoint(MarginWidth() - nPad, nMid));
+            aArrow.append(basegfx::B2DPoint(nPad + nShaft, nArrowY + m_nLineHeight - nPad));
+            aArrow.append(basegfx::B2DPoint(nPad + nShaft, nMid + m_nLineHeight / 6.0));
+            aArrow.append(basegfx::B2DPoint(nPad, nMid + m_nLineHeight / 6.0));
+            aArrow.setClosed(true);
+            rRenderContext.SetLineColor(Color(0x80, 0x70, 0x00));
+            rRenderContext.SetFillColor(Color(0xFF, 0xDD, 0x00));
+            rRenderContext.DrawPolyPolygon(basegfx::B2DPolyPolygon(aArrow));
+        }
         for (const MarkedBreakpoint& rBreakpoint : m_aBreakpoints)
         {
             if (rBreakpoint.nLine < nFirst || rBreakpoint.nLine > nLast)

@@ -124,6 +124,7 @@ private:
         std::function<void(const css::uno::Reference<css::code::debug::XDebugSession>&, sal_Int32)>
             rCall);
     void RefreshStopped();
+    void MarkExecution(const OUString& rUrl, sal_Int32 nLine);
     void RefreshFrames(sal_Int32 nThreadId);
     void RefreshVariables(sal_Int32 nFrameId);
     void RefreshBreakpoints();
