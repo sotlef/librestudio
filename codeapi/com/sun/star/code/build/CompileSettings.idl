@@ -1,0 +1,33 @@
+/* -*- Mode: C++; tab-width: 4; indent-tabs-mode: nil; c-basic-offset: 4 -*- */
+/*
+ * This file is part of the LibreStudio project.
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/.
+ */
+
+module com { module sun { module star { module code { module build {
+
+/** How something is compiled, as the build system says it: what the compiler
+    gets and which compiler it is.  The arguments are the build's own, so the
+    include paths and macros an analyser needs are in them. */
+struct CompileSettings
+{
+    /** the build system's name of the language, e.g. "C", "CXX" */
+    string Language;
+    /** path of the compiler; empty if unknown */
+    string Compiler;
+    string CompilerVersion;
+    /** the arguments, without the compiler and without the file */
+    sequence< string > Arguments;
+    /** what most of the files around compile with -- for a file, the
+        arguments of its target; empty where that does not apply */
+    sequence< string > DefaultArguments;
+    /** system path of the directory the compiler runs in */
+    string WorkingDirectory;
+};
+
+}; }; }; }; };
+
+/* vim:set shiftwidth=4 softtabstop=4 expandtab: */

@@ -12,9 +12,15 @@
 #include "cmakebuild.hxx"
 #include "common.hxx"
 #include "folderproject.hxx"
+#include "projectpages.hxx"
+#include "cmakereply.hxx"
 
 #include <com/sun/star/code/build/XBuildable.hpp>
+#include <com/sun/star/code/build/CompileSettings.hpp>
+#include <com/sun/star/code/build/LinkSettings.hpp>
 #include <com/sun/star/code/build/XCompilable.hpp>
+#include <com/sun/star/code/build/XCompileSettings.hpp>
+#include <com/sun/star/code/build/XLinkSettings.hpp>
 #include <com/sun/star/code/debug/LaunchDescriptor.hpp>
 #include <com/sun/star/code/debug/XLaunchable.hpp>
 #include <com/sun/star/code/project/ItemKind.hpp>
@@ -29,8 +35,6 @@
 #include <com/sun/star/code/project/XProjectProperties.hpp>
 #include <com/sun/star/code/project/XProjectPropertyEditor.hpp>
 #include <com/sun/star/lang/IllegalArgumentException.hpp>
-#include <com/sun/star/code/tool/XToolDescriptions.hpp>
-#include <com/sun/star/code/tool/theToolDescriptions.hpp>
 #include <com/sun/star/code/project/XProjectTarget.hpp>
 #include <com/sun/star/code/project/XProjectTargets.hpp>
 #include <com/sun/star/code/project/XSourceGroup.hpp>
@@ -173,8 +177,11 @@ OUString FileUrlOf(const std::string& rSourceRoot, const std::string& rPath)
 // File API's index, cache and toolchains replies; a target from its own reply
 // file; a source file from the compile_commands.json database.
 
-using Rows = std::vector<ProjectProperty>;
-using Pages = std::vector<ProjectPropertyPage>;
+using codeservices::AddPage;
+using codeservices::AddRow;
+using codeservices::Joined;
+using codeservices::Pages;
+using codeservices::Rows;
 
 OUString Utf8(const std::string& rText) { return OUString::fromUtf8(rText); }
 
@@ -182,33 +189,6 @@ OUString SystemPathOf(const OUString& rUrl)
 {
     OUString aPath;
     return osl::FileBase::getSystemPathFromFileURL(rUrl, aPath) == osl::FileBase::E_None ? aPath : rUrl;
-}
-
-// a row is left out when it has nothing to say
-void AddRow(Rows& rRows, const OUString& rName, const OUString& rValue, const OUString& rDescription = OUString())
-{
-    if (!rValue.isEmpty())
-        rRows.emplace_back(rName, rValue, rDescription, false, uno::Sequence<OUString>(), -1,
-                           false);
-}
-
-void AddPage(Pages& rPages, const OUString& rPath, const Rows& rRows)
-{
-    if (!rRows.empty())
-        rPages.emplace_back(rPath, comphelper::containerToSequence(rRows));
-}
-
-// several values in one cell; the dialog shows them one to a line
-OUString Joined(const std::vector<OUString>& rParts, std::u16string_view aSeparator = u"; ")
-{
-    OUStringBuffer aText;
-    for (const OUString& rPart : rParts)
-    {
-        if (aText.getLength())
-            aText.append(aSeparator);
-        aText.append(rPart);
-    }
-    return aText.makeStringAndClear();
 }
 
 // the object of a kind that the index names, read; false if cmake wrote none
@@ -237,12 +217,12 @@ std::vector<OUString> StringsOf(const pt::ptree& rTree, const char* pArray, cons
 // "name::@hash" is how cmake identifies a target; the name is the part to show
 OUString TargetNameOfId(const std::string& rId) { return Utf8(rId.substr(0, rId.find("::"))); }
 
-// ---- commands through tool descriptions -------------------------------------
+// ---- how things are compiled and linked -----------------------------------
 //
-// theToolDescriptions, the service that knows the options of compilers and
-// linkers, reads a command as properties in categories.  Here are only the
-// compiler and its version, which the File API names, and how the answer
-// becomes the pages of the dialog.
+// The reply says it per compile group and per target; here it becomes what the
+// items report through XCompileSettings and XLinkSettings.  The pages that
+// show it are built from those interfaces alone (codeservices::AddCompilePages,
+// AddLinkPages), the same for every project format.
 
 struct Toolchain
 {
@@ -252,117 +232,6 @@ struct Toolchain
 // by language: "C", "CXX"
 using Toolchains = std::map<std::string, Toolchain>;
 
-// the words of a command fragment ("-O2 -g" is two arguments)
-void AddWords(std::vector<std::string>& rArguments, const std::string& rFragment)
-{
-    std::istringstream aStream(rFragment);
-    std::string aWord;
-    while (aStream >> aWord)
-        rArguments.push_back(aWord);
-}
-
-// What the tool descriptions service says of a command, page by page: one
-// page per category that has something set, Other for what the description
-// does not know.  What does not apply in the mode or the version of the tool
-// is said so, not hidden.  Returns false when the service has no description
-// for the compiler, and the caller shows the plain list.
-bool CommandPages(const uno::Reference<uno::XComponentContext>& xContext, const Toolchain& rToolchain,
-                  const OUString& rMode, const std::vector<std::string>& rArguments, const OUString& rRoot,
-                  Pages& rPages, const std::vector<std::string>* pDefaults = nullptr)
-{
-    namespace tool = css::code::tool;
-    try
-    {
-        const uno::Reference<tool::XToolDescriptions> xTools = tool::theToolDescriptions::get(xContext);
-        const OUString aToolId = xTools->findTool(Utf8(rToolchain.aCompiler));
-        if (aToolId.isEmpty())
-            return false;
-        std::vector<OUString> aArguments;
-        for (const std::string& rArgument : rArguments)
-            aArguments.push_back(Utf8(rArgument));
-        std::vector<OUString> aDefaults;
-        if (pDefaults)
-            for (const std::string& rArgument : *pDefaults)
-                aDefaults.push_back(Utf8(rArgument));
-        // with defaults (a file against its target) the answer says what departs from them
-        const tool::CommandDescription aCommand
-            = pDefaults ? xTools->describeOverrides(aToolId, rMode, Utf8(rToolchain.aVersion),
-                                                    comphelper::containerToSequence(aDefaults),
-                                                    comphelper::containerToSequence(aArguments))
-                        : xTools->describeCommand(aToolId, rMode, Utf8(rToolchain.aVersion),
-                                                  comphelper::containerToSequence(aArguments));
-        for (const tool::CommandCategory& rCategory : aCommand.Categories)
-        {
-            Rows aRows;
-            for (const tool::CommandProperty& rProperty : rCategory.Properties)
-            {
-                std::vector<OUString> aValues(rProperty.Values.begin(), rProperty.Values.end());
-                OUString aText = Joined(aValues);
-                switch (rProperty.State)
-                {
-                    case tool::CommandPropertyState_NOT_IN_MODE:
-                        aText += " (no effect in mode " + rProperty.Detail + ")";
-                        break;
-                    case tool::CommandPropertyState_NOT_YET:
-                        aText += " (needs version " + rProperty.Detail + ")";
-                        break;
-                    case tool::CommandPropertyState_REMOVED:
-                        aText += " (removed in version " + rProperty.Detail + ")";
-                        break;
-                    case tool::CommandPropertyState_DEPRECATED:
-                        aText += " (deprecated since " + rProperty.Detail + ")";
-                        break;
-                    default:
-                        break;
-                }
-                if (rProperty.Overridden)
-                {
-                    std::vector<OUString> aInherited(rProperty.InheritedValues.begin(), rProperty.InheritedValues.end());
-                    if (rProperty.Values.hasElements())
-                        aText += aInherited.empty() ? OUString(u"   [set for this file only]"_ustr)
-                                                    : "   [overrides the target: " + Joined(aInherited) + "]";
-                    else
-                        aText.clear(); // nothing set here, and no default: an empty cell, in bold
-                }
-                // Bold: set here.  For a file that is what departs from its
-                // target; for a target, what its command gives.  Normal: the
-                // tool's default, or what the parent gave.  No value: an empty cell.
-                // which of the choices it has: the value, when it is a single one of them
-                sal_Int32 nSelected = -1;
-                if (rProperty.Values.getLength() == 1)
-                    for (sal_Int32 i = 0; i < rProperty.Choices.getLength(); ++i)
-                        if (rProperty.Choices[i] == rProperty.Values[0])
-                            nSelected = i;
-                ProjectProperty aRow(rProperty.Name, aText, rProperty.Description,
-                                     pDefaults ? bool(rProperty.Overridden) : !rProperty.IsDefault,
-                                     rProperty.Choices, nSelected, false);
-                aRows.push_back(std::move(aRow));
-            }
-            AddPage(rPages, rRoot + "/" + rCategory.Name, aRows);
-        }
-        Rows aOther;
-        AddRow(aOther, u"Other Options"_ustr,
-               Joined(std::vector<OUString>(aCommand.OtherArguments.begin(), aCommand.OtherArguments.end()), u" "));
-        AddPage(rPages, rRoot + "/Other", aOther);
-        return true;
-    }
-    catch (const uno::Exception& rException)
-    {
-        SAL_WARN("code.cmake", "cannot describe a command: " << rException.Message);
-        return false;
-    }
-}
-
-// "C" for a C source, else "CXX": what cmake calls the languages
-std::string LanguageOfFile(const OUString& rUrl)
-{
-    return rUrl.endsWith(".c") ? "C" : "CXX";
-}
-
-// The arguments cmake gives the compiler for a compile group of a target, from
-// its own reply: flags, definitions and include directories as the options
-// they stand for.  This does not depend on a compile_commands.json, which a
-// project may or may not export.
 // how many of the target's sources a compile group has
 size_t SourcesOfGroup(const pt::ptree& rGroup)
 {
@@ -385,24 +254,70 @@ std::map<std::string, const pt::ptree*> DefaultGroupsOf(const pt::ptree& rTarget
     return aDefaults;
 }
 
-std::vector<std::string> CompileGroupArguments(const pt::ptree& rGroup)
+uno::Sequence<OUString> ToStrings(const std::vector<std::string>& rWords)
 {
-    std::vector<std::string> aArguments;
-    for (const OUString& rFragment : StringsOf(rGroup, "compileCommandFragments", "fragment"))
-        AddWords(aArguments, rFragment.toUtf8().getStr());
-    for (const OUString& rDefine : StringsOf(rGroup, "defines", "define"))
-        aArguments.push_back("-D" + std::string(rDefine.toUtf8().getStr()));
-    if (auto oIncludes = rGroup.get_child_optional("includes"))
-        for (const auto& rInclude : *oIncludes)
-        {
-            aArguments.push_back(rInclude.second.get<bool>("isSystem", false) ? "-isystem" : "-I");
-            aArguments.push_back(rInclude.second.get<std::string>("path", ""));
-        }
-    return aArguments;
+    std::vector<OUString> aStrings;
+    for (const std::string& rWord : rWords)
+        aStrings.push_back(Utf8(rWord));
+    return comphelper::containerToSequence(aStrings);
 }
 
-Pages TargetPages(const uno::Reference<uno::XComponentContext>& xContext, const pt::ptree& rTarget, const std::string& rSourceRoot, const std::string& rBuildRoot,
-                  const Toolchains& rToolchains)
+// How a compile group is compiled.  A file passes the group most of its
+// target's files are compiled with, to be shown against it.
+css::code::build::CompileSettings CompileSettingsOf(const pt::ptree& rGroup, const pt::ptree* pTargetDefault,
+                                                    const Toolchains& rToolchains,
+                                                    const OUString& rWorkingDirectory)
+{
+    css::code::build::CompileSettings aSettings;
+    const std::string aLanguage = rGroup.get<std::string>("language", "");
+    aSettings.Language = Utf8(aLanguage);
+    if (const auto it = rToolchains.find(aLanguage); it != rToolchains.end())
+    {
+        aSettings.Compiler = Utf8(it->second.aCompiler);
+        aSettings.CompilerVersion = Utf8(it->second.aVersion);
+    }
+    aSettings.Arguments = ToStrings(cmakereply::CompileGroupArguments(rGroup));
+    if (pTargetDefault)
+        aSettings.DefaultArguments = ToStrings(cmakereply::CompileGroupArguments(*pTargetDefault));
+    aSettings.WorkingDirectory = rWorkingDirectory;
+    return aSettings;
+}
+
+css::code::build::LinkSettings LinkSettingsOf(const pt::ptree& rTarget, const Toolchains& rToolchains)
+{
+    css::code::build::LinkSettings aSettings;
+    const std::string aLanguage = rTarget.get<std::string>("link.language", "");
+    aSettings.Language = Utf8(aLanguage);
+    if (const auto it = rToolchains.find(aLanguage); it != rToolchains.end())
+    {
+        aSettings.Linker = Utf8(it->second.aCompiler);
+        aSettings.LinkerVersion = Utf8(it->second.aVersion);
+    }
+    std::vector<std::string> aArguments;
+    std::vector<OUString> aLibraries, aLibraryPaths, aFlags;
+    if (auto oFragments = rTarget.get_child_optional("link.commandFragments"))
+        for (const auto& rFragment : *oFragments)
+        {
+            const std::string aRole = rFragment.second.get<std::string>("role", "");
+            const std::string aText = rFragment.second.get<std::string>("fragment", "");
+            for (std::string& rWord : cmakereply::SplitWords(aText))
+                aArguments.push_back(std::move(rWord));
+            if (aRole == "libraries")
+                aLibraries.push_back(Utf8(aText));
+            else if (aRole == "libraryPath" || aRole == "frameworkPath")
+                aLibraryPaths.push_back(Utf8(aText));
+            else
+                aFlags.push_back(Utf8(aText));
+        }
+    aSettings.Arguments = ToStrings(aArguments);
+    aSettings.Libraries = comphelper::containerToSequence(aLibraries);
+    aSettings.LibraryDirectories = comphelper::containerToSequence(aLibraryPaths);
+    aSettings.Flags = comphelper::containerToSequence(aFlags);
+    return aSettings;
+}
+
+// What the target says of itself, apart from how it is built.
+Pages TargetGeneralPage(const pt::ptree& rTarget, const std::string& rSourceRoot, const std::string& rBuildRoot)
 {
     Pages aPages;
     Rows aGeneral;
@@ -424,149 +339,14 @@ Pages TargetPages(const uno::Reference<uno::XComponentContext>& xContext, const 
             aDependencies.push_back(TargetNameOfId(rDependency.second.get<std::string>("id", "")));
     AddRow(aGeneral, u"Dependencies"_ustr, Joined(aDependencies));
     AddPage(aPages, u"General"_ustr, aGeneral);
-
-    // one set of rows per language the target is compiled in; when it is
-    // compiled in more than one, the rows say which
-    Rows aIncludes, aPreprocessor, aCompiler;
-    if (auto oGroups = rTarget.get_child_optional("compileGroups"))
-    {
-        const bool bSeveral = oGroups->size() > 1;
-        for (const auto& rGroup : *oGroups)
-        {
-            const std::string aLanguage = rGroup.second.get<std::string>("language", "");
-            const OUString aSuffix = bSeveral ? " (" + Utf8(aLanguage) + ")" : OUString();
-            std::vector<OUString> aUser, aSystem;
-            if (auto oIncludes = rGroup.second.get_child_optional("includes"))
-                for (const auto& rInclude : *oIncludes)
-                    (rInclude.second.get<bool>("isSystem", false) ? aSystem : aUser)
-                        .push_back(Utf8(rInclude.second.get<std::string>("path", "")));
-            AddRow(aIncludes, "Include Directories" + aSuffix, Joined(aUser));
-            AddRow(aIncludes, "System Include Directories" + aSuffix, Joined(aSystem));
-            AddRow(aPreprocessor, "Preprocessor Definitions" + aSuffix,
-                   Joined(StringsOf(rGroup.second, "defines", "define")));
-            AddRow(aCompiler, "Language" + aSuffix, Utf8(aLanguage));
-            AddRow(aCompiler, "Language Standard" + aSuffix,
-                   Utf8(rGroup.second.get<std::string>("languageStandard.standard", "")));
-            AddRow(aCompiler, "Compiler Flags" + aSuffix,
-                   Joined(StringsOf(rGroup.second, "compileCommandFragments", "fragment"), u" "));
-        }
-    }
-    // with a description of the compiler, the options are shown by its
-    // categories; the include directories and definitions stay as cmake
-    // gave them (they are what it knows best)
-    bool bDescribed = false;
-    // The target's page is what its files are compiled with unless they say
-    // otherwise: per language the group most of them are in.  A file in
-    // another group is shown against it.
-    const std::map<std::string, const pt::ptree*> aDefaultGroups = DefaultGroupsOf(rTarget);
-    for (const auto& rDefault : aDefaultGroups)
-        {
-            const std::string& aLanguage = rDefault.first;
-            const pt::ptree& rGroupTree = *rDefault.second;
-            const auto itToolchain = rToolchains.find(aLanguage);
-            if (itToolchain == rToolchains.end())
-                continue;
-            const std::vector<std::string> aArguments = CompileGroupArguments(rGroupTree);
-            if (CommandPages(xContext, itToolchain->second, u"Compile"_ustr, aArguments,
-                             "Compiler (" + Utf8(aLanguage) + ")", aPages))
-                bDescribed = true;
-        }
-    if (!bDescribed)
-    {
-        AddPage(aPages, u"C/C++/General"_ustr, aIncludes);
-        AddPage(aPages, u"C/C++/Preprocessor"_ustr, aPreprocessor);
-        AddPage(aPages, u"C/C++/Command Line"_ustr, aCompiler);
-    }
-
-    // what the linker gets, by the role cmake gave each piece
-    std::vector<OUString> aLibraries, aLibraryPaths, aFlags;
-    if (auto oFragments = rTarget.get_child_optional("link.commandFragments"))
-        for (const auto& rFragment : *oFragments)
-        {
-            const std::string aRole = rFragment.second.get<std::string>("role", "");
-            const OUString aText = Utf8(rFragment.second.get<std::string>("fragment", ""));
-            if (aRole == "libraries")
-                aLibraries.push_back(aText);
-            else if (aRole == "libraryPath" || aRole == "frameworkPath")
-                aLibraryPaths.push_back(aText);
-            else
-                aFlags.push_back(aText);
-        }
-    Rows aLinkerInput, aLinkerCommand;
-    AddRow(aLinkerInput, u"Libraries"_ustr, Joined(aLibraries));
-    AddRow(aLinkerInput, u"Library Directories"_ustr, Joined(aLibraryPaths));
-    AddRow(aLinkerCommand, u"Linker Language"_ustr, Utf8(rTarget.get<std::string>("link.language", "")));
-    AddRow(aLinkerCommand, u"Linker Flags"_ustr, Joined(aFlags, u" "));
-    // the link command is the compiler's, in its Link mode
-    const auto itLinker = rToolchains.find(rTarget.get<std::string>("link.language", ""));
-    std::vector<std::string> aLinkArguments;
-    if (auto oFragments = rTarget.get_child_optional("link.commandFragments"))
-        for (const auto& rFragment : *oFragments)
-            AddWords(aLinkArguments, rFragment.second.get<std::string>("fragment", ""));
-    if (itLinker == rToolchains.end()
-        || !CommandPages(xContext, itLinker->second, u"Link"_ustr, aLinkArguments, u"Linker"_ustr, aPages))
-    {
-        AddPage(aPages, u"Linker/Input"_ustr, aLinkerInput);
-        AddPage(aPages, u"Linker/Command Line"_ustr, aLinkerCommand);
-    }
     return aPages;
 }
 
-// the options of one compile command, sorted into the rows of a page
-struct CompileOptions
-{
-    std::vector<OUString> aIncludes, aSystemIncludes, aDefines, aOthers;
-    OUString aStandard, aWorkingDirectory;
-};
-
-CompileOptions ParseCompileArguments(const uno::Sequence<OUString>& rArguments)
-{
-    CompileOptions aOptions;
-    for (sal_Int32 i = 0; i < rArguments.getLength(); ++i)
-    {
-        const OUString& rArgument = rArguments[i];
-        // "-I dir" and "-Idir" both
-        auto valueOf = [&](std::u16string_view aFlag, OUString& rValue)
-        {
-            if (!rArgument.startsWith(aFlag))
-                return false;
-            if (rArgument.getLength() > static_cast<sal_Int32>(aFlag.size()))
-                rValue = rArgument.copy(aFlag.size());
-            else if (i + 1 < rArguments.getLength())
-                rValue = rArguments[++i];
-            return true;
-        };
-        OUString aValue;
-        if (rArgument.startsWith("-working-directory="))
-            aOptions.aWorkingDirectory = rArgument.copy(19);
-        else if (rArgument.startsWith("-std="))
-            aOptions.aStandard = rArgument.copy(5);
-        else if (valueOf(u"-isystem", aValue))
-            aOptions.aSystemIncludes.push_back(aValue);
-        else if (valueOf(u"-I", aValue))
-            aOptions.aIncludes.push_back(aValue);
-        else if (valueOf(u"-D", aValue))
-            aOptions.aDefines.push_back(aValue);
-        else
-            aOptions.aOthers.push_back(rArgument);
-    }
-    return aOptions;
-}
-
-// what cmake says of how a source file is compiled
-struct CompileInfo
-{
-    std::string aLanguage;
-    std::vector<std::string> aArguments;
-    /// what most of the target's files of this language are compiled with
-    std::vector<std::string> aTargetDefaults;
-    OUString aWorkingDirectory; // where the compiler runs: the target's build directory
-};
-
+// The pages of a source file: what it is, and how it is compiled as its
+// XCompileSettings say.
 Pages FilePages(const uno::Reference<uno::XComponentContext>& xContext, const OUString& rUrl,
                 const OUString& rMimeType, bool bGenerated, const OUString& rTarget,
-                const std::shared_ptr<const Toolchains>& xToolchains,
-                const std::shared_ptr<const CompileInfo>& xCompile)
+                const uno::Sequence<css::code::build::CompileSettings>& rCompile)
 {
     Pages aPages;
     Rows aGeneral;
@@ -575,41 +355,10 @@ Pages FilePages(const uno::Reference<uno::XComponentContext>& xContext, const OU
     AddRow(aGeneral, u"Target"_ustr, rTarget);
     AddRow(aGeneral, u"Content Type"_ustr, rMimeType);
     AddRow(aGeneral, u"Generated"_ustr, bGenerated ? u"Yes"_ustr : u"No"_ustr);
-    AddRow(aGeneral, u"Compiled"_ustr, xCompile ? u"Yes"_ustr : u"No"_ustr);
+    AddRow(aGeneral, u"Compiled"_ustr, rCompile.hasElements() ? u"Yes"_ustr : u"No"_ustr);
     AddPage(aPages, u"General"_ustr, aGeneral);
-    if (!xCompile)
-        return aPages;
-
-    // by the categories of the compiler's description
-    if (xToolchains)
-    {
-        const auto itToolchain = xToolchains->find(xCompile->aLanguage);
-        if (itToolchain != xToolchains->end()
-            && CommandPages(xContext, itToolchain->second, u"Compile"_ustr, xCompile->aArguments, u"Compiler"_ustr,
-                            aPages, &xCompile->aTargetDefaults))
-        {
-            Rows aDirectory;
-            AddRow(aDirectory, u"Working Directory"_ustr, xCompile->aWorkingDirectory);
-            AddPage(aPages, u"Compiler/General"_ustr, aDirectory);
-            return aPages;
-        }
-    }
-
-    // no description of the compiler: the plain list
-    std::vector<OUString> aArguments;
-    for (const std::string& rArgument : xCompile->aArguments)
-        aArguments.push_back(Utf8(rArgument));
-    const CompileOptions aOptions = ParseCompileArguments(comphelper::containerToSequence(aArguments));
-    Rows aIncludes, aPreprocessor, aCommand;
-    AddRow(aIncludes, u"Include Directories"_ustr, Joined(aOptions.aIncludes));
-    AddRow(aIncludes, u"System Include Directories"_ustr, Joined(aOptions.aSystemIncludes));
-    AddRow(aPreprocessor, u"Preprocessor Definitions"_ustr, Joined(aOptions.aDefines));
-    AddRow(aCommand, u"Language Standard"_ustr, aOptions.aStandard);
-    AddRow(aCommand, u"Other Options"_ustr, Joined(aOptions.aOthers, u" "));
-    AddRow(aCommand, u"Working Directory"_ustr, xCompile->aWorkingDirectory);
-    AddPage(aPages, u"C/C++/General"_ustr, aIncludes);
-    AddPage(aPages, u"C/C++/Preprocessor"_ustr, aPreprocessor);
-    AddPage(aPages, u"C/C++/Command Line"_ustr, aCommand);
+    if (rCompile.hasElements())
+        codeservices::AddCompilePages(xContext, rCompile, true, aPages);
     return aPages;
 }
 
@@ -720,6 +469,7 @@ OUString FileUrlOf(const OUString& rPathOrUrl)
 // A target can be built on its own, in the current configuration of its project.
 class TargetNode final
     : public cppu::WeakImplHelper<XProjectItem, XProjectTarget, css::code::build::XBuildable,
+                                  css::code::build::XCompileSettings, css::code::build::XLinkSettings,
                                   XProjectProperties, XProjectPropertyEditor,
                                   css::code::debug::XLaunchable>
 {
@@ -746,6 +496,11 @@ public:
     {
         return StartBuild(m_xContext, m_aProjectUrl, m_aData.aName, BuildMode::Clean);
     }
+    uno::Sequence<css::code::build::CompileSettings> SAL_CALL getCompileSettings() override
+    {
+        return m_aCompile;
+    }
+    css::code::build::LinkSettings SAL_CALL getLinkSettings() override { return m_aLink; }
     uno::Sequence<ProjectPropertyPage> SAL_CALL getPropertyPages() override;
     void SAL_CALL setProperty(const OUString& rPagePath, const OUString& rName,
                               const OUString& rValue) override;
@@ -754,8 +509,11 @@ public:
     CMAKEPROJ_ITEM_METHODS(ItemKind_TARGET)
 
 public:
-    // read together with the target, so that asking costs nothing
-    Pages m_aPages;
+    // read together with the target, so that asking costs nothing: what the
+    // target says of itself, and how it is compiled and linked
+    Pages m_aGeneralPages;
+    uno::Sequence<css::code::build::CompileSettings> m_aCompile;
+    css::code::build::LinkSettings m_aLink;
 
     const uno::Reference<uno::XComponentContext> m_xContext;
     const OUString m_aProjectUrl;
@@ -804,8 +562,12 @@ TargetNode::LaunchValues TargetNode::ReadLaunchValues() const
 
 uno::Sequence<ProjectPropertyPage> TargetNode::getPropertyPages()
 {
-    Pages aPages = m_aPages;
-    // The CMake pages are a frozen snapshot; the Debugging page is computed
+    Pages aPages = m_aGeneralPages;
+    // How it is built is shown from what the target reports of itself, the
+    // same as for a target of any other format.
+    codeservices::AddCompilePages(m_xContext, getCompileSettings(), false, aPages);
+    codeservices::AddLinkPages(m_xContext, getLinkSettings(), aPages);
+    // The pages above are a frozen snapshot; the Debugging page is computed
     // on every call, so the dialog re-reads fresh values right after a write.
     if (getLaunchable())
     {
@@ -926,7 +688,7 @@ public:
     uno::Sequence<ProjectPropertyPage> SAL_CALL getPropertyPages() override
     {
         return comphelper::containerToSequence(
-            FilePages(m_xContext, m_aData.aUrl, m_aMime, m_bGenerated, OUString(), nullptr, nullptr));
+            FilePages(m_xContext, m_aData.aUrl, m_aMime, m_bGenerated, OUString(), {}));
     }
     CMAKEPROJ_ITEM_METHODS(ItemKind_FILE)
 
@@ -939,15 +701,15 @@ public:
 // compiler never sees (a header, a CMake file) is a FileNode, and says nothing
 // about compiling.
 class CompilableFileNode final
-    : public cppu::WeakImplHelper<XProjectFile, css::code::build::XCompilable, XProjectProperties>
+    : public cppu::WeakImplHelper<XProjectFile, css::code::build::XCompilable,
+                                  css::code::build::XCompileSettings, XProjectProperties>
 {
 public:
     CompilableFileNode(uno::Reference<uno::XComponentContext> xContext, OUString aProjectUrl, OUString aTarget,
                        const OUString& rName, const OUString& rUrl, bool bGenerated,
-                       std::shared_ptr<const Toolchains> xToolchains, std::shared_ptr<const CompileInfo> xCompile)
+                       css::code::build::CompileSettings aCompile)
         : m_xContext(std::move(xContext))
-        , m_xToolchains(std::move(xToolchains))
-        , m_xCompile(std::move(xCompile))
+        , m_aCompile{ std::move(aCompile) }
         , m_aProjectUrl(std::move(aProjectUrl))
         , m_aTarget(std::move(aTarget))
         , m_aMime(codeservices::GetMimeType(rUrl))
@@ -966,13 +728,16 @@ public:
     uno::Sequence<ProjectPropertyPage> SAL_CALL getPropertyPages() override
     {
         return comphelper::containerToSequence(
-            FilePages(m_xContext, m_aData.aUrl, m_aMime, m_bGenerated, m_aTarget, m_xToolchains, m_xCompile));
+            FilePages(m_xContext, m_aData.aUrl, m_aMime, m_bGenerated, m_aTarget, m_aCompile));
+    }
+    uno::Sequence<css::code::build::CompileSettings> SAL_CALL getCompileSettings() override
+    {
+        return m_aCompile;
     }
     CMAKEPROJ_ITEM_METHODS(ItemKind_FILE)
 
     const uno::Reference<uno::XComponentContext> m_xContext;
-    const std::shared_ptr<const Toolchains> m_xToolchains;
-    const std::shared_ptr<const CompileInfo> m_xCompile;
+    const uno::Sequence<css::code::build::CompileSettings> m_aCompile;
     const OUString m_aProjectUrl;
     const OUString m_aTarget;
     const OUString m_aMime;
@@ -1053,7 +818,22 @@ Structure ReadStructure(const uno::Reference<uno::XComponentContext>& xContext, 
                 xContext, rProjectUrl, OUString::fromUtf8(aTarget.get<std::string>("name", "")),
                 TargetTypeOf(aTarget.get<std::string>("type", "")), std::move(aArtifacts));
 
-            xTarget->m_aPages = TargetPages(xContext, aTarget, aSourceRoot, aBuildRoot, *xToolchains);
+            xTarget->m_aGeneralPages = TargetGeneralPage(aTarget, aSourceRoot, aBuildRoot);
+            const OUString aTargetDirectory = FileUrlOf(aBuildRoot, aTarget.get<std::string>("paths.build", "."));
+            const std::map<std::string, const pt::ptree*> aDefaultGroups = DefaultGroupsOf(aTarget);
+            // what each compile group of the target says of how its files are compiled
+            std::vector<css::code::build::CompileSettings> aTargetCompile, aFileCompile;
+            if (auto oGroups = aTarget.get_child_optional("compileGroups"))
+                for (const auto& rGroup : *oGroups)
+                {
+                    aTargetCompile.push_back(CompileSettingsOf(rGroup.second, nullptr, *xToolchains, SystemPathOf(aTargetDirectory)));
+                    const auto itDefault = aDefaultGroups.find(rGroup.second.get<std::string>("language", ""));
+                    aFileCompile.push_back(CompileSettingsOf(rGroup.second,
+                                                             itDefault != aDefaultGroups.end() ? itDefault->second : nullptr,
+                                                             *xToolchains, SystemPathOf(aTargetDirectory)));
+                }
+            xTarget->m_aCompile = comphelper::containerToSequence(aTargetCompile);
+            xTarget->m_aLink = LinkSettingsOf(aTarget, *xToolchains);
 
             // the target's files, by group; a file in no group goes under the default one
             std::vector<std::pair<OUString, rtl::Reference<GroupNode>>> aGroups;
@@ -1083,23 +863,6 @@ Structure ReadStructure(const uno::Reference<uno::XComponentContext>& xContext, 
                     }
             }
 
-            const std::map<std::string, const pt::ptree*> aDefaultGroups = DefaultGroupsOf(aTarget);
-            // what each compile group of the target says of how its files are compiled
-            std::vector<std::shared_ptr<const CompileInfo>> aCompileInfos;
-            if (auto oGroups = aTarget.get_child_optional("compileGroups"))
-                for (const auto& rGroup : *oGroups)
-                {
-                    auto xInfo = std::make_shared<CompileInfo>();
-                    xInfo->aLanguage = rGroup.second.get<std::string>("language", "");
-                    xInfo->aArguments = CompileGroupArguments(rGroup.second);
-                    const auto itDefault = aDefaultGroups.find(xInfo->aLanguage);
-                    if (itDefault != aDefaultGroups.end())
-                        xInfo->aTargetDefaults = CompileGroupArguments(*itDefault->second);
-                    OUString aDirectory = FileUrlOf(aBuildRoot, aTarget.get<std::string>("paths.build", "."));
-                    xInfo->aWorkingDirectory = SystemPathOf(aDirectory);
-                    aCompileInfos.push_back(std::move(xInfo));
-                }
-
             size_t nSource = 0;
             if (auto oSources = aTarget.get_child_optional("sources"))
                 for (const auto& rSource : *oSources)
@@ -1120,9 +883,8 @@ Structure ReadStructure(const uno::Reference<uno::XComponentContext>& xContext, 
                     if (auto oGroupIndex = rSource.second.get_optional<size_t>("compileGroupIndex"))
                     {
                         auto* pFile = new CompilableFileNode(xContext, rProjectUrl, xTarget->getName(), aName, aUrl, bGenerated,
-                                                             xToolchains,
-                                                             *oGroupIndex < aCompileInfos.size() ? aCompileInfos[*oGroupIndex]
-                                                                                                  : std::make_shared<const CompileInfo>());
+                                                             *oGroupIndex < aFileCompile.size() ? aFileCompile[*oGroupIndex]
+                                                                                                : css::code::build::CompileSettings());
                         xItem = pFile;
                         pData = &pFile->m_aData;
                     }

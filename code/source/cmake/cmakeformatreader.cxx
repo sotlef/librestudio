@@ -183,6 +183,13 @@ public:
         return aUrl.endsWith("/CMakeLists.txt") && !IsDirectory(aUrl);
     }
 
+    OUString SAL_CALL getProjectRoot(const OUString& rUrl) override
+    {
+        // a CMake project is its folder, not the file CMakeLists.txt
+        const OUString aUrl = NormalizeUrl(rUrl);
+        return aUrl.endsWith("/CMakeLists.txt") ? GetParentUrl(aUrl) : aUrl;
+    }
+
     uno::Reference<project::XProject> SAL_CALL read(const OUString& rUrl) override
     {
         return cmakeproj::CreateCMakeProject(m_xContext, rUrl);

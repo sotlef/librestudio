@@ -1,0 +1,30 @@
+/* -*- Mode: C++; tab-width: 4; indent-tabs-mode: nil; c-basic-offset: 4 -*- */
+/*
+ * This file is part of the LibreStudio project.
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/.
+ */
+
+module com { module sun { module star { module code { module build {
+
+/** How a target is linked, as the build system says it. */
+struct LinkSettings
+{
+    string Language;
+    /** path of the program that links; empty if unknown */
+    string Linker;
+    string LinkerVersion;
+    /** every argument of the link command, without the program and the files */
+    sequence< string > Arguments;
+    /** the libraries and where they are looked for, and the rest of the flags;
+        the same words as in Arguments, sorted by what they are */
+    sequence< string > Libraries;
+    sequence< string > LibraryDirectories;
+    sequence< string > Flags;
+};
+
+}; }; }; }; };
+
+/* vim:set shiftwidth=4 softtabstop=4 expandtab: */

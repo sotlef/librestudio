@@ -13,10 +13,14 @@
 
 #include <clang-c/Index.h>
 
+#include <com/sun/star/uno/Sequence.hxx>
+#include <rtl/string.hxx>
+#include <rtl/ustring.hxx>
 #include <sal/types.h>
 
 #include <algorithm>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace codeservices
@@ -25,6 +29,39 @@ inline std::string Spelling(CXString aString)
 {
     std::string aResult = clang_getCString(aString) ? clang_getCString(aString) : "";
     clang_disposeString(aString);
+    return aResult;
+}
+
+// The command line of a parse: the language first, then what the build
+// passes (XCompileCommandProvider::getCompileArguments), then what keeps
+// libclang quiet about options meant for another compiler.  A header is C if
+// the build says it compiles as C.
+inline std::vector<std::string> ParseArguments(const std::string& rFile,
+                                               const css::uno::Sequence<OUString>& rBuildArguments)
+{
+    const auto hasSuffix = [&](std::string_view aSuffix)
+    {
+        return rFile.size() >= aSuffix.size()
+               && rFile.compare(rFile.size() - aSuffix.size(), aSuffix.size(), aSuffix) == 0;
+    };
+    std::vector<std::string> aArguments;
+    bool bBuildC = false;
+    for (const OUString& rArgument : rBuildArguments)
+    {
+        const OString aUtf8 = OUStringToOString(rArgument, RTL_TEXTENCODING_UTF8);
+        aArguments.emplace_back(aUtf8.getStr(), aUtf8.getLength());
+        // -std=c11, -std=gnu99: C; -std=c++20, -std=gnu++17: C++
+        const std::string& rLast = aArguments.back();
+        if (rLast.rfind("-std=", 0) == 0 && rLast.find("++") == std::string::npos)
+            bBuildC = true;
+    }
+    const bool bC = hasSuffix(".c") || (hasSuffix(".h") && bBuildC);
+    std::vector<std::string> aResult{ "-x", bC ? "c" : "c++" };
+    if (!bC && rBuildArguments.getLength() == 0)
+        aResult.push_back("-std=c++20");
+    aResult.insert(aResult.end(), aArguments.begin(), aArguments.end());
+    aResult.push_back("-Qunused-arguments");
+    aResult.push_back("-Wno-unknown-warning-option");
     return aResult;
 }
 

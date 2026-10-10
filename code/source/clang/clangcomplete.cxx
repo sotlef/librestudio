@@ -97,32 +97,6 @@ bool HasSuffix(std::string_view aFile, std::string_view aSuffix)
            && aFile.compare(aFile.size() - aSuffix.size(), aSuffix.size(), aSuffix) == 0;
 }
 
-// The command line of the parse: the language first, then what the build
-// passes, then what keeps libclang quiet about options meant for another compiler.
-std::vector<std::string> ParseArguments(const std::string& rFile,
-                                        const uno::Sequence<OUString>& rBuildArguments)
-{
-    std::vector<std::string> aArguments;
-    bool bBuildC = false;
-    for (const OUString& rArgument : rBuildArguments)
-    {
-        const OString aUtf8 = OUStringToOString(rArgument, RTL_TEXTENCODING_UTF8);
-        aArguments.emplace_back(aUtf8.getStr(), aUtf8.getLength());
-        // -std=c11, -std=gnu99: C; -std=c++20, -std=gnu++17: C++
-        const std::string& rLast = aArguments.back();
-        if (rLast.rfind("-std=", 0) == 0 && rLast.find("++") == std::string::npos)
-            bBuildC = true;
-    }
-    const bool bC = HasSuffix(rFile, ".c") || (HasSuffix(rFile, ".h") && bBuildC);
-    std::vector<std::string> aResult{ "-x", bC ? "c" : "c++" };
-    if (!bC && rBuildArguments.getLength() == 0)
-        aResult.push_back("-std=c++20");
-    aResult.insert(aResult.end(), aArguments.begin(), aArguments.end());
-    aResult.push_back("-Qunused-arguments");
-    aResult.push_back("-Wno-unknown-warning-option");
-    return aResult;
-}
-
 // The preprocessor lines of the text.  clang_codeCompleteAt reparses the main
 // file against the unit's precompiled preamble but does not notice that an
 // #include changed; when this signature differs from the parse's, the unit is

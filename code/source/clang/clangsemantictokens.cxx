@@ -12,14 +12,14 @@
 // it is classified by what it names -- a class, a method, a parameter, a macro.
 // Only this library knows libclang; the rest of Code sees XSemanticTokenProvider.
 //
-// Not done yet: the compiler flags.  The text is parsed with default flags, so
-// what depends on the project's include paths and defines stays unclassified
-// where its declarations cannot be found.  The flags are the CMake file API's to
-// give, once the project passes them on.
+// The text is parsed with the flags the build gives the file
+// (XCompileCommandProvider::getCompileArguments), so that what depends on the
+// project's include paths and defines is classified like the compiler sees it.
 
 #include "clangcommon.hxx"
 
 #include <com/sun/star/code/core/XPlugin.hpp>
+#include <com/sun/star/code/index/theCompileCommandProvider.hpp>
 #include <com/sun/star/code/semantic/SemanticTokenKind.hpp>
 #include <com/sun/star/code/semantic/SemanticTokenModifiers.hpp>
 #include <com/sun/star/code/semantic/SemanticTokens.hpp>
@@ -159,6 +159,10 @@ bool IsStringLiteral(std::string_view aText)
 class ClangSemanticTokenProvider final : public cppu::WeakImplHelper<XSemanticTokenProvider>
 {
 public:
+    explicit ClangSemanticTokenProvider(uno::Reference<uno::XComponentContext> xContext)
+        : m_xContext(std::move(xContext))
+    {
+    }
     OUString SAL_CALL getName() override { return u"clang"_ustr; }
     uno::Sequence<OUString> SAL_CALL getSupportedMimeTypes() override
     {
@@ -167,6 +171,9 @@ public:
     }
     SemanticTokens SAL_CALL provideSemanticTokens(const OUString& rUrl, const OUString& rText,
                                                   sal_Int32 nVersion) override;
+
+private:
+    uno::Reference<uno::XComponentContext> m_xContext;
 };
 
 SemanticTokens ClangSemanticTokenProvider::provideSemanticTokens(const OUString& rUrl,
@@ -183,10 +190,20 @@ SemanticTokens ClangSemanticTokenProvider::provideSemanticTokens(const OUString&
     const OString aUtf8 = OUStringToOString(rText, RTL_TEXTENCODING_UTF8);
     const std::string aText(aUtf8.getStr(), aUtf8.getLength());
 
-    const bool bC = aFile.size() > 2 && aFile.compare(aFile.size() - 2, 2, ".c") == 0;
-    std::vector<const char*> aArguments{ "-x", bC ? "c" : "c++" };
-    if (!bC)
-        aArguments.push_back("-std=c++20");
+    uno::Sequence<OUString> aBuildArguments;
+    try
+    {
+        aBuildArguments
+            = index::theCompileCommandProvider::get(m_xContext)->getCompileArguments(rUrl);
+    }
+    catch (const uno::Exception& rException)
+    {
+        SAL_WARN("code.clang", "no compile arguments for " << rUrl << ": " << rException.Message);
+    }
+    const std::vector<std::string> aArgumentStrings = ParseArguments(aFile, aBuildArguments);
+    std::vector<const char*> aArguments;
+    for (const std::string& rArgument : aArgumentStrings)
+        aArguments.push_back(rArgument.c_str());
 
     CXUnsavedFile aUnsaved{ aFile.c_str(), aText.data(), static_cast<unsigned long>(aText.size()) };
     CXIndex xIndex = clang_createIndex(0, 0);
@@ -350,7 +367,7 @@ public:
 
     void SAL_CALL activate() override
     {
-        theSemanticTokenController::get(m_xContext)->registerProvider(new ClangSemanticTokenProvider);
+        theSemanticTokenController::get(m_xContext)->registerProvider(new ClangSemanticTokenProvider(m_xContext));
     }
 
     OUString SAL_CALL getImplementationName() override

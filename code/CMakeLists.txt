@@ -207,7 +207,8 @@ add_library(codecommon STATIC
     "${CMAKE_SOURCE_DIR}/code/source/services/backgroundjob.cxx"
     "${CMAKE_SOURCE_DIR}/code/source/services/common.cxx"
     "${CMAKE_SOURCE_DIR}/code/source/services/folderproject.cxx"
-    "${CMAKE_SOURCE_DIR}/code/source/services/process.cxx")
+    "${CMAKE_SOURCE_DIR}/code/source/services/process.cxx"
+    "${CMAKE_SOURCE_DIR}/code/source/services/projectpages.cxx")
 set_target_properties(codecommon PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(codecommon PUBLIC
     "${CMAKE_SOURCE_DIR}/code/source/services"
@@ -287,7 +288,8 @@ add_library(cmakeproj SHARED
     "${CMAKE_SOURCE_DIR}/code/source/cmake/cmakebuild.cxx"
     "${CMAKE_SOURCE_DIR}/code/source/cmake/cmakeconfigpanel.cxx"
     "${CMAKE_SOURCE_DIR}/code/source/cmake/cmakeformatreader.cxx"
-    "${CMAKE_SOURCE_DIR}/code/source/cmake/cmakeproject.cxx")
+    "${CMAKE_SOURCE_DIR}/code/source/cmake/cmakeproject.cxx"
+    "${CMAKE_SOURCE_DIR}/code/source/cmake/cmakereply.cxx")
 
 target_include_directories(cmakeproj PRIVATE
     "${CMAKE_SOURCE_DIR}/code/source/cmake"

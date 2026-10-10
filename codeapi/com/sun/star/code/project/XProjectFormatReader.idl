@@ -28,6 +28,12 @@ interface XProjectFormatReader
     /** cheap probe: does this URL look like something this reader can read? */
     boolean canRead( [in] string Url );
 
+    /** The folder the project is, for the file Url names -- what the user
+        calls the project and where it lives: for "CMakeLists.txt" the folder
+        it stands in, for a solution file of a format that keeps one beside
+        its sources likewise.  Only a name is looked at, nothing is read. */
+    string getProjectRoot( [in] string Url );
+
     /** reads the project; the returned object implements every capability
         interface that applies */
     ::com::sun::star::code::project::XProject read( [in] string Url )

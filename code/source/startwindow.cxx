@@ -11,6 +11,10 @@
 #include "recentprojects.hxx"
 #include "settings.hxx"
 
+#include <com/sun/star/code/project/XProjectFormatReader.hpp>
+#include <com/sun/star/code/project/XProjectFormatRegistry.hpp>
+#include <com/sun/star/code/project/theProjectFormatRegistry.hpp>
+#include <comphelper/processfactory.hxx>
 #include <osl/file.hxx>
 #include <tools/urlobj.hxx>
 #include <vcl/svapp.hxx>
@@ -31,18 +35,24 @@ namespace code
 {
 namespace
 {
-/// "name", and where it is, of a project's URL.  A CMake project is its
-/// folder, not the file CMakeLists.txt.
+/// "name", and where it is, of a project's URL.  The project is the folder its
+/// format says it is, not necessarily the file the URL names.
 void NameAndLocation(const OUString& rUrl, OUString& rName, OUString& rLocation)
 {
-    INetURLObject aUrl(rUrl);
-    rName = aUrl.GetLastName(INetURLObject::DecodeMechanism::WithCharset);
-    if (rName.equalsIgnoreAsciiCase("CMakeLists.txt"))
+    OUString aRoot = rUrl;
+    try
     {
-        aUrl.removeSegment();
-        aUrl.removeFinalSlash();
-        rName = aUrl.GetLastName(INetURLObject::DecodeMechanism::WithCharset);
+        const auto xReader = css::code::project::theProjectFormatRegistry::get(
+                                 comphelper::getProcessComponentContext())->findReader(rUrl);
+        if (xReader.is())
+            aRoot = xReader->getProjectRoot(rUrl);
     }
+    catch (const css::uno::Exception&)
+    {
+    }
+    INetURLObject aUrl(aRoot);
+    aUrl.removeFinalSlash();
+    rName = aUrl.GetLastName(INetURLObject::DecodeMechanism::WithCharset);
     aUrl.removeSegment();
     aUrl.removeFinalSlash();
     const OUString aDirectoryUrl = aUrl.GetMainURL(INetURLObject::DecodeMechanism::NONE);

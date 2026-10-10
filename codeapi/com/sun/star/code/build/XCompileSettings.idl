@@ -1,0 +1,22 @@
+/* -*- Mode: C++; tab-width: 4; indent-tabs-mode: nil; c-basic-offset: 4 -*- */
+/*
+ * This file is part of the LibreStudio project.
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/.
+ */
+
+module com { module sun { module star { module code { module build {
+
+/** Capability of a project item (a source file, a target): how it is compiled.
+    A file has one entry, a target one for each language it is compiled in.
+    Found with queryInterface; an item without it is not compiled. */
+interface XCompileSettings
+{
+    sequence< ::com::sun::star::code::build::CompileSettings > getCompileSettings();
+};
+
+}; }; }; }; };
+
+/* vim:set shiftwidth=4 softtabstop=4 expandtab: */
