@@ -15,6 +15,7 @@
 #include <vcl/svapp.hxx>
 #include <vcl/weld/Builder.hxx>
 #include <vcl/weld/CheckButton.hxx>
+#include <vcl/weld/ComboBox.hxx>
 #include <vcl/weld/Container.hxx>
 #include <vcl/weld/Entry.hxx>
 #include <vcl/weld/Label.hxx>
@@ -167,21 +168,35 @@ public:
     explicit EnvironmentPage(weld::Container* pHost)
         : OptionsPage(pHost, u"optionspage_environment.ui"_ustr, u"EnvironmentPage"_ustr)
         , m_xRecent(GetBuilder().weld_spin_button(u"recentcount"_ustr))
+        , m_xOnStartup(GetBuilder().weld_combo_box(u"onstartup"_ustr))
     {
-        m_xRecent->set_value(Settings::GetBehavior().nRecentProjects);
+        const BehaviorSettings aSettings = Settings::GetBehavior();
+        m_xRecent->set_value(aSettings.nRecentProjects);
+        // in the order of BehaviorSettings::StartupMode
+        m_xOnStartup->append_text(u"Start window"_ustr);
+        m_xOnStartup->append_text(u"Most recent solution"_ustr);
+        m_xOnStartup->append_text(u"Empty environment"_ustr);
+        m_xOnStartup->set_active(aSettings.nOnStartup);
     }
 
     virtual void Store() override
     {
         BehaviorSettings aSettings = Settings::GetBehavior();
         aSettings.nRecentProjects = static_cast<sal_Int32>(m_xRecent->get_value());
+        if (m_xOnStartup->get_active() >= 0)
+            aSettings.nOnStartup = m_xOnStartup->get_active();
         Settings::SetBehavior(aSettings);
     }
 
-    virtual OUString GetAllStrings() override { return GetStrings({ u"recentcountlabel"_ustr }, {}); }
+    virtual OUString GetAllStrings() override
+    {
+        return GetStrings({ u"recentcountlabel"_ustr, u"onstartuplabel"_ustr }, {})
+               + " Start window Most recent solution Empty environment";
+    }
 
 private:
     std::unique_ptr<weld::SpinButton> m_xRecent;
+    std::unique_ptr<weld::ComboBox> m_xOnStartup;
 };
 
 class ProjectsPage final : public OptionsPage

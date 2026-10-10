@@ -210,6 +210,9 @@ BehaviorSettings GetBehavior()
         aSettings.bIndentAfterBrace
             = aTree.get("editor.indentAfterBrace", aSettings.bIndentAfterBrace);
 
+        aSettings.nOnStartup = std::clamp<sal_Int32>(
+            aTree.get("environment.onStartup", aSettings.nOnStartup), BehaviorSettings::StartWindow,
+            BehaviorSettings::EmptyEnvironment);
         aSettings.nRecentProjects
             = std::clamp<sal_Int32>(aTree.get("environment.recentProjects", aSettings.nRecentProjects), 1, 30);
         aSettings.bSaveBeforeBuild = aTree.get("projects.saveBeforeBuild", aSettings.bSaveBeforeBuild);
@@ -245,6 +248,7 @@ void SetBehavior(const BehaviorSettings& rSettings)
     aTree.put("editor.autoIndent", rSettings.bAutoIndent);
     aTree.put("editor.indentAfterBrace", rSettings.bIndentAfterBrace);
 
+    aTree.put("environment.onStartup", rSettings.nOnStartup);
     aTree.put("environment.recentProjects", rSettings.nRecentProjects);
     aTree.put("projects.saveBeforeBuild", rSettings.bSaveBeforeBuild);
     aTree.put("sourceControl.confirmDiscard", rSettings.bConfirmDiscard);

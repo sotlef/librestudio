@@ -30,6 +30,17 @@ struct BehaviorSettings
     /// ... and one level further after an opening brace
     bool bIndentAfterBrace = true;
 
+    /// what Code opens when it starts
+    enum StartupMode : sal_Int32
+    {
+        /// the start window (recent projects, open, clone, new)
+        StartWindow = 0,
+        /// the project opened last; the start window when there is none
+        MostRecentProject = 1,
+        /// the IDE with nothing open
+        EmptyEnvironment = 2
+    };
+    sal_Int32 nOnStartup = StartWindow;
     /// how many projects File > Recent Projects keeps
     sal_Int32 nRecentProjects = 10;
     /// Build, Rebuild and Start save the open documents first

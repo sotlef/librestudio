@@ -56,6 +56,13 @@
 #include "configurationcontrol.hxx"
 #include "startupcontrol.hxx"
 #include "settings.hxx"
+#include "startwindow.hxx"
+#include "recentprojects.hxx"
+#include <com/sun/star/code/project/theProjectManager.hpp>
+#include <com/sun/star/code/project/XProjectManager.hpp>
+#include <sfx2/dispatch.hxx>
+#include <svl/poolitem.hxx>
+#include <svl/itemset.hxx>
 #include <svtools/viewoptions.hxx>
 #include <sfx2/childwin.hxx>
 #include "workbench.hxx"
@@ -242,6 +249,30 @@ int CodeApplication::Main()
             officecfg::Office::Common::Misc::ShowTipOfTheDay::set(false, xBatch);
             officecfg::Setup::Product::WhatsNew::set(false, xBatch);
             xBatch->commit();
+        }
+
+        // The start window comes first, before there is an IDE; what it chose
+        // is carried out once the IDE is up (below, before the event loop).
+        ::code::StartChoice aStart;
+        aStart.eAction = ::code::StartAction::Continue;
+        const sal_Int32 nOnStartup = ::code::Settings::GetBehavior().nOnStartup;
+        bool bStartWindow = nOnStartup == ::code::BehaviorSettings::StartWindow;
+        if (nOnStartup == ::code::BehaviorSettings::MostRecentProject)
+        {
+            const std::vector<OUString> aRecent = ::code::RecentProjects::Get();
+            if (aRecent.empty())
+                bStartWindow = true; // nothing to reopen: let the user choose
+            else
+            {
+                aStart.eAction = ::code::StartAction::OpenRecent;
+                aStart.aUrl = aRecent.front();
+            }
+        }
+        if (bStartWindow)
+        {
+            aStart = ::code::RunStartWindow();
+            if (aStart.eAction == ::code::StartAction::Quit)
+                return mnExitCode;
         }
 
         // basctl does this same registration inside its own Dll::Dll()
@@ -501,6 +532,36 @@ int CodeApplication::Main()
                     = sfx2::sidebar::SidebarController::GetSidebarControllerForView(pCodeShell))
                     pSidebarController->requestLayout();
             }
+        }
+
+        // what the start window chose
+        try
+        {
+            switch (aStart.eAction)
+            {
+                case ::code::StartAction::OpenRecent:
+                    css::code::project::theProjectManager::get(xContext)->openProject(aStart.aUrl);
+                    ::code::RecentProjects::Add(aStart.aUrl);
+                    break;
+                case ::code::StartAction::OpenProject:
+                    if (pViewFrame)
+                        pViewFrame->GetDispatcher()->Execute(SID_CODE_OPENPROJECT,
+                                                             SfxCallMode::ASYNCHRON);
+                    break;
+                case ::code::StartAction::OpenFolder:
+                    if (pViewFrame)
+                        pViewFrame->GetDispatcher()->Execute(SID_CODE_OPENFOLDER,
+                                                             SfxCallMode::ASYNCHRON);
+                    break;
+                default:
+                    break;
+            }
+        }
+        catch (const uno::Exception& rException)
+        {
+            if (::code::Workbench* pWorkbench = ::code::Workbench::Instance())
+                pWorkbench->showMessage(u"Cannot open the project: "_ustr + rException.Message,
+                                        8000);
         }
 
         Execute();

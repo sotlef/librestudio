@@ -20,6 +20,7 @@
 #include <boost/property_tree/ptree.hpp>
 
 #include <algorithm>
+#include <ctime>
 #include <mutex>
 #include <sstream>
 
@@ -48,9 +49,9 @@ OUString FileUrl()
     return aProfile + "/code/recent-projects.json";
 }
 
-std::vector<OUString> Load()
+std::vector<RecentProjects::Entry> Load()
 {
-    std::vector<OUString> aRecent;
+    std::vector<RecentProjects::Entry> aRecent;
     const OUString aFileUrl = FileUrl();
     if (aFileUrl.isEmpty())
         return aRecent;
@@ -74,7 +75,15 @@ std::vector<OUString> Load()
             || aTree.get<std::string>("version", "") != FormatVersion)
             return aRecent;
         for (const auto& rProject : aTree.get_child("projects"))
-            aRecent.push_back(OUString::fromUtf8(rProject.second.get_value<std::string>()));
+            aRecent.push_back({ OUString::fromUtf8(rProject.second.get_value<std::string>()), 0 });
+        // the times of opening, in the order of the projects
+        if (auto aOpened = aTree.get_child_optional("opened"))
+        {
+            size_t i = 0;
+            for (const auto& rTime : *aOpened)
+                if (i < aRecent.size())
+                    aRecent[i++].nOpened = rTime.second.get_value<sal_Int64>();
+        }
     }
     catch (const std::exception& rException)
     {
@@ -87,7 +96,7 @@ std::vector<OUString> Load()
     return aRecent;
 }
 
-void Save(const std::vector<OUString>& rRecent)
+void Save(const std::vector<RecentProjects::Entry>& rRecent)
 {
     const OUString aFileUrl = FileUrl();
     if (aFileUrl.isEmpty())
@@ -96,10 +105,15 @@ void Save(const std::vector<OUString>& rRecent)
     pt::ptree aTree;
     aTree.put("format", FormatName);
     aTree.put("version", FormatVersion);
-    pt::ptree aProjects;
-    for (const OUString& rUrl : rRecent)
-        aProjects.push_back({ "", pt::ptree(OUStringToOString(rUrl, RTL_TEXTENCODING_UTF8).getStr()) });
+    pt::ptree aProjects, aOpened;
+    for (const auto& rEntry : rRecent)
+    {
+        aProjects.push_back(
+            { "", pt::ptree(OUStringToOString(rEntry.aUrl, RTL_TEXTENCODING_UTF8).getStr()) });
+        aOpened.push_back({ "", pt::ptree(std::to_string(rEntry.nOpened)) });
+    }
     aTree.add_child("projects", aProjects);
+    aTree.add_child("opened", aOpened);
     std::ostringstream aStream;
     pt::write_json(aStream, aTree);
     const std::string aText = aStream.str();
@@ -124,15 +138,24 @@ size_t RecentProjects::Max() { return Settings::GetBehavior().nRecentProjects; }
 std::vector<OUString> RecentProjects::Get()
 {
     std::scoped_lock aGuard(g_aMutex);
+    std::vector<OUString> aUrls;
+    for (const Entry& rEntry : Load())
+        aUrls.push_back(rEntry.aUrl);
+    return aUrls;
+}
+
+std::vector<RecentProjects::Entry> RecentProjects::GetEntries()
+{
+    std::scoped_lock aGuard(g_aMutex);
     return Load();
 }
 
 void RecentProjects::Add(const OUString& rUrl)
 {
     std::scoped_lock aGuard(g_aMutex);
-    std::vector<OUString> aRecent = Load();
-    std::erase(aRecent, rUrl);
-    aRecent.insert(aRecent.begin(), rUrl);
+    std::vector<Entry> aRecent = Load();
+    std::erase_if(aRecent, [&](const Entry& rEntry) { return rEntry.aUrl == rUrl; });
+    aRecent.insert(aRecent.begin(), { rUrl, static_cast<sal_Int64>(std::time(nullptr)) });
     if (aRecent.size() > Max())
         aRecent.resize(Max());
     Save(aRecent);
@@ -141,8 +164,8 @@ void RecentProjects::Add(const OUString& rUrl)
 void RecentProjects::Remove(const OUString& rUrl)
 {
     std::scoped_lock aGuard(g_aMutex);
-    std::vector<OUString> aRecent = Load();
-    if (std::erase(aRecent, rUrl) > 0)
+    std::vector<Entry> aRecent = Load();
+    if (std::erase_if(aRecent, [&](const Entry& rEntry) { return rEntry.aUrl == rUrl; }) > 0)
         Save(aRecent);
 }
 

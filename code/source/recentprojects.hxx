@@ -18,7 +18,7 @@ namespace code
 /// The projects the user opened most recently -- what File > Recent Projects
 /// and Solutions lists.  A matter of the user interface, not of the projects:
 /// the backend does not know it.  Kept in the user's profile
-/// (<profile>/code/recent-projects.json), at most ten, newest first, each once.
+/// (<profile>/code/recent-projects.json), newest first, each once.
 ///
 /// The shell (which sees every project open) adds to it, the menu controller
 /// (in another library, hence the file) reads and edits it; both compile this.
@@ -28,8 +28,18 @@ public:
     /// the most the list keeps, as the user set it (Tools > Options)
     static size_t Max();
 
+    /// a project with the time Code last opened it
+    struct Entry
+    {
+        OUString aUrl;
+        /// seconds since 1970, 0 for an entry from before the times were kept
+        sal_Int64 nOpened = 0;
+    };
+
     /// the entries; empty if there is no list, or it cannot be read
     static std::vector<OUString> Get();
+    /// the same with the times of opening
+    static std::vector<Entry> GetEntries();
     /// makes rUrl the newest entry
     static void Add(const OUString& rUrl);
     static void Remove(const OUString& rUrl);

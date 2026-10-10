@@ -1,0 +1,318 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ * This file is part of the LibreStudio project.
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/.
+-->
+<interface domain="code">
+  <requires lib="gtk+" version="3.24"/>
+  <object class="GtkTreeStore" id="recentstore">
+    <columns>
+      <!-- the project, or the heading of a group -->
+      <column type="gchararray"/>
+      <!-- where it is -->
+      <column type="gchararray"/>
+      <!-- when it was opened last -->
+      <column type="gchararray"/>
+      <!-- the weld::TreeView's own id column: the project's URL -->
+      <column type="gchararray"/>
+      <!-- the weight of the name, which set_text_emphasis writes (headings are bold) -->
+      <column type="gint"/>
+    </columns>
+  </object>
+  <object class="GtkDialog" id="StartWindow">
+    <property name="can-focus">False</property>
+    <property name="border-width">0</property>
+    <property name="title" translatable="yes" context="startwindow|StartWindow">LibreStudio Code</property>
+    <property name="modal">True</property>
+    <property name="default-width">1060</property>
+    <property name="default-height">660</property>
+    <property name="type-hint">dialog</property>
+    <child internal-child="vbox">
+      <object class="GtkBox" id="dialog-vbox1">
+        <property name="can-focus">False</property>
+        <property name="orientation">vertical</property>
+        <property name="spacing">0</property>
+        <child internal-child="action_area">
+          <object class="GtkButtonBox" id="dialog-action_area1">
+            <property name="can-focus">False</property>
+            <property name="no-show-all">True</property>
+            <property name="layout-style">end</property>
+          </object>
+          <packing>
+            <property name="expand">False</property>
+            <property name="fill">True</property>
+            <property name="pack-type">end</property>
+            <property name="position">0</property>
+          </packing>
+        </child>
+        <child>
+          <object class="GtkLabel" id="appname">
+            <property name="visible">True</property>
+            <property name="can-focus">False</property>
+            <property name="halign">start</property>
+            <property name="margin-start">32</property>
+            <property name="margin-end">32</property>
+            <property name="margin-top">24</property>
+            <property name="margin-bottom">16</property>
+            <property name="label" translatable="yes" context="startwindow|appname">LibreStudio Code 2026</property>
+            <attributes>
+              <attribute name="scale" value="1.8"/>
+              <attribute name="weight" value="bold"/>
+            </attributes>
+          </object>
+          <packing>
+            <property name="expand">False</property>
+            <property name="fill">True</property>
+            <property name="position">1</property>
+          </packing>
+        </child>
+        <child>
+          <object class="GtkBox" id="columns">
+            <property name="visible">True</property>
+            <property name="can-focus">False</property>
+            <property name="orientation">horizontal</property>
+            <property name="spacing">32</property>
+            <property name="margin-start">32</property>
+            <property name="margin-end">32</property>
+            <property name="margin-bottom">28</property>
+            <property name="homogeneous">False</property>
+            <child>
+              <object class="GtkBox" id="recentcolumn">
+                <property name="visible">True</property>
+                <property name="can-focus">False</property>
+                <property name="orientation">vertical</property>
+                <property name="spacing">8</property>
+                <property name="hexpand">True</property>
+                <property name="width-request">460</property>
+                <child>
+                  <object class="GtkLabel" id="recentlabel">
+                    <property name="visible">True</property>
+                    <property name="can-focus">False</property>
+                    <property name="halign">start</property>
+                    <property name="label" translatable="yes" context="startwindow|recentlabel">Open recent</property>
+                    <attributes>
+                      <attribute name="scale" value="1.2"/>
+                      <attribute name="weight" value="bold"/>
+                    </attributes>
+                  </object>
+                  <packing>
+                    <property name="expand">False</property>
+                    <property name="fill">True</property>
+                    <property name="position">0</property>
+                  </packing>
+                </child>
+                <child>
+                  <object class="GtkEntry" id="filter">
+                    <property name="visible">True</property>
+                    <property name="can-focus">True</property>
+                    <property name="placeholder-text" translatable="yes" context="startwindow|filter|placeholder_text">Search recent</property>
+                  </object>
+                  <packing>
+                    <property name="expand">False</property>
+                    <property name="fill">True</property>
+                    <property name="position">1</property>
+                  </packing>
+                </child>
+                <child>
+                  <object class="GtkScrolledWindow" id="recentscroll">
+                    <property name="visible">True</property>
+                    <property name="can-focus">True</property>
+                    <property name="hexpand">True</property>
+                    <property name="vexpand">True</property>
+                    <property name="shadow-type">in</property>
+                    <child>
+                      <object class="GtkTreeView" id="recent">
+                        <property name="visible">True</property>
+                        <property name="can-focus">True</property>
+                        <property name="hexpand">True</property>
+                        <property name="vexpand">True</property>
+                        <property name="model">recentstore</property>
+                        <property name="headers-visible">False</property>
+                        <property name="headers-clickable">False</property>
+                        <property name="search-column">0</property>
+                        <child internal-child="selection">
+                          <object class="GtkTreeSelection" id="recent-selection"/>
+                        </child>
+                        <child>
+                          <object class="GtkTreeViewColumn" id="columnname">
+                            <property name="resizable">True</property>
+                            <property name="expand">True</property>
+                            <property name="title" translatable="yes" context="startwindow|name">Project</property>
+                            <child>
+                              <object class="GtkCellRendererText" id="renderername"/>
+                              <attributes>
+                                <attribute name="text">0</attribute>
+                                <attribute name="weight">4</attribute>
+                              </attributes>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkTreeViewColumn" id="columnlocation">
+                            <property name="resizable">True</property>
+                            <property name="expand">True</property>
+                            <property name="title" translatable="yes" context="startwindow|location">Location</property>
+                            <child>
+                              <object class="GtkCellRendererText" id="rendererlocation"/>
+                              <attributes>
+                                <attribute name="text">1</attribute>
+                              </attributes>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkTreeViewColumn" id="columnopened">
+                            <property name="resizable">True</property>
+                            <property name="title" translatable="yes" context="startwindow|opened">Last opened</property>
+                            <child>
+                              <object class="GtkCellRendererText" id="rendereropened"/>
+                              <attributes>
+                                <attribute name="text">2</attribute>
+                              </attributes>
+                            </child>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                  </object>
+                  <packing>
+                    <property name="expand">True</property>
+                    <property name="fill">True</property>
+                    <property name="position">2</property>
+                  </packing>
+                </child>
+              </object>
+              <packing>
+                <property name="expand">True</property>
+                <property name="fill">True</property>
+                <property name="position">0</property>
+              </packing>
+            </child>
+            <child>
+              <object class="GtkBox" id="startcolumn">
+                <property name="visible">True</property>
+                <property name="can-focus">False</property>
+                <property name="orientation">vertical</property>
+                <property name="spacing">8</property>
+                <property name="width-request">400</property>
+                <child>
+                  <object class="GtkLabel" id="startlabel">
+                    <property name="visible">True</property>
+                    <property name="can-focus">False</property>
+                    <property name="halign">start</property>
+                    <property name="label" translatable="yes" context="startwindow|startlabel">Get started</property>
+                    <attributes>
+                      <attribute name="scale" value="1.2"/>
+                      <attribute name="weight" value="bold"/>
+                    </attributes>
+                  </object>
+                  <packing>
+                    <property name="expand">False</property>
+                    <property name="fill">True</property>
+                    <property name="position">0</property>
+                  </packing>
+                </child>
+                <child>
+                  <object class="GtkButton" id="clone">
+                    <property name="label" translatable="yes" context="startwindow|clone">Clone a repository
+Get code from an online repository such as GitHub</property>
+                    <property name="visible">True</property>
+                    <property name="can-focus">True</property>
+                    <property name="receives-default">True</property>
+                    <property name="height-request">72</property>
+                    <property name="xalign">0</property>
+                    <property name="tooltip-text" translatable="yes" context="startwindow|clone|tooltip_text">Not available yet</property>
+                  </object>
+                  <packing>
+                    <property name="expand">False</property>
+                    <property name="fill">True</property>
+                    <property name="position">1</property>
+                  </packing>
+                </child>
+                <child>
+                  <object class="GtkButton" id="openproject">
+                    <property name="label" translatable="yes" context="startwindow|openproject">Open a project or solution
+Open a CMake project or another project file</property>
+                    <property name="visible">True</property>
+                    <property name="can-focus">True</property>
+                    <property name="receives-default">True</property>
+                    <property name="height-request">72</property>
+                    <property name="xalign">0</property>
+                  </object>
+                  <packing>
+                    <property name="expand">False</property>
+                    <property name="fill">True</property>
+                    <property name="position">2</property>
+                  </packing>
+                </child>
+                <child>
+                  <object class="GtkButton" id="openfolder">
+                    <property name="label" translatable="yes" context="startwindow|openfolder">Open a local folder
+Navigate and edit code within any folder</property>
+                    <property name="visible">True</property>
+                    <property name="can-focus">True</property>
+                    <property name="receives-default">True</property>
+                    <property name="height-request">72</property>
+                    <property name="xalign">0</property>
+                  </object>
+                  <packing>
+                    <property name="expand">False</property>
+                    <property name="fill">True</property>
+                    <property name="position">3</property>
+                  </packing>
+                </child>
+                <child>
+                  <object class="GtkButton" id="newproject">
+                    <property name="label" translatable="yes" context="startwindow|newproject">Create a new project
+Choose a project template to get started</property>
+                    <property name="visible">True</property>
+                    <property name="can-focus">True</property>
+                    <property name="receives-default">True</property>
+                    <property name="height-request">72</property>
+                    <property name="xalign">0</property>
+                    <property name="tooltip-text" translatable="yes" context="startwindow|newproject|tooltip_text">Not available yet</property>
+                  </object>
+                  <packing>
+                    <property name="expand">False</property>
+                    <property name="fill">True</property>
+                    <property name="position">4</property>
+                  </packing>
+                </child>
+                <child>
+                  <object class="GtkLinkButton" id="continue">
+                    <property name="label" translatable="yes" context="startwindow|continue">Continue without code →</property>
+                    <property name="visible">True</property>
+                    <property name="can-focus">True</property>
+                    <property name="receives-default">True</property>
+                    <property name="relief">none</property>
+                    <property name="halign">start</property>
+                    <property name="margin-top">8</property>
+                    <property name="uri">https://librestudio.invalid/continue</property>
+                  </object>
+                  <packing>
+                    <property name="expand">False</property>
+                    <property name="fill">True</property>
+                    <property name="position">5</property>
+                  </packing>
+                </child>
+              </object>
+              <packing>
+                <property name="expand">False</property>
+                <property name="fill">True</property>
+                <property name="position">1</property>
+              </packing>
+            </child>
+          </object>
+          <packing>
+            <property name="expand">True</property>
+            <property name="fill">True</property>
+            <property name="position">2</property>
+          </packing>
+        </child>
+      </object>
+    </child>
+  </object>
+</interface>
