@@ -16,6 +16,8 @@
       <column type="gchararray"/>
       <!-- column-name id -->
       <column type="gchararray"/>
+      <!-- the weight of the text, which set_text_emphasis writes (the startup target is bold) -->
+      <column type="gint"/>
     </columns>
   </object>
   <!-- the commands an item has are the ones its interfaces give it; the
@@ -260,6 +262,7 @@
                   <object class="GtkCellRendererText" id="cellrenderertext1"/>
                   <attributes>
                     <attribute name="text">1</attribute>
+                    <attribute name="weight">3</attribute>
                   </attributes>
                 </child>
               </object>

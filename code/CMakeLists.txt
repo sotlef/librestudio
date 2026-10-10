@@ -37,6 +37,8 @@ add_executable(code
     "${CMAKE_SOURCE_DIR}/code/source/codedocshell.cxx"
     "${CMAKE_SOURCE_DIR}/code/source/codeviewshell.cxx"
     "${CMAKE_SOURCE_DIR}/code/source/editor/codeeditview.cxx"
+    "${CMAKE_SOURCE_DIR}/code/source/editor/editorbars.cxx"
+    "${CMAKE_SOURCE_DIR}/code/source/editor/symboloutline.cxx"
     "${CMAKE_SOURCE_DIR}/code/source/editormdipanel.cxx"
     "${CMAKE_SOURCE_DIR}/code/source/finddialog.cxx"
     "${CMAKE_SOURCE_DIR}/code/source/gitbranchespopover.cxx"

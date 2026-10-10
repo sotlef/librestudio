@@ -18,6 +18,8 @@
 #include <com/sun/star/code/frontend/SaveChoice.hpp>
 #include <com/sun/star/code/frontend/XDialogs.hpp>
 #include <com/sun/star/code/document/theDocumentManager.hpp>
+#include <com/sun/star/code/index/XSymbolIndex.hpp>
+#include <com/sun/star/code/index/theSymbolIndex.hpp>
 #include <com/sun/star/code/semantic/XSemanticTokenController.hpp>
 #include <com/sun/star/code/semantic/theSemanticTokenController.hpp>
 #include <comphelper/processfactory.hxx>
@@ -56,6 +58,7 @@ EditorMDIPanel::EditorMDIPanel(vcl::Window* pParent)
         return;
 
     mxMDI->connect_document_close_request(LINK(this, EditorMDIPanel, CloseRequestHdl));
+    mxMDI->connect_current_document_changed(LINK(this, EditorMDIPanel, CurrentDocumentHdl));
     if (::code::Workbench* pWorkbench = ::code::Workbench::Instance())
         pWorkbench->SetEditorSurface(this);
 
@@ -64,8 +67,13 @@ EditorMDIPanel::EditorMDIPanel(vcl::Window* pParent)
     // from any thread; the tabs are only touched on this one.
     mxNotifier = std::make_shared<::code::UiNotifier>([this] { SyncWithDocuments(); });
     mxListener = new ::code::ServiceListener(mxNotifier);
+    mxIndexNotifier = std::make_shared<::code::UiNotifier>([this] { UpdateOutlines(); });
+    mxIndexListener = new ::code::ServiceListener(mxIndexNotifier);
     try
     {
+        css::code::index::theSymbolIndex::get(comphelper::getProcessComponentContext())
+            ->addIndexListener(uno::Reference<css::code::index::XSymbolIndexListener>(
+                mxIndexListener, uno::UNO_QUERY));
         css::code::document::theDocumentManager::get(comphelper::getProcessComponentContext())
             ->addDocumentListener(mxListener);
         // new colours for the text arrive on their own
@@ -90,8 +98,14 @@ void EditorMDIPanel::dispose()
         pWorkbench->SetEditorSurface(nullptr);
     if (mxNotifier)
         mxNotifier->Detach();
+    if (mxIndexNotifier)
+        mxIndexNotifier->Detach();
     try
     {
+        if (mxIndexListener.is())
+            css::code::index::theSymbolIndex::get(comphelper::getProcessComponentContext())
+                ->removeIndexListener(uno::Reference<css::code::index::XSymbolIndexListener>(
+                    mxIndexListener, uno::UNO_QUERY));
         if (mxListener.is())
             css::code::document::theDocumentManager::get(comphelper::getProcessComponentContext())
                 ->removeDocumentListener(mxListener);
@@ -165,7 +179,10 @@ void EditorMDIPanel::ShowDocumentAt(const OUString& rUrl, const css::code::core:
         DocumentContent aContent;
         aContent.mxBuilder
             = Application::CreateBuilder(pPage, u"code/ui/editordocumentcontent.ui"_ustr);
+        aContent.mxRoot = aContent.mxBuilder->weld_container(u"EditorDocumentRoot"_ustr);
         aContent.mxView = std::make_unique<::code::CodeEditView>(*aContent.mxBuilder, xDocument);
+        aContent.mxBars
+            = std::make_unique<::code::EditorBars>(*aContent.mxBuilder, *mxMDI, *aContent.mxView, xDocument);
         aContent.msUrl = rUrl;
         maDocumentContents[nDocId] = std::move(aContent);
         mxMDI->set_document_dirty(nDocId, xDocument->getState() == css::code::document::DocumentState_MODIFIED);
@@ -296,6 +313,30 @@ void EditorMDIPanel::SyncWithDocuments()
         maDocumentContents.erase(nId);
         mxMDI->close_document(nId);
     }
+}
+
+// The symbols of some file changed: the file on show shows its lists anew, the
+// others when they are brought to the front.
+void EditorMDIPanel::UpdateOutlines()
+{
+    if (!mxMDI)
+        return;
+    const int nCurrent = mxMDI->get_current_document();
+    for (auto& [nId, rContent] : maDocumentContents)
+        if (rContent.mxBars)
+        {
+            if (nId == nCurrent)
+                rContent.mxBars->Update();
+            else
+                rContent.mxBars->MarkOutdated();
+        }
+}
+
+IMPL_LINK(EditorMDIPanel, CurrentDocumentHdl, int, nDocId, void)
+{
+    const auto it = maDocumentContents.find(nDocId);
+    if (it != maDocumentContents.end() && it->second.mxBars && it->second.mxBars->IsOutdated())
+        it->second.mxBars->Update();
 }
 
 IMPL_LINK(EditorMDIPanel, CloseRequestHdl, int, nDocId, void)

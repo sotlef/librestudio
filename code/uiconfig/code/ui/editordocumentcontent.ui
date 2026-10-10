@@ -13,24 +13,251 @@
        (weld::MDI itself only owns the tab strip + a bare native container
        per document, not what's inside it; same relationship
        weld::Notebook::get_page() has to its own tab pages). -->
-  <object class="GtkScrolledWindow" id="EditorDocumentContent">
+  <object class="GtkAdjustment" id="hscrolladj">
+    <property name="upper">100</property>
+    <property name="step-increment">1</property>
+    <property name="page-increment">10</property>
+  </object>
+  <object class="GtkMenu" id="eolmenu">
     <property name="visible">True</property>
-    <property name="can-focus">True</property>
-    <property name="hexpand">True</property>
-    <property name="vexpand">True</property>
-    <property name="shadow-type">in</property>
+    <property name="can-focus">False</property>
     <child>
-      <object class="GtkViewport">
+      <object class="GtkCheckMenuItem" id="eolcrlf">
         <property name="visible">True</property>
         <property name="can-focus">False</property>
+        <property name="label" translatable="no">CRLF</property>
+        <property name="draw-as-radio">True</property>
+      </object>
+    </child>
+    <child>
+      <object class="GtkCheckMenuItem" id="eollf">
+        <property name="visible">True</property>
+        <property name="can-focus">False</property>
+        <property name="label" translatable="no">LF</property>
+        <property name="draw-as-radio">True</property>
+      </object>
+    </child>
+    <child>
+      <object class="GtkCheckMenuItem" id="eolcr">
+        <property name="visible">True</property>
+        <property name="can-focus">False</property>
+        <property name="label" translatable="no">CR</property>
+        <property name="draw-as-radio">True</property>
+      </object>
+    </child>
+  </object>
+  <object class="GtkMenu" id="indentmenu">
+    <property name="visible">True</property>
+    <property name="can-focus">False</property>
+    <child>
+      <object class="GtkCheckMenuItem" id="indentspaces">
+        <property name="visible">True</property>
+        <property name="can-focus">False</property>
+        <property name="label" translatable="yes" context="editordocumentcontent|indentspaces">Convert indentation to Spaces</property>
+        <property name="draw-as-radio">True</property>
+      </object>
+    </child>
+    <child>
+      <object class="GtkCheckMenuItem" id="indenttabs">
+        <property name="visible">True</property>
+        <property name="can-focus">False</property>
+        <property name="label" translatable="yes" context="editordocumentcontent|indenttabs">Convert indentation to Tabs</property>
+        <property name="draw-as-radio">True</property>
+      </object>
+    </child>
+  </object>
+  <object class="GtkBox" id="EditorDocumentRoot">
+    <property name="visible">True</property>
+    <property name="can-focus">False</property>
+    <property name="hexpand">True</property>
+    <property name="vexpand">True</property>
+    <property name="orientation">vertical</property>
+    <child>
+      <object class="GtkBox" id="editortopbar">
+        <property name="visible">True</property>
+        <property name="can-focus">False</property>
+        <property name="spacing">4</property>
+        <property name="homogeneous">True</property>
+        <property name="margin-start">2</property>
+        <property name="margin-end">2</property>
+        <property name="margin-top">2</property>
+        <property name="margin-bottom">2</property>
         <child>
-          <object class="GtkDrawingArea" id="editview">
-            <property name="visible">True</property>
-            <property name="can-focus">True</property>
-            <property name="events">GDK_BUTTON_MOTION_MASK | GDK_BUTTON_PRESS_MASK | GDK_BUTTON_RELEASE_MASK | GDK_KEY_PRESS_MASK | GDK_KEY_RELEASE_MASK | GDK_FOCUS_CHANGE_MASK | GDK_STRUCTURE_MASK | GDK_SCROLL_MASK</property>
+            <object class="GtkComboBoxText" id="projectbox">
+              <property name="visible">True</property>
+              <property name="can-focus">False</property>
+              <property name="hexpand">True</property>
+              <property name="sensitive">False</property>
+              <property name="tooltip-text" translatable="yes" context="editordocumentcontent|projectbox|tooltip_text">Use the dropdown to view and switch to other projects this file may belong to</property>
+              <style>
+              <class name="novertpad"/>
+            </style>
           </object>
+            <packing>
+              <property name="expand">True</property>
+              <property name="fill">True</property>
+            </packing>
+          </child>
+          <child>
+            <object class="GtkComboBoxText" id="scopebox">
+              <property name="visible">True</property>
+              <property name="can-focus">False</property>
+              <property name="hexpand">True</property>
+              <property name="sensitive">False</property>
+              <property name="tooltip-text" translatable="yes" context="editordocumentcontent|scopebox|tooltip_text">Use the dropdown to view and navigate to all scopes/types in this file.</property>
+              <style>
+              <class name="novertpad"/>
+            </style>
+          </object>
+            <packing>
+              <property name="expand">True</property>
+              <property name="fill">True</property>
+            </packing>
+          </child>
+          <child>
+            <object class="GtkComboBoxText" id="functionbox">
+              <property name="visible">True</property>
+              <property name="can-focus">False</property>
+              <property name="hexpand">True</property>
+              <property name="sensitive">False</property>
+              <property name="tooltip-text" translatable="yes" context="editordocumentcontent|functionbox|tooltip_text">Use the dropdown to view and navigate to all the functions in this scope.</property>
+              <style>
+              <class name="novertpad"/>
+            </style>
+          </object>
+            <packing>
+              <property name="expand">True</property>
+              <property name="fill">True</property>
+            </packing>
+          </child>
+      </object>
+      <packing>
+        <property name="expand">False</property>
+        <property name="fill">True</property>
+      </packing>
+    </child>
+    <child>
+        <object class="GtkScrolledWindow" id="EditorDocumentContent">
+          <property name="visible">True</property>
+          <property name="can-focus">True</property>
+          <property name="hexpand">True</property>
+          <property name="vexpand">True</property>
+          <property name="shadow-type">in</property>
+          <child>
+            <object class="GtkViewport">
+              <property name="visible">True</property>
+              <property name="can-focus">False</property>
+              <child>
+                <object class="GtkDrawingArea" id="editview">
+                  <property name="visible">True</property>
+                  <property name="can-focus">True</property>
+                  <property name="events">GDK_BUTTON_MOTION_MASK | GDK_BUTTON_PRESS_MASK | GDK_BUTTON_RELEASE_MASK | GDK_KEY_PRESS_MASK | GDK_KEY_RELEASE_MASK | GDK_FOCUS_CHANGE_MASK | GDK_STRUCTURE_MASK | GDK_SCROLL_MASK</property>
+                </object>
+              </child>
+            </object>
+          </child>
+        </object>
+      <packing>
+        <property name="expand">True</property>
+        <property name="fill">True</property>
+      </packing>
+    </child>
+    <child>
+      <object class="GtkScrollbar" id="hscroll">
+        <property name="visible">True</property>
+        <property name="can-focus">False</property>
+        <property name="hexpand">True</property>
+        <property name="orientation">horizontal</property>
+        <property name="adjustment">hscrolladj</property>
+      </object>
+      <packing>
+        <property name="expand">False</property>
+        <property name="fill">True</property>
+      </packing>
+    </child>
+    <child>
+      <object class="GtkBox" id="editorbottombar">
+        <property name="visible">True</property>
+        <property name="can-focus">False</property>
+        <property name="spacing">4</property>
+        <property name="margin-start">2</property>
+        <property name="margin-end">2</property>
+        <property name="margin-top">2</property>
+        <property name="margin-bottom">2</property>
+        <child>
+          <object class="GtkComboBoxText" id="zoombox">
+            <property name="visible">True</property>
+            <property name="can-focus">False</property>
+            <property name="has-entry">True</property>
+            <property name="tooltip-text" translatable="yes" context="editordocumentcontent|zoombox|tooltip_text">Zoom (also Ctrl + mouse wheel)</property>
+            <style>
+              <class name="novertpad"/>
+            </style>
+          </object>
+          <packing>
+            <property name="expand">False</property>
+            <property name="fill">True</property>
+          </packing>
+        </child>
+        <child>
+          <object class="GtkLabel" id="positionlabel">
+            <property name="visible">True</property>
+            <property name="can-focus">False</property>
+            <property name="hexpand">True</property>
+            <property name="xalign">1</property>
+            <property name="margin-start">6</property>
+            <property name="margin-end">6</property>
+            <property name="label" translatable="no">Ln: 1  Ch: 1</property>
+            <property name="tooltip-text" translatable="yes" context="editordocumentcontent|positionlabel|tooltip_text">Line, character in the line and, for an indented line, the column with tabs expanded</property>
+          </object>
+          <packing>
+            <property name="expand">True</property>
+            <property name="fill">True</property>
+          </packing>
+        </child>
+        <child>
+          <object class="GtkButton" id="indentbutton">
+            <property name="margin-start">6</property>
+            <property name="margin-end">6</property>
+            <property name="label" translatable="no">Spaces</property>
+            <property name="visible">True</property>
+            <property name="can-focus">False</property>
+            <property name="receives-default">True</property>
+            <property name="relief">none</property>
+            <property name="tooltip-text" translatable="yes" context="editordocumentcontent|indentbutton|tooltip_text">The indentation of the file; click to convert it</property>
+            <style>
+              <class name="small-button"/>
+            </style>
+          </object>
+          <packing>
+            <property name="expand">False</property>
+            <property name="fill">True</property>
+          </packing>
+        </child>
+        <child>
+          <object class="GtkButton" id="eolbutton">
+            <property name="margin-start">6</property>
+            <property name="margin-end">6</property>
+            <property name="label" translatable="no">LF</property>
+            <property name="visible">True</property>
+            <property name="can-focus">False</property>
+            <property name="receives-default">True</property>
+            <property name="relief">none</property>
+            <property name="tooltip-text" translatable="yes" context="editordocumentcontent|eolbutton|tooltip_text">The line endings of the file; click to convert them</property>
+            <style>
+              <class name="small-button"/>
+            </style>
+          </object>
+          <packing>
+            <property name="expand">False</property>
+            <property name="fill">True</property>
+          </packing>
         </child>
       </object>
+      <packing>
+        <property name="expand">False</property>
+        <property name="fill">True</property>
+      </packing>
     </child>
   </object>
 </interface>

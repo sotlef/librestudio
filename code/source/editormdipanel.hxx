@@ -10,6 +10,7 @@
 #pragma once
 
 #include "editor/codeeditview.hxx"
+#include "editor/editorbars.hxx"
 #include "workbench.hxx"
 
 #include <com/sun/star/code/document/XDocumentListener.hpp>
@@ -21,7 +22,7 @@
 #include <memory>
 #include <vector>
 
-namespace code { class UiNotifier; }
+namespace code { class UiNotifier; class EditorBars; }
 namespace weld { class Builder; }
 namespace weld { class MDI; }
 namespace weld { class Widget; }
@@ -66,10 +67,15 @@ private:
     struct DocumentContent
     {
         std::unique_ptr<weld::Builder> mxBuilder;
+        // the box around the strips and the view; looking it up attaches it
+        // to the page, the widgets in it are looked up by the view and the bars
+        std::unique_ptr<weld::Container> mxRoot;
         // looking up the .ui's root widget is what attaches it into the MDI page
         // (Builder::weld_X() parents whatever it looks up if that object is
         // still parentless); the view does that when it takes its scrolled window
         std::unique_ptr<::code::CodeEditView> mxView;
+        // after the view: they let go of it first
+        std::unique_ptr<::code::EditorBars> mxBars;
         OUString msUrl;
     };
 
@@ -77,11 +83,16 @@ private:
     void SyncWithDocuments();
 
     DECL_LINK(CloseRequestHdl, int, void);
+    DECL_LINK(CurrentDocumentHdl, int, void);
+    void UpdateOutlines();
 
     std::unique_ptr<weld::MDI> mxMDI;
     std::map<int, DocumentContent> maDocumentContents;
     std::shared_ptr<::code::UiNotifier> mxNotifier;
     css::uno::Reference<css::code::document::XDocumentListener> mxListener;
+    // the symbols of the files: the lists above the editors follow them
+    std::shared_ptr<::code::UiNotifier> mxIndexNotifier;
+    css::uno::Reference<css::code::document::XDocumentListener> mxIndexListener;
 };
 
 /* vim:set shiftwidth=4 softtabstop=4 expandtab: */

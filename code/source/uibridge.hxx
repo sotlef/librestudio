@@ -20,6 +20,8 @@
 #include <com/sun/star/code/core/XBackgroundJobListener.hpp>
 #include <com/sun/star/code/document/DocumentEvent.hpp>
 #include <com/sun/star/code/document/XDocumentListener.hpp>
+#include <com/sun/star/code/index/IndexEvent.hpp>
+#include <com/sun/star/code/index/XSymbolIndexListener.hpp>
 #include <com/sun/star/code/output/XOutputListener.hpp>
 #include <com/sun/star/code/project/ProjectEvent.hpp>
 #include <com/sun/star/code/project/XProjectListener.hpp>
@@ -73,6 +75,7 @@ private:
 class ServiceListener final
     : public cppu::WeakImplHelper<css::code::core::XBackgroundJobListener,
                                   css::code::document::XDocumentListener,
+                                  css::code::index::XSymbolIndexListener,
                                   css::code::output::XOutputListener,
                                   css::code::project::XProjectListener,
                                   css::code::semantic::XSemanticTokenListener,
@@ -87,6 +90,10 @@ public:
 
     void SAL_CALL jobChanged(const css::code::core::JobEvent&) override { m_xNotifier->Notify(); }
     void SAL_CALL documentChanged(const css::code::document::DocumentEvent&) override
+    {
+        m_xNotifier->Notify();
+    }
+    void SAL_CALL indexChanged(const css::code::index::IndexEvent&) override
     {
         m_xNotifier->Notify();
     }

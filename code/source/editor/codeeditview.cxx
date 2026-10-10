@@ -22,6 +22,7 @@
 #include <com/sun/star/datatransfer/XTransferable.hpp>
 #include <com/sun/star/datatransfer/clipboard/XClipboard.hpp>
 #include <sfx2/viewsh.hxx>
+#include <vcl/commandevent.hxx>
 #include <vcl/event.hxx>
 #include "../settings.hxx"
 #include <vcl/keycodes.hxx>
@@ -30,7 +31,9 @@
 #include <vcl/settings.hxx>
 #include <vcl/svapp.hxx>
 #include <vcl/weld/Builder.hxx>
+#include <vcl/weld/Scrollbar.hxx>
 #include <vcl/weld/ScrolledWindow.hxx>
+#include <vcl/vclenum.hxx>
 
 #include <algorithm>
 #include <cstdlib>
@@ -122,11 +125,18 @@ CodeEditView::CodeEditView(weld::Builder& rBuilder,
     : m_xDocument(std::move(xDocument))
     // the view scrolls itself: the window only holds the bars
     , m_xScroll(rBuilder.weld_scrolled_window(u"EditorDocumentContent"_ustr, true))
+    // the status area under the editor has the horizontal bar
+    , m_xHScroll(rBuilder.weld_scrollbar(u"hscroll"_ustr))
     , m_aBlink("code::CodeEditView caret blink")
 {
     m_aBlink.SetInvokeHandler(LINK(this, CodeEditView, BlinkHdl));
     m_xScroll->connect_vadjustment_value_changed(LINK(this, CodeEditView, ScrollHdl));
     m_xScroll->connect_hadjustment_value_changed(LINK(this, CodeEditView, ScrollHdl));
+    if (m_xHScroll)
+    {
+        m_xScroll->set_hpolicy(VclPolicyType::NEVER);
+        m_xHScroll->connect_adjustment_value_changed(LINK(this, CodeEditView, HScrollHdl));
+    }
     m_xDrawing = std::make_unique<weld::CustomWeld>(rBuilder, u"editview"_ustr, *this);
     LoadSettings();
     m_aBlink.SetTimeout(CaretBlinkMs);
@@ -154,7 +164,7 @@ void CodeEditView::SettingsChanged()
 {
     LoadSettings();
     m_aBlink.SetTimeout(CaretBlinkMs);
-    ResetBlink();
+    CaretMoved();
     m_bFontMeasured = false;
     if (GetDrawingArea())
     {
@@ -181,6 +191,9 @@ void CodeEditView::MeasureFont(vcl::RenderContext& rRenderContext)
     if (FontSize > 0)
         m_aFont.SetFontSize(Size(0, std::max<tools::Long>(
                                         1, FontSize * rRenderContext.GetDPIY() / 72)));
+    if (m_nZoom != 100)
+        m_aFont.SetFontSize(
+            Size(0, std::max<tools::Long>(1, m_aFont.GetFontHeight() * m_nZoom / 100)));
     rRenderContext.SetFont(m_aFont);
     m_nCharWidth = std::max<tools::Long>(1, rRenderContext.GetTextWidth(u"0000000000"_ustr) / 10);
     m_nLineHeight = std::max<tools::Long>(1, rRenderContext.GetTextHeight() + 2);
@@ -298,11 +311,50 @@ void CodeEditView::Refresh()
     m_aCaret = ClampPosition(m_aCaret);
     m_aAnchor = ClampPosition(m_aAnchor);
 
+    // what the file is like: the status area says so
+    {
+        sal_Int32 nCrLf = 0, nLf = 0, nCr = 0;
+        for (sal_Int32 i = 0; i < aText.getLength(); ++i)
+        {
+            if (aText[i] == '\r')
+            {
+                if (i + 1 < aText.getLength() && aText[i + 1] == '\n')
+                {
+                    ++nCrLf;
+                    ++i;
+                }
+                else
+                    ++nCr;
+            }
+            else if (aText[i] == '\n')
+                ++nLf;
+        }
+        const int nKinds = (nCrLf > 0) + (nLf > 0) + (nCr > 0);
+        m_eLineEnding = nKinds > 1    ? LineEnding::Mixed
+                        : nCrLf > 0   ? LineEnding::CRLF
+                        : nCr > 0     ? LineEnding::CR
+                                      : LineEnding::LF;
+
+        sal_Int32 nTabbed = 0, nSpaced = 0;
+        for (const OUString& rLine : m_aLines)
+        {
+            if (rLine.startsWith("\t"))
+                ++nTabbed;
+            else if (rLine.startsWith("  ")) // one blank is a comment's or an alignment
+                ++nSpaced;
+        }
+        m_eIndent = nTabbed > 0 && nSpaced > 0 ? IndentStyle::Mixed
+                    : nTabbed > 0              ? IndentStyle::Tabs
+                    : nSpaced > 0              ? IndentStyle::Spaces
+                    : (InsertSpaces ? IndentStyle::Spaces : IndentStyle::Tabs);
+    }
+
     if (GetDrawingArea())
     {
         ConfigureScrollBars();
         Invalidate();
     }
+    NotifyStatus();
 }
 
 OUString CodeEditView::GetText() const
@@ -553,6 +605,37 @@ void CodeEditView::ConfigureScrollBars()
             break;
     }
     m_bConfiguring = false;
+    SyncHScroll();
+}
+
+void CodeEditView::SyncHScroll()
+{
+    if (!m_xHScroll || m_bSyncingScroll)
+        return;
+    m_bSyncingScroll = true;
+    // upper and page first: the value is held between them
+    m_xHScroll->adjustment_set_upper(m_xScroll->hadjustment_get_upper());
+    m_xHScroll->adjustment_set_page_size(m_xScroll->hadjustment_get_page_size());
+    m_xHScroll->adjustment_set_step_increment(std::max<tools::Long>(1, m_nCharWidth * 4));
+    m_xHScroll->adjustment_set_page_increment(
+        std::max<tools::Long>(1, m_xScroll->hadjustment_get_page_size() * 9 / 10));
+    m_xHScroll->adjustment_set_value(m_xScroll->hadjustment_get_value());
+    m_bSyncingScroll = false;
+    // the bar is there when the text is wider than the window, not always;
+    // showing it only takes height, so the width does not change by it
+    const bool bNeeded = m_xScroll->hadjustment_get_upper() > m_xScroll->hadjustment_get_page_size();
+    if (bNeeded != m_xHScroll->get_visible())
+        m_xHScroll->set_visible(bNeeded);
+}
+
+IMPL_LINK_NOARG(CodeEditView, HScrollHdl, weld::Scrollbar&, void)
+{
+    if (m_bSyncingScroll)
+        return;
+    m_bSyncingScroll = true;
+    m_xScroll->hadjustment_set_value(m_xHScroll->adjustment_get_value());
+    m_bSyncingScroll = false;
+    Invalidate();
 }
 
 void CodeEditView::Resize()
@@ -570,7 +653,11 @@ void CodeEditView::StyleUpdated()
     Invalidate();
 }
 
-IMPL_LINK_NOARG(CodeEditView, ScrollHdl, weld::ScrolledWindow&, void) { Invalidate(); }
+IMPL_LINK_NOARG(CodeEditView, ScrollHdl, weld::ScrolledWindow&, void)
+{
+    SyncHScroll();
+    Invalidate();
+}
 
 void CodeEditView::ScrollInto(const Position& rPosition, bool bCentre)
 {
@@ -599,6 +686,7 @@ void CodeEditView::ScrollInto(const Position& rPosition, bool bCentre)
         m_xScroll->hadjustment_set_value(std::max<tools::Long>(0, nLeft - nTextWidth / 4));
     else if (nLeft + m_nCharWidth > nHValue + nTextWidth)
         m_xScroll->hadjustment_set_value(nLeft + m_nCharWidth * 2 - nTextWidth);
+    SyncHScroll();
     Invalidate();
 }
 
@@ -627,6 +715,138 @@ void CodeEditView::ReplaceRange(const css::code::core::Range& rRange, const OUSt
 
 // ---- the caret ------------------------------------------------------------
 
+void CodeEditView::CaretMoved()
+{
+    ResetBlink();
+    NotifyStatus();
+}
+
+void CodeEditView::NotifyStatus()
+{
+    if (!m_aStatusHdl)
+        return;
+    const Status aStatus = GetStatus();
+    if (m_bStatusKnown && aStatus == m_aLastStatus)
+        return;
+    m_aLastStatus = aStatus;
+    m_bStatusKnown = true;
+    m_aStatusHdl();
+}
+
+CodeEditView::Status CodeEditView::GetStatus() const
+{
+    Status aStatus;
+    aStatus.eLineEnding = m_eLineEnding;
+    aStatus.eIndent = m_eIndent;
+    if (m_aLines.empty())
+        return aStatus;
+    const Position aCaret = ClampPosition(m_aCaret);
+    const OUString& rLine = m_aLines[aCaret.Line];
+    aStatus.nLine = aCaret.Line + 1;
+    aStatus.nCharacter = aCaret.Column + 1;
+    aStatus.nColumn = VisualColumn(rLine, aCaret.Column) + 1;
+    aStatus.bIndented = rLine.startsWith(" ") || rLine.startsWith("\t");
+    return aStatus;
+}
+
+void CodeEditView::SetZoom(int nPercent)
+{
+    nPercent = std::clamp(nPercent, MinZoom, MaxZoom);
+    if (nPercent == m_nZoom)
+        return;
+    if (m_bFontMeasured && m_nLineHeight > 0 && m_nCharWidth > 0)
+    {
+        m_nZoomTopLine = static_cast<sal_Int32>(m_xScroll->vadjustment_get_value() / m_nLineHeight);
+        m_nZoomLeftColumn = static_cast<sal_Int32>(m_xScroll->hadjustment_get_value() / m_nCharWidth);
+    }
+    m_nZoom = nPercent;
+    m_bFontMeasured = false;
+    Invalidate();
+}
+
+bool CodeEditView::Command(const CommandEvent& rEvent)
+{
+    if (rEvent.GetCommand() != CommandEventId::Wheel)
+        return false;
+    const CommandWheelData* pWheel = rEvent.GetWheelData();
+    if (!pWheel || pWheel->GetMode() != CommandWheelMode::ZOOM)
+        return false;
+    // a notch is 10%; a touch pad's small steps still count for one
+    const tools::Long nNotches = pWheel->GetNotchDelta() ? pWheel->GetNotchDelta()
+                                                         : (pWheel->GetDelta() > 0 ? 1 : -1);
+    const int nBefore = m_nZoom;
+    SetZoom(m_nZoom + static_cast<int>(nNotches) * 10);
+    if (m_nZoom != nBefore && m_aZoomHdl)
+        m_aZoomHdl(m_nZoom);
+    return true;
+}
+
+void CodeEditView::ConvertLineEndings(LineEnding eTo)
+{
+    if (eTo == LineEnding::Mixed)
+        return;
+    OUString aText = m_xDocument->getText();
+    aText = aText.replaceAll("\r\n", "\n").replaceAll("\r", "\n");
+    if (eTo == LineEnding::CRLF)
+        aText = aText.replaceAll("\n", "\r\n");
+    else if (eTo == LineEnding::CR)
+        aText = aText.replaceAll("\n", "\r");
+    if (aText == m_xDocument->getText())
+        return;
+    try
+    {
+        m_xDocument->setText(aText);
+    }
+    catch (const uno::Exception& rException)
+    {
+        SAL_WARN("code", "cannot convert the line endings: " << rException.Message);
+        return;
+    }
+    Refresh();
+}
+
+void CodeEditView::ConvertIndentation(bool bToSpaces)
+{
+    const OUString aText = m_xDocument->getText();
+    OUStringBuffer aResult;
+    for (sal_Int32 nStart = 0; nStart <= aText.getLength();)
+    {
+        // a line with its terminator, which stays as it is
+        sal_Int32 nEnd = aText.indexOf('\n', nStart);
+        nEnd = nEnd < 0 ? aText.getLength() : nEnd + 1;
+        sal_Int32 nBlank = nStart, nWidth = 0;
+        for (; nBlank < nEnd && (aText[nBlank] == ' ' || aText[nBlank] == '\t'); ++nBlank)
+            nWidth += aText[nBlank] == '\t' ? TabWidth - nWidth % TabWidth : 1;
+        if (bToSpaces)
+            for (sal_Int32 n = 0; n < nWidth; ++n)
+                aResult.append(' ');
+        else
+        {
+            for (sal_Int32 n = 0; n < nWidth / TabWidth; ++n)
+                aResult.append('\t');
+            for (sal_Int32 n = 0; n < nWidth % TabWidth; ++n)
+                aResult.append(' ');
+        }
+        aResult.append(aText.subView(nBlank, nEnd - nBlank));
+        if (nEnd >= aText.getLength())
+            break;
+        nStart = nEnd;
+    }
+    const OUString aNew = aResult.makeStringAndClear();
+    if (aNew == aText)
+        return;
+    try
+    {
+        m_xDocument->setText(aNew);
+    }
+    catch (const uno::Exception& rException)
+    {
+        SAL_WARN("code", "cannot convert the indentation: " << rException.Message);
+        return;
+    }
+    Refresh();
+}
+
 void CodeEditView::ResetBlink()
 {
     m_bCaretOn = true;
@@ -652,7 +872,7 @@ IMPL_LINK_NOARG(CodeEditView, BlinkHdl, Timer*, void)
 void CodeEditView::GetFocus()
 {
     m_bFocused = true;
-    ResetBlink();
+    CaretMoved();
     Invalidate();
 }
 
@@ -673,7 +893,7 @@ void CodeEditView::MoveCaret(Position aPosition, bool bExtend, bool bKeepWantedC
     if (!bKeepWantedColumn)
         m_nWantedColumn = VisualColumn(m_aLines[m_aCaret.Line], m_aCaret.Column);
     ScrollInto(m_aCaret, false);
-    ResetBlink();
+    CaretMoved();
     Invalidate();
 }
 
@@ -773,7 +993,7 @@ void CodeEditView::Replace(const Range& rRange, const OUString& rNewText, bool b
     Refresh();
     m_nWantedColumn = VisualColumn(m_aLines[m_aCaret.Line], m_aCaret.Column);
     ScrollInto(m_aCaret, false);
-    ResetBlink();
+    CaretMoved();
 }
 
 void CodeEditView::Undo()
@@ -849,7 +1069,7 @@ void CodeEditView::MoveRect(sal_Int32 nLine, sal_Int32 nVisual)
     m_aCaret = { nLine, ColumnOfVisual(m_aLines[nLine], m_nCaretVisual) };
     m_nWantedColumn = m_nCaretVisual;
     ScrollInto({ nLine, m_aCaret.Column }, false);
-    ResetBlink();
+    CaretMoved();
     Invalidate();
 }
 
@@ -914,7 +1134,7 @@ void CodeEditView::RectReplace(sal_Int32 nVLow, sal_Int32 nVHigh,
     m_aCaret = { nCaretLine, ColumnOfVisual(m_aLines[nCaretLine], m_nCaretVisual) };
     m_nWantedColumn = m_nCaretVisual;
     ScrollInto(m_aCaret, false);
-    ResetBlink();
+    CaretMoved();
     Invalidate();
 }
 
@@ -1273,7 +1493,7 @@ bool CodeEditView::MouseButtonDown(const MouseEvent& rEvent)
         m_nAnchorVisual = m_nCaretVisual = VisualAt(rEvent.GetPosPixel());
         m_nWantedColumn = m_nCaretVisual;
         m_bDragging = true;
-        ResetBlink();
+        CaretMoved();
         Invalidate();
         return true;
     }
@@ -1292,7 +1512,7 @@ bool CodeEditView::MouseButtonDown(const MouseEvent& rEvent)
         m_bDragging = true;
         return true;
     }
-    ResetBlink();
+    CaretMoved();
     Invalidate();
     return true;
 }
@@ -1325,6 +1545,14 @@ void CodeEditView::Paint(vcl::RenderContext& rRenderContext, const tools::Rectan
     if (bFirst)
     {
         ConfigureScrollBars();
+        if (m_nZoomTopLine >= 0)
+        {
+            // the zoom changed the size of a line: the same lines stay in view
+            m_xScroll->vadjustment_set_value(m_nZoomTopLine * m_nLineHeight);
+            m_xScroll->hadjustment_set_value(m_nZoomLeftColumn * m_nCharWidth);
+            m_nZoomTopLine = -1;
+            SyncHScroll();
+        }
         if (m_bRevealPending)
         {
             m_bRevealPending = false;

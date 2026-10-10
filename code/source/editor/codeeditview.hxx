@@ -18,12 +18,16 @@
 #include <vcl/timer.hxx>
 #include <vcl/weld/customweld.hxx>
 
+#include <functional>
 #include <memory>
 #include <vector>
+
+class CommandEvent;
 
 namespace weld
 {
 class Builder;
+class Scrollbar;
 class ScrolledWindow;
 }
 
@@ -64,6 +68,53 @@ public:
     /// Reads the Tools > Options settings again and lays the text out anew.
     void SettingsChanged();
 
+    enum class LineEnding
+    {
+        LF,
+        CRLF,
+        CR,
+        Mixed
+    };
+    enum class IndentStyle
+    {
+        Spaces,
+        Tabs,
+        Mixed
+    };
+    /// what the editor's status area shows
+    struct Status
+    {
+        // as people count: from 1
+        sal_Int32 nLine = 1;
+        // the character in the line, a tab counting for one
+        sal_Int32 nCharacter = 1;
+        // the column, a tab counting for as many as it takes to the next stop
+        sal_Int32 nColumn = 1;
+        // the caret's line begins with white space
+        bool bIndented = false;
+        LineEnding eLineEnding = LineEnding::LF;
+        IndentStyle eIndent = IndentStyle::Spaces;
+        bool operator==(const Status&) const = default;
+    };
+    Status GetStatus() const;
+    /// Called, on the main thread, when the status changed.
+    void SetStatusHandler(std::function<void()> aHandler) { m_aStatusHdl = std::move(aHandler); }
+
+    static constexpr int MinZoom = 20;
+    static constexpr int MaxZoom = 400;
+    /// percent; also changed by Ctrl + mouse wheel
+    int GetZoom() const { return m_nZoom; }
+    void SetZoom(int nPercent);
+    /// Called, on the main thread, with the new zoom when the wheel changed it.
+    void SetZoomHandler(std::function<void(int)> aHandler) { m_aZoomHdl = std::move(aHandler); }
+
+    /// Rewrites the document's line ends / the white space that begins its
+    /// lines.  Undoing does not reach back over it.
+    void ConvertLineEndings(LineEnding eTo);
+    void ConvertIndentation(bool bToSpaces);
+
+    void TakeFocus() { GrabFocus(); }
+
     void Undo();
     void Redo();
     void Copy();
@@ -76,6 +127,7 @@ public:
     virtual void Paint(vcl::RenderContext& rRenderContext, const tools::Rectangle& rRect) override;
     virtual void Resize() override;
     virtual void StyleUpdated() override;
+    virtual bool Command(const CommandEvent& rEvent) override;
     virtual bool MouseButtonDown(const MouseEvent& rEvent) override;
     virtual bool MouseMove(const MouseEvent& rEvent) override;
     virtual bool MouseButtonUp(const MouseEvent& rEvent) override;
@@ -101,11 +153,17 @@ private:
     };
 
     DECL_LINK(ScrollHdl, weld::ScrolledWindow&, void);
+    DECL_LINK(HScrollHdl, weld::Scrollbar&, void);
     DECL_LINK(BlinkHdl, Timer*, void);
 
     static void LoadSettings();
     void MeasureFont(vcl::RenderContext& rRenderContext);
     void ConfigureScrollBars();
+    // the horizontal bar of the status area follows the window's own
+    void SyncHScroll();
+    // the caret moved or was used: blinks anew, and the status may have changed
+    void CaretMoved();
+    void NotifyStatus();
     // width in pixels of the column of line numbers, with its padding
     tools::Long GutterWidth() const;
     // pixel position of the left edge of a text column, in the drawing area
@@ -165,6 +223,8 @@ private:
 
     css::uno::Reference<css::code::document::XTextDocument> m_xDocument;
     std::unique_ptr<weld::ScrolledWindow> m_xScroll;
+    std::unique_ptr<weld::Scrollbar> m_xHScroll;
+    bool m_bSyncingScroll = false;
     std::unique_ptr<weld::CustomWeld> m_xDrawing;
 
     std::vector<OUString> m_aLines;
@@ -197,6 +257,18 @@ private:
     bool m_bFontMeasured = false;
     bool m_bConfiguring = false;
     bool m_bRevealPending = false;
+
+    int m_nZoom = 100;
+    // what to scroll to once the zoomed font is measured: the first line shown
+    // and the first column shown, -1 for none
+    sal_Int32 m_nZoomTopLine = -1;
+    sal_Int32 m_nZoomLeftColumn = 0;
+    LineEnding m_eLineEnding = LineEnding::LF;
+    IndentStyle m_eIndent = IndentStyle::Spaces;
+    std::function<void()> m_aStatusHdl;
+    std::function<void(int)> m_aZoomHdl;
+    Status m_aLastStatus;
+    bool m_bStatusKnown = false;
 };
 }
 
