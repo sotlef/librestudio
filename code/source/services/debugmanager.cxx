@@ -14,6 +14,8 @@
 // on their own.
 
 #include <com/sun/star/code/debug/LaunchDescriptor.hpp>
+#include <com/sun/star/code/debug/Breakpoint.hpp>
+#include <com/sun/star/code/debug/XBreakpointListener.hpp>
 #include <com/sun/star/code/debug/XDebugAdapter.hpp>
 #include <com/sun/star/code/debug/XDebugManager.hpp>
 #include <com/sun/star/code/debug/XDebugManagerListener.hpp>
@@ -49,6 +51,13 @@ public:
     uno::Reference<XDebugAdapter>
         SAL_CALL findAdapter(const LaunchDescriptor& rDescriptor) override;
     void SAL_CALL requestLaunch(const LaunchDescriptor& rDescriptor) override;
+    uno::Sequence<Breakpoint> SAL_CALL getBreakpoints() override;
+    void SAL_CALL setBreakpoints(const uno::Sequence<Breakpoint>& rBreakpoints) override;
+    void SAL_CALL toggleBreakpoint(const OUString& rUrl, sal_Int32 nLine) override;
+    void SAL_CALL
+    addBreakpointListener(const uno::Reference<XBreakpointListener>& xListener) override;
+    void SAL_CALL
+    removeBreakpointListener(const uno::Reference<XBreakpointListener>& xListener) override;
     void SAL_CALL
     addDebugManagerListener(const uno::Reference<XDebugManagerListener>& xListener) override;
     void SAL_CALL
@@ -70,6 +79,10 @@ private:
 
     std::vector<uno::Reference<XDebugAdapter>> m_aAdapters;
     std::vector<uno::Reference<XDebugManagerListener>> m_aListeners;
+    std::vector<uno::Reference<XBreakpointListener>> m_aBreakpointListeners;
+    std::vector<Breakpoint> m_aBreakpoints;
+
+    void notifyBreakpoints(std::vector<uno::Reference<XBreakpointListener>> aListeners);
     // A request made while no one listens (the asker opens the lazily
     // created debugging UI only after asking): the next listener hears it
     // the moment it subscribes.
@@ -180,10 +193,102 @@ void DebugManager::removeDebugManagerListener(
     std::erase(m_aListeners, xListener);
 }
 
+// Only what the user decided stays: a place, a condition, on or off.
+static bool SameBreakpoint(const Breakpoint& rA, const Breakpoint& rB)
+{
+    return rA.Url == rB.Url && rA.Line == rB.Line && rA.Condition == rB.Condition
+           && rA.Enabled == rB.Enabled;
+}
+
+uno::Sequence<Breakpoint> DebugManager::getBreakpoints()
+{
+    std::unique_lock aGuard(m_aMutex);
+    return comphelper::containerToSequence(m_aBreakpoints);
+}
+
+void DebugManager::notifyBreakpoints(std::vector<uno::Reference<XBreakpointListener>> aListeners)
+{
+    // told without the lock, on the changing thread; the UI marshals
+    for (const auto& xListener : aListeners)
+    {
+        try
+        {
+            xListener->breakpointsChanged();
+        }
+        catch (const uno::Exception& rException)
+        {
+            SAL_WARN("code.services", "breakpoint listener failed: " << rException.Message);
+        }
+    }
+}
+
+void DebugManager::setBreakpoints(const uno::Sequence<Breakpoint>& rBreakpoints)
+{
+    std::vector<Breakpoint> aNew;
+    for (Breakpoint aBreakpoint : rBreakpoints)
+    {
+        aBreakpoint.Id = 0;
+        aBreakpoint.Verified = false;
+        aNew.push_back(std::move(aBreakpoint));
+    }
+    std::vector<uno::Reference<XBreakpointListener>> aListeners;
+    {
+        std::unique_lock aGuard(m_aMutex);
+        throwIfDisposed(aGuard);
+        if (std::equal(aNew.begin(), aNew.end(), m_aBreakpoints.begin(), m_aBreakpoints.end(),
+                       SameBreakpoint))
+            return;
+        m_aBreakpoints = std::move(aNew);
+        aListeners = m_aBreakpointListeners;
+    }
+    notifyBreakpoints(std::move(aListeners));
+}
+
+void DebugManager::toggleBreakpoint(const OUString& rUrl, sal_Int32 nLine)
+{
+    std::vector<uno::Reference<XBreakpointListener>> aListeners;
+    {
+        std::unique_lock aGuard(m_aMutex);
+        throwIfDisposed(aGuard);
+        const auto nBefore = m_aBreakpoints.size();
+        std::erase_if(m_aBreakpoints,
+                      [&](const Breakpoint& r) { return r.Url == rUrl && r.Line == nLine; });
+        if (m_aBreakpoints.size() == nBefore)
+        {
+            Breakpoint aBreakpoint;
+            aBreakpoint.Id = 0;
+            aBreakpoint.Url = rUrl;
+            aBreakpoint.Line = nLine;
+            aBreakpoint.Enabled = true;
+            aBreakpoint.Verified = false;
+            m_aBreakpoints.push_back(std::move(aBreakpoint));
+        }
+        aListeners = m_aBreakpointListeners;
+    }
+    notifyBreakpoints(std::move(aListeners));
+}
+
+void DebugManager::addBreakpointListener(const uno::Reference<XBreakpointListener>& xListener)
+{
+    if (!xListener.is())
+        throw lang::IllegalArgumentException(u"null listener"_ustr, getXWeak(), 0);
+    std::unique_lock aGuard(m_aMutex);
+    throwIfDisposed(aGuard);
+    m_aBreakpointListeners.push_back(xListener);
+}
+
+void DebugManager::removeBreakpointListener(const uno::Reference<XBreakpointListener>& xListener)
+{
+    std::unique_lock aGuard(m_aMutex);
+    std::erase(m_aBreakpointListeners, xListener);
+}
+
 void DebugManager::disposing(std::unique_lock<std::mutex>& rGuard)
 {
     m_aAdapters.clear();
     m_aListeners.clear();
+    m_aBreakpointListeners.clear();
+    m_aBreakpoints.clear();
     m_oPending.reset();
     comphelper::WeakComponentImplHelperBase::disposing(rGuard);
 }

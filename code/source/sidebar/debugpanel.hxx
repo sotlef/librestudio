@@ -16,6 +16,7 @@
 #include <com/sun/star/code/debug/ExceptionFilter.hpp>
 #include <com/sun/star/code/debug/LaunchDescriptor.hpp>
 #include <com/sun/star/code/debug/XDebugManager.hpp>
+#include <com/sun/star/code/debug/XBreakpointListener.hpp>
 #include <com/sun/star/code/debug/XDebugManagerListener.hpp>
 #include <com/sun/star/code/debug/StackFrame.hpp>
 #include <com/sun/star/code/debug/Variable.hpp>
@@ -80,6 +81,8 @@ public:
         std::deque<css::code::debug::DebugEvent> aEvents;
         // launch requests of the debug manager, to act on the main thread
         std::deque<css::code::debug::LaunchDescriptor> aLaunches;
+        // the breakpoint list of the debug manager changed behind the panel's back
+        bool bBreakpointsChanged = false;
     };
 
 private:
@@ -142,6 +145,12 @@ private:
     void Reveal(const OUString& rUrl, sal_Int32 nLine);
     sal_Int32 SelectedThread() const;
     PanelBreakpoint* BreakpointOf(sal_Int32 nSerial);
+    // The list the user wants lives in the debug manager (the editors show it
+    // too); the panel keeps it in step: its changes go there, and what the
+    // editors changed comes back in.
+    void PushBreakpoints();
+    void PullBreakpoints();
+    void AddBreakpoint(const OUString& rUrl, sal_Int32 nLine, const OUString& rCondition);
 
     DECL_LINK(ToolbarClickHdl, const OUString&, void);
     DECL_LINK(BkpAddHdl, weld::Button&, void);
@@ -175,6 +184,8 @@ private:
     // the manager's launch requests; mxManager is empty when subscribing failed
     css::uno::Reference<css::code::debug::XDebugManager> mxManager;
     css::uno::Reference<css::code::debug::XDebugManagerListener> mxManagerListener;
+    css::uno::Reference<css::code::debug::XBreakpointListener> mxBreakpointListener;
+    bool mbSyncingBreakpoints = false;
     css::code::debug::DebugSessionState meState
         = css::code::debug::DebugSessionState_EXITED; // meaningful only with a session
 

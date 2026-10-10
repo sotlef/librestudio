@@ -1,0 +1,21 @@
+/*
+ * This file is part of the LibreStudio project.
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/.
+ */
+
+module com { module sun { module star { module code { module debug {
+
+/** Hears XDebugManager::setBreakpoints and toggleBreakpoint -- only when the
+    list actually changed.  Notifications arrive on the thread that changed
+    the list, which a UI marshals to its own if it is not the main one. */
+interface XBreakpointListener : ::com::sun::star::lang::XEventListener
+{
+    void breakpointsChanged();
+};
+
+}; }; }; }; };
+
+/* vim:set shiftwidth=4 softtabstop=4 expandtab: */

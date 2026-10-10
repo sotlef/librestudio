@@ -26,6 +26,18 @@ interface XDebugManager
         subscribe only after the request. */
     void requestLaunch( [in] ::com::sun::star::code::debug::LaunchDescriptor Descriptor );
 
+    /** The breakpoints the user wants, whether or not a session runs: the
+        editors show them and the debugging UI hands them to every session it
+        starts.  Id, Verified are not kept (a session gives them out). */
+    sequence< ::com::sun::star::code::debug::Breakpoint > getBreakpoints();
+    /** Replaces the list; listeners hear it only if it differs. */
+    void setBreakpoints( [in] sequence< ::com::sun::star::code::debug::Breakpoint > Breakpoints );
+    /** Sets a breakpoint at the place, or takes the one there away. */
+    void toggleBreakpoint( [in] string Url, [in] long Line );
+    void addBreakpointListener(
+            [in] ::com::sun::star::code::debug::XBreakpointListener Listener );
+    void removeBreakpointListener(
+            [in] ::com::sun::star::code::debug::XBreakpointListener Listener );
     void addDebugManagerListener(
             [in] ::com::sun::star::code::debug::XDebugManagerListener Listener );
     void removeDebugManagerListener(

@@ -200,6 +200,31 @@ private:
     std::shared_ptr<DebugPanel::EventQueue> m_pQueue;
     std::shared_ptr<::code::UiNotifier> m_xNotifier;
 };
+
+class BreakpointListener final : public cppu::WeakImplHelper<XBreakpointListener>
+{
+public:
+    BreakpointListener(std::shared_ptr<DebugPanel::EventQueue> pQueue,
+                       std::shared_ptr<::code::UiNotifier> xNotifier)
+        : m_pQueue(std::move(pQueue))
+        , m_xNotifier(std::move(xNotifier))
+    {
+    }
+
+    void SAL_CALL breakpointsChanged() override
+    {
+        {
+            std::scoped_lock aGuard(m_pQueue->aMutex);
+            m_pQueue->bBreakpointsChanged = true;
+        }
+        m_xNotifier->Notify();
+    }
+    void SAL_CALL disposing(const lang::EventObject&) override {}
+
+private:
+    std::shared_ptr<DebugPanel::EventQueue> m_pQueue;
+    std::shared_ptr<::code::UiNotifier> m_xNotifier;
+};
 }
 
 struct DebugPanel::Outcome
@@ -260,6 +285,7 @@ DebugPanel::DebugPanel(weld::Widget* pParent)
     mxNotifier = std::make_shared<::code::UiNotifier>([this] { ProcessEvents(); });
     mxListener = new SessionListener(mpEvents, mxNotifier);
     mxManagerListener = new ManagerListener(mpEvents, mxNotifier);
+    mxBreakpointListener = new BreakpointListener(mpEvents, mxNotifier);
 
     UpdateControls();
 
@@ -269,6 +295,8 @@ DebugPanel::DebugPanel(weld::Widget* pParent)
     try
     {
         mxManager = theDebugManager::get(Context());
+        mxManager->addBreakpointListener(mxBreakpointListener);
+        PullBreakpoints(); // what the editors set while there was no panel
         mxManager->addDebugManagerListener(mxManagerListener);
     }
     catch (const uno::Exception& rException)
@@ -287,6 +315,7 @@ DebugPanel::~DebugPanel()
         try
         {
             mxManager->removeDebugManagerListener(mxManagerListener);
+            mxManager->removeBreakpointListener(mxBreakpointListener);
         }
         catch (const uno::Exception&)
         {
@@ -321,11 +350,15 @@ void DebugPanel::ProcessEvents()
 {
     std::deque<DebugEvent> aEvents;
     std::deque<LaunchDescriptor> aLaunches;
+    bool bBreakpoints;
     {
         std::scoped_lock aGuard(mpEvents->aMutex);
         aEvents.swap(mpEvents->aEvents);
         aLaunches.swap(mpEvents->aLaunches);
+        bBreakpoints = std::exchange(mpEvents->bBreakpointsChanged, false);
     }
+    if (bBreakpoints)
+        PullBreakpoints();
     for (const DebugEvent& rEvent : aEvents)
         HandleEvent(rEvent);
     // after the events: a session that ended in this burst is not "live" any more
@@ -999,6 +1032,82 @@ void DebugPanel::FillBreakpoints()
     }
     mxBreakpoints->thaw();
     mbFilling = false;
+    PushBreakpoints();
+}
+
+void DebugPanel::PushBreakpoints()
+{
+    if (!mxManager.is() || mbSyncingBreakpoints)
+        return;
+    std::vector<Breakpoint> aList;
+    for (const PanelBreakpoint& rBreakpoint : maBreakpoints)
+    {
+        Breakpoint aBreakpoint;
+        aBreakpoint.Url = rBreakpoint.aUrl;
+        aBreakpoint.Line = rBreakpoint.nLine;
+        aBreakpoint.Condition = rBreakpoint.aCondition;
+        aBreakpoint.Enabled = rBreakpoint.bEnabled;
+        aList.push_back(std::move(aBreakpoint));
+    }
+    try
+    {
+        mxManager->setBreakpoints(comphelper::containerToSequence(aList));
+    }
+    catch (const uno::Exception& rException)
+    {
+        SAL_WARN("code", "cannot keep the breakpoints: " << rException.Message);
+    }
+}
+
+// The manager's list is the wish: what the panel has beyond it goes, what it
+// lacks comes (and goes to the session, if there is one).
+void DebugPanel::PullBreakpoints()
+{
+    if (!mxManager.is())
+        return;
+    std::vector<Breakpoint> aWanted;
+    try
+    {
+        const auto aSeq = mxManager->getBreakpoints();
+        aWanted.assign(aSeq.begin(), aSeq.end());
+    }
+    catch (const uno::Exception&)
+    {
+        return;
+    }
+    auto sameplace = [](const PanelBreakpoint& rMine, const Breakpoint& rTheir)
+    { return rMine.aUrl == rTheir.Url && rMine.nLine == rTheir.Line; };
+
+    std::vector<sal_Int32> aGone;
+    for (const PanelBreakpoint& rMine : maBreakpoints)
+        if (std::none_of(aWanted.begin(), aWanted.end(),
+                         [&](const Breakpoint& r) { return sameplace(rMine, r); }))
+            aGone.push_back(rMine.nSerial);
+    std::vector<Breakpoint> aNew;
+    bool bChanged = false;
+    for (const Breakpoint& rTheir : aWanted)
+    {
+        auto it = std::find_if(maBreakpoints.begin(), maBreakpoints.end(),
+                               [&](const PanelBreakpoint& r) { return sameplace(r, rTheir); });
+        if (it == maBreakpoints.end())
+            aNew.push_back(rTheir);
+        else if (it->aCondition != rTheir.Condition || it->bEnabled != rTheir.Enabled)
+        {
+            it->aCondition = rTheir.Condition;
+            it->bEnabled = rTheir.Enabled;
+            bChanged = true;
+        }
+    }
+    if (aGone.empty() && aNew.empty() && !bChanged)
+        return;
+    // nothing of this goes back to the manager: it is where it came from
+    mbSyncingBreakpoints = true;
+    for (sal_Int32 nSerial : aGone)
+        RemoveBreakpoint(nSerial);
+    for (const Breakpoint& rTheir : aNew)
+        AddBreakpoint(rTheir.Url, rTheir.Line, rTheir.Condition);
+    FillBreakpoints();
+    mbSyncingBreakpoints = false;
 }
 
 void DebugPanel::AddBreakpointFromEntry()
@@ -1037,14 +1146,19 @@ void DebugPanel::AddBreakpointFromEntry()
             aFile = aUrl;
     }
 
-    PanelBreakpoint aBreakpoint;
-    aBreakpoint.nSerial = ++mnNextBreakpointSerial;
-    aBreakpoint.aUrl = aFile;
-    aBreakpoint.nLine = nLine - 1; // the debug API counts from zero
-    aBreakpoint.aCondition = aCondition;
-    maBreakpoints.push_back(aBreakpoint);
     mxBkpEntry->set_text(OUString());
     SetStatusText(OUString());
+    AddBreakpoint(aFile, nLine - 1, aCondition); // the debug API counts from zero
+}
+
+void DebugPanel::AddBreakpoint(const OUString& rUrl, sal_Int32 nLine, const OUString& rCondition)
+{
+    PanelBreakpoint aBreakpoint;
+    aBreakpoint.nSerial = ++mnNextBreakpointSerial;
+    aBreakpoint.aUrl = rUrl;
+    aBreakpoint.nLine = nLine;
+    aBreakpoint.aCondition = rCondition;
+    maBreakpoints.push_back(aBreakpoint);
     FillBreakpoints();
 
     if (!HasSession())

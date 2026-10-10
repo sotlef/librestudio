@@ -13,6 +13,10 @@
 #include <com/sun/star/code/complete/CompletionResult.hpp>
 #include <com/sun/star/code/complete/XCompletionController.hpp>
 #include <com/sun/star/code/complete/theCompletionController.hpp>
+#include <com/sun/star/code/debug/Breakpoint.hpp>
+#include <com/sun/star/code/debug/XDebugManager.hpp>
+#include <com/sun/star/code/debug/theDebugManager.hpp>
+#include <cppuhelper/implbase.hxx>
 #include <com/sun/star/code/syntax/ParseResult.hpp>
 #include <com/sun/star/code/syntax/XSyntaxAnalyzer.hpp>
 #include <com/sun/star/code/syntax/XSyntaxAnalyzers.hpp>
@@ -33,7 +37,11 @@
 #include <com/sun/star/datatransfer/XTransferable.hpp>
 #include <com/sun/star/datatransfer/clipboard/XClipboard.hpp>
 #include <sfx2/viewsh.hxx>
+#include <basegfx/polygon/b2dpolygon.hxx>
+#include <basegfx/polygon/b2dpolygontools.hxx>
+#include <basegfx/polygon/b2dpolypolygon.hxx>
 #include <vcl/commandevent.hxx>
+#include <vcl/rendercontext/AntialiasingFlags.hxx>
 #include <vcl/event.hxx>
 #include "../settings.hxx"
 #include <vcl/keycodes.hxx>
@@ -150,6 +158,21 @@ struct CodeEditView::Async
 
 namespace
 {
+// Hears the debug manager's breakpoint list change, on any thread.
+class BreakpointsListener final : public cppu::WeakImplHelper<css::code::debug::XBreakpointListener>
+{
+public:
+    explicit BreakpointsListener(std::shared_ptr<UiNotifier> xNotifier)
+        : m_xNotifier(std::move(xNotifier))
+    {
+    }
+    void SAL_CALL breakpointsChanged() override { m_xNotifier->Notify(); }
+    void SAL_CALL disposing(const css::lang::EventObject&) override {}
+
+private:
+    std::shared_ptr<UiNotifier> m_xNotifier;
+};
+
 // the file a URL names, to compare URLs that are spelled differently
 OUString PathOf(const OUString& rUrl)
 {
@@ -172,6 +195,19 @@ CodeEditView::CodeEditView(weld::Builder& rBuilder,
     , m_aDiagnosticsTimer("code::CodeEditView diagnostics")
 {
     m_xNotifier = std::make_shared<UiNotifier>([this] { ApplyAsync(); });
+    m_xBreakpointNotifier = std::make_shared<UiNotifier>([this] { ReadBreakpoints(); });
+    try
+    {
+        m_xBreakpointListener = new BreakpointsListener(m_xBreakpointNotifier);
+        css::code::debug::theDebugManager::get(comphelper::getProcessComponentContext())
+            ->addBreakpointListener(m_xBreakpointListener);
+    }
+    catch (const uno::Exception& rException)
+    {
+        SAL_WARN("code", "no breakpoints in the editor: " << rException.Message);
+        m_xBreakpointListener.clear();
+    }
+    ReadBreakpoints();
     m_aDiagnosticsTimer.SetTimeout(600);
     m_aDiagnosticsTimer.SetInvokeHandler(LINK(this, CodeEditView, DiagnosticsTimerHdl));
     m_aBlink.SetInvokeHandler(LINK(this, CodeEditView, BlinkHdl));
@@ -193,6 +229,55 @@ CodeEditView::~CodeEditView()
     m_aBlink.Stop();
     m_aDiagnosticsTimer.Stop();
     m_xNotifier->Detach();
+    m_xBreakpointNotifier->Detach();
+    if (m_xBreakpointListener.is())
+    {
+        try
+        {
+            css::code::debug::theDebugManager::get(comphelper::getProcessComponentContext())
+                ->removeBreakpointListener(m_xBreakpointListener);
+        }
+        catch (const uno::Exception&)
+        {
+        }
+    }
+}
+
+// ---- breakpoints ------------------------------------------------------------
+
+// The red dots live in a strip left of the line numbers.
+tools::Long CodeEditView::MarginWidth() const { return m_nLineHeight; }
+
+void CodeEditView::ReadBreakpoints()
+{
+    m_aBreakpoints.clear();
+    try
+    {
+        auto xManager = css::code::debug::theDebugManager::get(comphelper::getProcessComponentContext());
+        const OUString aUrl = m_xDocument->getUrl();
+        for (const auto& rBreakpoint : xManager->getBreakpoints())
+            if (rBreakpoint.Url == aUrl)
+                m_aBreakpoints.push_back({ rBreakpoint.Line, bool(rBreakpoint.Enabled) });
+    }
+    catch (const uno::Exception& rException)
+    {
+        SAL_WARN("code", "cannot read the breakpoints: " << rException.Message);
+    }
+    if (GetDrawingArea())
+        Invalidate();
+}
+
+void CodeEditView::ToggleBreakpointAt(sal_Int32 nLine)
+{
+    try
+    {
+        css::code::debug::theDebugManager::get(comphelper::getProcessComponentContext())
+            ->toggleBreakpoint(m_xDocument->getUrl(), nLine);
+    }
+    catch (const uno::Exception& rException)
+    {
+        SAL_WARN("code", "cannot toggle the breakpoint: " << rException.Message);
+    }
 }
 
 void CodeEditView::LoadSettings()
@@ -607,11 +692,11 @@ void CodeEditView::SelectWordAt(const Position& rPosition)
 tools::Long CodeEditView::GutterWidth() const
 {
     if (!LineNumbers)
-        return 0;
+        return MarginWidth();
     sal_Int32 nDigits = 3;
     for (size_t n = m_aLines.size(); n >= 1000; n /= 10)
         ++nDigits;
-    return nDigits * m_nCharWidth + 2 * Padding;
+    return MarginWidth() + nDigits * m_nCharWidth + 2 * Padding;
 }
 
 tools::Long CodeEditView::ColumnX(const OUString& rLine, sal_Int32 nColumn) const
@@ -1496,6 +1581,11 @@ bool CodeEditView::HandleKey(const KeyEvent& rEvent)
     }
     else if (nKey == KEY_ESCAPE && !bCtrl && m_bCompPending)
         CloseCompletion();
+    if (nKey == KEY_F9 && !bCtrl && !bShift && !rCode.IsMod2())
+    {
+        ToggleBreakpointAt(m_aCaret.Line);
+        return true;
+    }
     if (bCtrl && !rCode.IsMod2())
     {
         switch (nKey)
@@ -1715,6 +1805,11 @@ bool CodeEditView::MouseButtonDown(const MouseEvent& rEvent)
             return true;
         }
         CloseCompletion();
+    }
+    if (rEvent.IsLeft() && m_bFontMeasured && rEvent.GetPosPixel().X() < MarginWidth())
+    {
+        ToggleBreakpointAt(PositionAt(rEvent.GetPosPixel()).Line);
+        return true;
     }
     const Position aPosition = PositionAt(rEvent.GetPosPixel());
     // Alt+click, or the middle button: drag out a rectangle
@@ -2699,6 +2794,35 @@ void CodeEditView::Paint(vcl::RenderContext& rRenderContext, const tools::Rectan
                       nLine * m_nLineHeight - nTop + 1),
                 aNumber);
         }
+        // the breakpoints of this file, in the strip at the left
+        const tools::Long nDot = std::max<tools::Long>(4, m_nLineHeight - 8);
+        const AntialiasingFlags nOldAA = rRenderContext.GetAntialiasing();
+        rRenderContext.SetAntialiasing(nOldAA | AntialiasingFlags::Enable);
+        for (const MarkedBreakpoint& rBreakpoint : m_aBreakpoints)
+        {
+            if (rBreakpoint.nLine < nFirst || rBreakpoint.nLine > nLast)
+                continue;
+            const tools::Long nTopY = rBreakpoint.nLine * m_nLineHeight - nTop;
+            const tools::Rectangle aDot(
+                Point((MarginWidth() - nDot) / 2, nTopY + (m_nLineHeight - nDot) / 2),
+                Size(nDot, nDot));
+            const Color aRed(0xE5, 0x14, 0x00);
+            if (rBreakpoint.bEnabled)
+            {
+                rRenderContext.SetLineColor();
+                rRenderContext.SetFillColor(aRed);
+            }
+            else
+            {
+                rRenderContext.SetLineColor(aRed);
+                rRenderContext.SetFillColor(rStyle.GetFaceColor());
+            }
+            // a true circle, as bezier curves: DrawEllipse of so small a
+            // rectangle comes out as a rounded square
+            rRenderContext.DrawPolyPolygon(basegfx::B2DPolyPolygon(basegfx::utils::createPolygonFromCircle(
+                basegfx::B2DPoint(aDot.Left() + nDot / 2.0, aDot.Top() + nDot / 2.0), nDot / 2.0)));
+        }
+        rRenderContext.SetAntialiasing(nOldAA);
     }
 
     // the proposals, over everything

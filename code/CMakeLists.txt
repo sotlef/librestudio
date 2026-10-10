@@ -126,7 +126,7 @@ endif()
 target_link_libraries(code PRIVATE Boost::boost ICU::uc ICU::i18n
     # codecommon: RunProcess and BackgroundJob for runcontroller.cxx
     codecommon
-    comphelper cppu cppuhelper sal sfx fwk svxcore svx svl svt tk tl ucbhelper utl vcl vclmain)
+    basegfx comphelper cppu cppuhelper sal sfx fwk svxcore svx svl svt tk tl ucbhelper utl vcl vclmain)
 
 # Same reason every vcl workbench program above gets one: UNO/configmgr
 # bootstrap reads CONFIGURATION_LAYERS from "<program name>rc", not unorc.

@@ -16,6 +16,8 @@
 #include <vcl/qt/QtUtils.hxx>
 #include <vcl/commandevent.hxx>
 #include <vcl/event.hxx>
+#include <vcl/BitmapReadAccess.hxx>
+#include <vcl/bitmap.hxx>
 
 #include <QtGui/QHelpEvent>
 #include <QtGui/QMouseEvent>
@@ -170,6 +172,44 @@ bool QtInstanceDrawingArea::eventFilter(QObject* pObject, QEvent* pEvent)
     return QtInstanceWidget::eventFilter(pObject, pEvent);
 }
 
+// The device as a QImage, without the detour through a PNG that toQPixmap()
+// makes: encoding and decoding every frame is what made a large drawing area
+// (the editor, at a device pixel ratio above 1) slow to appear.
+static QImage toQImage(const OutputDevice& rDevice)
+{
+    const Bitmap aBitmap = rDevice.GetBitmap(Point(), rDevice.GetOutputSizePixel());
+    BitmapScopedReadAccess pRead(aBitmap);
+    if (!pRead)
+        return QImage();
+    const tools::Long nWidth = pRead->Width();
+    const tools::Long nHeight = pRead->Height();
+    QImage aImage(nWidth, nHeight, QImage::Format_RGB32);
+    const ScanlineFormat eFormat = pRead->GetScanlineFormat();
+    const bool bDirect = eFormat == ScanlineFormat::N32BitTcBgra
+                         || eFormat == ScanlineFormat::N32BitTcBgrx;
+    for (tools::Long nY = 0; nY < nHeight; ++nY)
+    {
+        QRgb* pTarget = reinterpret_cast<QRgb*>(aImage.scanLine(nY));
+        if (bDirect)
+        {
+            // B, G, R, x in memory is Qt's 0xffRRGGBB on a little-endian machine
+            const sal_uInt32* pSource = reinterpret_cast<const sal_uInt32*>(pRead->GetScanline(nY));
+            for (tools::Long nX = 0; nX < nWidth; ++nX)
+                pTarget[nX] = pSource[nX] | 0xff000000;
+        }
+        else
+        {
+            Scanline pSource = pRead->GetScanline(nY);
+            for (tools::Long nX = 0; nX < nWidth; ++nX)
+            {
+                const BitmapColor aColor = pRead->GetColorFromData(pSource, nX);
+                pTarget[nX] = qRgb(aColor.GetRed(), aColor.GetGreen(), aColor.GetBlue());
+            }
+        }
+    }
+    return aImage;
+}
+
 void QtInstanceDrawingArea::handlePaintEvent()
 {
     applyDevicePixelRatio();
@@ -177,16 +217,19 @@ void QtInstanceDrawingArea::handlePaintEvent()
     aRect = m_xDevice->PixelToLogic(aRect);
     m_xDevice->Erase(aRect);
     m_aDrawHdl.Call(std::pair<vcl::RenderContext&, const tools::Rectangle&>(*m_xDevice, aRect));
-    QPixmap aPixmap = toQPixmap(*m_xDevice);
-    aPixmap.setDevicePixelRatio(m_fRatio);
+    QImage aImage = toQImage(*m_xDevice);
+    if (aImage.isNull())
+        return;
+    aImage.setDevicePixelRatio(m_fRatio);
 
-    // set new pixmap if it changed
+    // set the new pixmap if it changed
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-    if (aPixmap.toImage() != m_pLabel->pixmap().toImage())
+    const QPixmap aOld = m_pLabel->pixmap();
 #else
-    if (aPixmap.toImage() != m_pLabel->pixmap(Qt::ReturnByValue).toImage())
+    const QPixmap aOld = m_pLabel->pixmap(Qt::ReturnByValue);
 #endif
-        m_pLabel->setPixmap(aPixmap);
+    if (aOld.isNull() || aOld.toImage() != aImage)
+        m_pLabel->setPixmap(QPixmap::fromImage(std::move(aImage)));
 }
 
 // The device is drawn in physical pixels (logical size times the device pixel

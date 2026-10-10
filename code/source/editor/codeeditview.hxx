@@ -11,6 +11,7 @@
 
 #include <com/sun/star/code/core/Position.hpp>
 #include <com/sun/star/code/complete/CompletionItem.hpp>
+#include <com/sun/star/code/debug/XBreakpointListener.hpp>
 #include <com/sun/star/code/core/Range.hpp>
 #include <com/sun/star/code/core/Severity.hpp>
 #include <com/sun/star/code/document/XTextDocument.hpp>
@@ -269,6 +270,11 @@ private:
     void ShiftDiagnostics(const Range& rRange, const OUString& rNewText);
     void ApplyAsync();
 
+    // breakpoints: the debug manager's list, the part in this file
+    void ReadBreakpoints();
+    void ToggleBreakpointAt(sal_Int32 nLine);
+    tools::Long MarginWidth() const;
+
     // line commands
     void LineSpan(sal_Int32& rFirst, sal_Int32& rLast) const;
     void ReplaceLines(sal_Int32 nFirst, sal_Int32 nLast, const std::vector<OUString>& rLines);
@@ -348,6 +354,14 @@ private:
 
     std::shared_ptr<Async> m_xAsync;
     std::shared_ptr<UiNotifier> m_xNotifier;
+    std::shared_ptr<UiNotifier> m_xBreakpointNotifier;
+    css::uno::Reference<css::code::debug::XBreakpointListener> m_xBreakpointListener;
+    struct MarkedBreakpoint
+    {
+        sal_Int32 nLine;
+        bool bEnabled;
+    };
+    std::vector<MarkedBreakpoint> m_aBreakpoints; // of this file
     Timer m_aDiagnosticsTimer;
     sal_Int32 m_nDiagnosticsVersion = -2; // the version they were last asked for
     std::vector<Diagnostic> m_aDiagnostics;
