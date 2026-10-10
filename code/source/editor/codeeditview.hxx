@@ -100,11 +100,30 @@ public:
     /// Called, on the main thread, when the status changed.
     void SetStatusHandler(std::function<void()> aHandler) { m_aStatusHdl = std::move(aHandler); }
 
+    /// where the user was in the file: the caret, and what is at the top left
+    /// of the window (a line and a column, not pixels)
+    struct ViewState
+    {
+        css::code::core::Position aCaret;
+        sal_Int32 nTopLine = 0;
+        sal_Int32 nLeftColumn = 0;
+    };
+    ViewState GetViewState() const;
+    /// Puts the caret and the scrolling back, without scrolling to the caret.
+    void SetViewState(const ViewState& rState);
+
     static constexpr int MinZoom = 20;
     static constexpr int MaxZoom = 400;
     /// percent; also changed by Ctrl + mouse wheel
     int GetZoom() const { return m_nZoom; }
     void SetZoom(int nPercent);
+    /// Called, on the main thread, whenever the caret moved or the window scrolled: what
+    /// a session of the project keeps changed.  Often; it should only note it.
+    void SetViewChangedHandler(std::function<void()> aHandler)
+    {
+        m_aViewChangedHdl = std::move(aHandler);
+    }
+
     /// Called, on the main thread, with the new zoom when the wheel changed it.
     void SetZoomHandler(std::function<void(int)> aHandler) { m_aZoomHdl = std::move(aHandler); }
 
@@ -266,6 +285,7 @@ private:
     LineEnding m_eLineEnding = LineEnding::LF;
     IndentStyle m_eIndent = IndentStyle::Spaces;
     std::function<void()> m_aStatusHdl;
+    std::function<void()> m_aViewChangedHdl;
     std::function<void(int)> m_aZoomHdl;
     Status m_aLastStatus;
     bool m_bStatusKnown = false;

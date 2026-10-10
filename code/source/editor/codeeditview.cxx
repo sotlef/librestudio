@@ -636,6 +636,8 @@ IMPL_LINK_NOARG(CodeEditView, HScrollHdl, weld::Scrollbar&, void)
     m_xScroll->hadjustment_set_value(m_xHScroll->adjustment_get_value());
     m_bSyncingScroll = false;
     Invalidate();
+    if (m_aViewChangedHdl)
+        m_aViewChangedHdl();
 }
 
 void CodeEditView::Resize()
@@ -657,6 +659,8 @@ IMPL_LINK_NOARG(CodeEditView, ScrollHdl, weld::ScrolledWindow&, void)
 {
     SyncHScroll();
     Invalidate();
+    if (m_aViewChangedHdl)
+        m_aViewChangedHdl();
 }
 
 void CodeEditView::ScrollInto(const Position& rPosition, bool bCentre)
@@ -719,6 +723,8 @@ void CodeEditView::CaretMoved()
 {
     ResetBlink();
     NotifyStatus();
+    if (m_aViewChangedHdl)
+        m_aViewChangedHdl();
 }
 
 void CodeEditView::NotifyStatus()
@@ -747,6 +753,48 @@ CodeEditView::Status CodeEditView::GetStatus() const
     aStatus.nColumn = VisualColumn(rLine, aCaret.Column) + 1;
     aStatus.bIndented = rLine.startsWith(" ") || rLine.startsWith("\t");
     return aStatus;
+}
+
+CodeEditView::ViewState CodeEditView::GetViewState() const
+{
+    ViewState aState;
+    aState.aCaret = ClampPosition(m_aCaret);
+    if (m_bFontMeasured && m_nLineHeight > 0 && m_nCharWidth > 0)
+    {
+        aState.nTopLine = static_cast<sal_Int32>(m_xScroll->vadjustment_get_value() / m_nLineHeight);
+        aState.nLeftColumn
+            = static_cast<sal_Int32>(m_xScroll->hadjustment_get_value() / m_nCharWidth);
+    }
+    else if (m_nZoomTopLine >= 0)
+    {
+        // not drawn yet: what is waiting for the first drawing
+        aState.nTopLine = m_nZoomTopLine;
+        aState.nLeftColumn = m_nZoomLeftColumn;
+    }
+    return aState;
+}
+
+void CodeEditView::SetViewState(const ViewState& rState)
+{
+    m_bRect = false;
+    m_aCaret = ClampPosition(rState.aCaret);
+    m_aAnchor = m_aCaret;
+    m_nWantedColumn = VisualColumn(m_aLines[m_aCaret.Line], m_aCaret.Column);
+    const sal_Int32 nTop = std::clamp<sal_Int32>(rState.nTopLine, 0, m_aLines.size() - 1);
+    if (m_bFontMeasured && m_nLineHeight > 0 && m_nCharWidth > 0)
+    {
+        m_xScroll->vadjustment_set_value(nTop * m_nLineHeight);
+        m_xScroll->hadjustment_set_value(std::max<sal_Int32>(0, rState.nLeftColumn) * m_nCharWidth);
+        SyncHScroll();
+    }
+    else
+    {
+        // the first drawing measures the font, and puts the window there
+        m_nZoomTopLine = nTop;
+        m_nZoomLeftColumn = std::max<sal_Int32>(0, rState.nLeftColumn);
+    }
+    NotifyStatus();
+    Invalidate();
 }
 
 void CodeEditView::SetZoom(int nPercent)

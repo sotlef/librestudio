@@ -33,6 +33,15 @@ namespace code
 /// What the shell asks of the editor of the tab that is showing.
 enum class EditCommand { Copy, Cut, Paste, Undo, Redo, SelectAll };
 
+/// A tab of the editor as a session keeps it.
+struct EditorTab
+{
+    OUString aUrl;
+    css::code::core::Position aCaret;
+    sal_Int32 nTopLine = 0;
+    sal_Int32 nLeftColumn = 0;
+};
+
 class EditorSurface
 {
 public:
@@ -63,6 +72,12 @@ public:
 
     /// The URL of the document of the tab that is showing; empty if there is none.
     virtual OUString CurrentDocumentUrl() = 0;
+
+    /// The open tabs in order, each with where the user is in it.
+    virtual std::vector<EditorTab> OpenTabs() = 0;
+    /// Opens the tab (not showing it, unless it is the first) with the caret and
+    /// the scrolling as given.
+    virtual void RestoreTab(const EditorTab& rTab) = 0;
 };
 
 /// The application shell's side of the backend/front-end split: what the
@@ -93,6 +108,12 @@ public:
 
     /// The editor area registers itself here, and withdraws with nullptr.
     void SetEditorSurface(EditorSurface* pSurface);
+
+    /// The tabs and where the user is in each are kept per project, in the
+    /// profile, and put back when the project is opened again.  Both main thread.
+    void SaveSessions();
+    /// A tab opened, closed or came to the front: the sessions are saved soon.
+    void SessionChanged();
 
     /// File > Save: the current tab's document.  False if no tab is showing.
     bool SaveCurrentDocument();
@@ -169,6 +190,16 @@ private:
     // adds a project that has just been opened to the recent list
     void RememberOpenedProjects();
     std::vector<OUString> m_aKnownProjects;
+    // the projects whose session is in the editor: only they are saved, or an
+    // editor not yet there would overwrite the session with nothing
+    std::vector<OUString> m_aRestoredProjects;
+    bool m_bRestoring = false;
+    std::vector<OUString> m_aPendingSessions;
+    Timer m_aSessionTimer;
+    DECL_LINK(SessionTimerHdl, Timer*, void);
+    void RestoreSession(const OUString& rProjectUrl);
+    void SaveSessionOf(const OUString& rProjectUrl, const std::vector<OUString>& rAllProjects,
+                       const std::vector<EditorTab>& rTabs, const OUString& rCurrentUrl);
     std::shared_ptr<UiNotifier> m_xProjectNotifier;
     css::uno::Reference<css::code::project::XProjectListener> m_xProjectListener;
 

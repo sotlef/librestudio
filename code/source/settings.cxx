@@ -14,6 +14,7 @@
 #include <rtl/character.hxx>
 #include <rtl/bootstrap.hxx>
 #include <rtl/strbuf.hxx>
+#include <rtl/ustrbuf.hxx>
 #include <sal/log.hxx>
 #include <vcl/svapp.hxx>
 #include <vcl/syswin.hxx>
@@ -77,6 +78,45 @@ OUString WindowsUrl()
 }
 
 constexpr char WindowsFormat[] = "librestudio-code-window-settings";
+constexpr char SessionFormat[] = "librestudio-code-session";
+
+/// The file of a project's session: next to the project's own configuration, in
+/// the .librestudio directory of the project, as <name>.user.json -- a user's
+/// file, as the .user of Visual Studio is, so it goes with the project when it is
+/// moved and is not shared when the project is.
+OUString SessionUrl(const OUString& rProjectUrl)
+{
+    OUString aUrl = rProjectUrl;
+    while (aUrl.getLength() > 1 && aUrl.endsWith("/") && !aUrl.endsWith(":///"))
+        aUrl = aUrl.copy(0, aUrl.getLength() - 1);
+    if (aUrl.isEmpty())
+        return {};
+    // a file project lives in its directory, a folder project is the directory
+    osl::DirectoryItem aItem;
+    osl::FileStatus aStatus(osl_FileStatus_Mask_Type);
+    OUString aDirectory = aUrl;
+    if (osl::DirectoryItem::get(aUrl, aItem) == osl::FileBase::E_None
+        && aItem.getFileStatus(aStatus) == osl::FileBase::E_None
+        && aStatus.getFileType() != osl::FileStatus::Directory)
+        aDirectory = aUrl.copy(0, aUrl.lastIndexOf('/'));
+    return aDirectory + "/.librestudio/" + aUrl.copy(aUrl.lastIndexOf('/') + 1) + ".user.json";
+}
+
+/// What is in .librestudio of a user's goes into no repository: said once, in the
+/// directory itself, when there is no word on it yet.
+void KeepUserFilesOutOfRepositories(const OUString& rSessionUrl)
+{
+    const OUString aIgnore = rSessionUrl.copy(0, rSessionUrl.lastIndexOf('/')) + "/.gitignore";
+    osl::File aFile(aIgnore);
+    if (aFile.open(osl_File_OpenFlag_Read) == osl::FileBase::E_None)
+        return; // somebody's own
+    osl::File aNew(aIgnore);
+    if (aNew.open(osl_File_OpenFlag_Write | osl_File_OpenFlag_Create) != osl::FileBase::E_None)
+        return;
+    static constexpr char aText[] = "# the user's own state: tabs, carets, window positions\n*.user.json\n";
+    sal_uInt64 nWritten = 0;
+    aNew.write(aText, sizeof aText - 1, nWritten);
+}
 
 /// a window's size must be usable, whatever the file says
 constexpr sal_Int32 MinWidth = 200;
@@ -304,6 +344,69 @@ void SetVisual(const VisualSettings& rSettings)
     aTree.put("editor.caretBlink", rSettings.bCaretBlink);
     aTree.put("editor.caretBlinkMs", rSettings.nCaretBlinkMs);
     Write(VisualUrl(), VisualFormat, aTree);
+}
+
+bool GetSession(const OUString& rProjectUrl, ProjectSession& rSession)
+{
+    pt::ptree aTree;
+    if (!Read(SessionUrl(rProjectUrl), SessionFormat, aTree))
+        return false;
+    try
+    {
+        rSession.aCurrent = GetText(aTree, "current", OUString());
+        rSession.aDocuments.clear();
+        if (auto aDocuments = aTree.get_child_optional("documents"))
+            for (const auto& rEntry : *aDocuments)
+            {
+                const pt::ptree& rDocument = rEntry.second;
+                SessionDocument aDocument;
+                aDocument.aUrl = GetText(rDocument, "url", OUString());
+                if (aDocument.aUrl.isEmpty())
+                    continue;
+                aDocument.nCaretLine = std::max(0, rDocument.get("line", 0));
+                aDocument.nCaretColumn = std::max(0, rDocument.get("column", 0));
+                aDocument.nTopLine = std::max(0, rDocument.get("top", 0));
+                aDocument.nLeftColumn = std::max(0, rDocument.get("left", 0));
+                rSession.aDocuments.push_back(std::move(aDocument));
+            }
+        return true;
+    }
+    catch (const std::exception& rException)
+    {
+        SAL_WARN("code", "bad value in the session: " << rException.what());
+        return false;
+    }
+}
+
+void SetSession(const OUString& rProjectUrl, const ProjectSession& rSession)
+{
+    pt::ptree aTree;
+    aTree.put("project", Utf8(rProjectUrl));
+    aTree.put("current", Utf8(rSession.aCurrent));
+    pt::ptree aDocuments;
+    for (const SessionDocument& rDocument : rSession.aDocuments)
+    {
+        pt::ptree aEntry;
+        aEntry.put("url", Utf8(rDocument.aUrl));
+        aEntry.put("line", rDocument.nCaretLine);
+        aEntry.put("column", rDocument.nCaretColumn);
+        aEntry.put("top", rDocument.nTopLine);
+        aEntry.put("left", rDocument.nLeftColumn);
+        aDocuments.push_back({ "", aEntry });
+    }
+    aTree.put_child("documents", aDocuments);
+    const OUString aUrl = SessionUrl(rProjectUrl);
+    if (aUrl.isEmpty())
+        return;
+    // an empty session is no file at all, and the directory is not made for it
+    if (rSession.aDocuments.empty())
+    {
+        osl::File::remove(aUrl);
+        return;
+    }
+    osl::Directory::createPath(aUrl.copy(0, aUrl.lastIndexOf('/')));
+    KeepUserFilesOutOfRepositories(aUrl);
+    Write(aUrl, SessionFormat, aTree);
 }
 
 bool GetWindowGeometry(const OUString& rId, WindowGeometry& rGeometry)

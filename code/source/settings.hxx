@@ -93,6 +93,26 @@ struct WindowGeometry
     bool bMaximized = false;
 };
 
+/// What a project's session keeps of the editor: the tabs open on its files,
+/// in order, each with its caret and the line and column at the top left of the
+/// window (not pixels: those mean other things in another toolkit or at another
+/// zoom), and the tab that was showing.  A user's, not the project's: it is in
+/// the project's .librestudio directory as <project file>.user.json (a .gitignore
+/// there keeps it out of the repository), so it goes with the project.
+struct SessionDocument
+{
+    OUString aUrl;
+    sal_Int32 nCaretLine = 0;
+    sal_Int32 nCaretColumn = 0;
+    sal_Int32 nTopLine = 0;
+    sal_Int32 nLeftColumn = 0;
+};
+struct ProjectSession
+{
+    std::vector<SessionDocument> aDocuments;
+    OUString aCurrent;
+};
+
 /// The settings files.  A missing, damaged or newer file gives the defaults,
 /// a missing key the default of that key; saving writes the whole file.
 /// UI thread only.
@@ -103,6 +123,10 @@ void SetBehavior(const BehaviorSettings& rSettings);
 
 VisualSettings GetVisual();
 void SetVisual(const VisualSettings& rSettings);
+
+/// false if nothing is kept for the project
+bool GetSession(const OUString& rProjectUrl, ProjectSession& rSession);
+void SetSession(const OUString& rProjectUrl, const ProjectSession& rSession);
 
 /// false if nothing is kept for the window
 bool GetWindowGeometry(const OUString& rId, WindowGeometry& rGeometry);

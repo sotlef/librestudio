@@ -55,6 +55,8 @@ public:
     virtual OUString CurrentDocumentUrl() override;
     virtual bool CurrentCaret(css::code::core::Position& rCaret) override;
     virtual bool DoEditCommand(::code::EditCommand eCommand) override;
+    virtual std::vector<::code::EditorTab> OpenTabs() override;
+    virtual void RestoreTab(const ::code::EditorTab& rTab) override;
 
     /// Tools > Options changed: every open editor lays its text out anew.
     void SettingsChanged();

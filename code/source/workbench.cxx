@@ -12,6 +12,7 @@
 #include "configureprojectdialog.hxx"
 
 #include "recentprojects.hxx"
+#include "settings.hxx"
 
 #include <codeids.hxx>
 
@@ -25,6 +26,7 @@
 #include <sfx2/sidebar/SidebarController.hxx>
 
 #include <algorithm>
+#include <osl/file.hxx>
 
 #include <com/sun/star/code/core/XBackgroundJob.hpp>
 #include <com/sun/star/code/core/XJobRegistry.hpp>
@@ -68,8 +70,11 @@ weld::Window* DialogParent()
 Workbench::Workbench(uno::Reference<uno::XComponentContext> xContext)
     : m_xContext(std::move(xContext))
     , m_aStatusTimer("code::Workbench status message")
+    , m_aSessionTimer("code::Workbench session")
 {
     m_aStatusTimer.SetInvokeHandler(LINK(this, Workbench, StatusTimeoutHdl));
+    m_aSessionTimer.SetInvokeHandler(LINK(this, Workbench, SessionTimerHdl));
+    m_aSessionTimer.SetTimeout(1500);
     s_pInstance = this;
 
     m_xProjectNotifier = std::make_shared<UiNotifier>([this] { UpdateSolutionDeck(); });
@@ -144,8 +149,20 @@ Workbench* Workbench::Instance() { return s_pInstance; }
 
 void Workbench::SetEditorSurface(EditorSurface* pSurface)
 {
+    // the editor going away takes the last look at its tabs with it
+    if (!pSurface)
+    {
+        SaveSessions();
+        m_pEditorSurface = nullptr;
+        return;
+    }
     SolarMutexGuard aGuard;
     m_pEditorSurface = pSurface;
+    // projects that were opened before the editor was there
+    std::vector<OUString> aPending;
+    aPending.swap(m_aPendingSessions);
+    for (const OUString& rUrl : aPending)
+        RestoreSession(rUrl);
 }
 
 OUString Workbench::CurrentDocumentUrl()
@@ -226,15 +243,144 @@ void Workbench::RememberOpenedProjects()
         std::vector<OUString> aOpen;
         for (const auto& xProject : css::code::project::theProjectManager::get(m_xContext)->getOpenProjects())
             aOpen.push_back(xProject->getUrl());
+        // before the list is replaced: a project that went is saved for the last time
+        // while its tabs are still in the editor
+        for (const OUString& rUrl : m_aKnownProjects)
+            if (std::find(aOpen.begin(), aOpen.end(), rUrl) == aOpen.end())
+            {
+                std::erase(m_aRestoredProjects, rUrl);
+            }
+        std::vector<OUString> aOpened;
         for (const OUString& rUrl : aOpen)
             if (std::find(m_aKnownProjects.begin(), m_aKnownProjects.end(), rUrl) == m_aKnownProjects.end())
+            {
                 RecentProjects::Add(rUrl);
+                aOpened.push_back(rUrl);
+            }
         m_aKnownProjects = std::move(aOpen);
+        for (const OUString& rUrl : aOpened)
+            RestoreSession(rUrl);
     }
     catch (const uno::Exception& rException)
     {
         SAL_WARN("code", "cannot note the opened projects: " << rException.Message);
     }
+}
+
+// ---- the session of a project ------------------------------------------------
+
+namespace
+{
+/// the open file URLs that belong to a project: under its directory, the deepest
+/// project holding the file when projects nest
+OUString ProjectDirectory(const OUString& rProjectUrl)
+{
+    OUString aRoot = rProjectUrl;
+    if (!aRoot.endsWith("/") && aRoot.lastIndexOf('.') > aRoot.lastIndexOf('/'))
+        aRoot = aRoot.copy(0, aRoot.lastIndexOf('/'));
+    return aRoot.endsWith("/") ? aRoot : aRoot + "/";
+}
+}
+
+void Workbench::SessionChanged()
+{
+    // not while a session is being put back: the tabs open one by one, and
+    // saving then would keep the half of it
+    if (m_bRestoring || m_aRestoredProjects.empty())
+        return;
+    // Not started anew while it runs: a stream of changes (tabs opened one after
+    // another, a caret moving) would put the saving off until it ended, and
+    // what the user did a minute ago would be in no file.  The saving takes
+    // what there is when the time is up.
+    if (!m_aSessionTimer.IsActive())
+        m_aSessionTimer.Start();
+}
+
+IMPL_LINK_NOARG(Workbench, SessionTimerHdl, Timer*, void) { SaveSessions(); }
+
+void Workbench::SaveSessions()
+{
+    m_aSessionTimer.Stop();
+    if (!m_pEditorSurface || m_bRestoring)
+        return;
+    const std::vector<EditorTab> aTabs = m_pEditorSurface->OpenTabs();
+    const OUString aCurrent = m_pEditorSurface->CurrentDocumentUrl();
+    for (const OUString& rProject : m_aRestoredProjects)
+        SaveSessionOf(rProject, m_aRestoredProjects, aTabs, aCurrent);
+}
+
+void Workbench::SaveSessionOf(const OUString& rProjectUrl,
+                              const std::vector<OUString>& rAllProjects,
+                              const std::vector<EditorTab>& rTabs, const OUString& rCurrentUrl)
+{
+    const OUString aRoot = ProjectDirectory(rProjectUrl);
+    ProjectSession aSession;
+    for (const EditorTab& rTab : rTabs)
+    {
+        if (!rTab.aUrl.startsWith(aRoot))
+            continue;
+        // a file of a project inside this one is that project's
+        bool bNested = false;
+        for (const OUString& rOther : rAllProjects)
+        {
+            const OUString aOtherRoot = ProjectDirectory(rOther);
+            if (aOtherRoot.getLength() > aRoot.getLength() && rTab.aUrl.startsWith(aOtherRoot))
+                bNested = true;
+        }
+        if (bNested)
+            continue;
+        SessionDocument aDocument;
+        aDocument.aUrl = rTab.aUrl;
+        aDocument.nCaretLine = rTab.aCaret.Line;
+        aDocument.nCaretColumn = rTab.aCaret.Column;
+        aDocument.nTopLine = rTab.nTopLine;
+        aDocument.nLeftColumn = rTab.nLeftColumn;
+        aSession.aDocuments.push_back(std::move(aDocument));
+    }
+    if (rCurrentUrl.startsWith(aRoot))
+        aSession.aCurrent = rCurrentUrl;
+    Settings::SetSession(rProjectUrl, aSession);
+}
+
+void Workbench::RestoreSession(const OUString& rProjectUrl)
+{
+    // the editor may not be there yet (the project is opened before the window
+    // is up): then the session is put back as soon as it is
+    if (!m_pEditorSurface)
+    {
+        m_aPendingSessions.push_back(rProjectUrl);
+        return;
+    }
+    ProjectSession aSession;
+    if (Settings::GetSession(rProjectUrl, aSession))
+    {
+        m_bRestoring = true;
+        for (const SessionDocument& rDocument : aSession.aDocuments)
+        {
+            // a file that is gone is not an error: it is left out
+            osl::DirectoryItem aItem;
+            if (osl::DirectoryItem::get(rDocument.aUrl, aItem) != osl::FileBase::E_None)
+                continue;
+            EditorTab aTab;
+            aTab.aUrl = rDocument.aUrl;
+            aTab.aCaret = { rDocument.nCaretLine, rDocument.nCaretColumn };
+            aTab.nTopLine = rDocument.nTopLine;
+            aTab.nLeftColumn = rDocument.nLeftColumn;
+            m_pEditorSurface->RestoreTab(aTab);
+        }
+        // the tab that was showing comes to the front last
+        if (!aSession.aCurrent.isEmpty())
+            for (const SessionDocument& rDocument : aSession.aDocuments)
+                if (rDocument.aUrl == aSession.aCurrent)
+                {
+                    m_pEditorSurface->ShowDocument(aSession.aCurrent, nullptr);
+                    break;
+                }
+        m_bRestoring = false;
+    }
+    if (std::find(m_aRestoredProjects.begin(), m_aRestoredProjects.end(), rProjectUrl)
+        == m_aRestoredProjects.end())
+        m_aRestoredProjects.push_back(rProjectUrl);
 }
 
 void Workbench::UpdateSolutionDeck()

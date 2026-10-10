@@ -181,6 +181,12 @@ void EditorMDIPanel::ShowDocumentAt(const OUString& rUrl, const css::code::core:
             = Application::CreateBuilder(pPage, u"code/ui/editordocumentcontent.ui"_ustr);
         aContent.mxRoot = aContent.mxBuilder->weld_container(u"EditorDocumentRoot"_ustr);
         aContent.mxView = std::make_unique<::code::CodeEditView>(*aContent.mxBuilder, xDocument);
+        aContent.mxView->SetViewChangedHandler(
+            []
+            {
+                if (::code::Workbench* pWorkbench = ::code::Workbench::Instance())
+                    pWorkbench->SessionChanged();
+            });
         aContent.mxBars
             = std::make_unique<::code::EditorBars>(*aContent.mxBuilder, *mxMDI, *aContent.mxView, xDocument);
         aContent.msUrl = rUrl;
@@ -189,6 +195,8 @@ void EditorMDIPanel::ShowDocumentAt(const OUString& rUrl, const css::code::core:
     }
 
     mxMDI->set_current_document(nDocId);
+    if (::code::Workbench* pWorkbench = ::code::Workbench::Instance())
+        pWorkbench->SessionChanged();
 
     if (pRange)
         maDocumentContents[nDocId].mxView->RevealRange(*pRange, bTakeFocus);
@@ -260,6 +268,49 @@ bool EditorMDIPanel::DoEditCommand(::code::EditCommand eCommand)
             break;
     }
     return true;
+}
+
+std::vector<::code::EditorTab> EditorMDIPanel::OpenTabs()
+{
+    std::vector<::code::EditorTab> aTabs;
+    if (!mxMDI)
+        return aTabs;
+    // the tabs in the order they are in the strip, not the order they were opened
+    for (int i = 0; i < mxMDI->get_document_count(); ++i)
+    {
+        const auto it = maDocumentContents.find(mxMDI->get_document_id(i));
+        if (it == maDocumentContents.end() || !it->second.mxView)
+            continue;
+        const ::code::CodeEditView::ViewState aState = it->second.mxView->GetViewState();
+        ::code::EditorTab aTab;
+        aTab.aUrl = it->second.msUrl;
+        aTab.aCaret = aState.aCaret;
+        aTab.nTopLine = aState.nTopLine;
+        aTab.nLeftColumn = aState.nLeftColumn;
+        aTabs.push_back(std::move(aTab));
+    }
+    return aTabs;
+}
+
+void EditorMDIPanel::RestoreTab(const ::code::EditorTab& rTab)
+{
+    if (!mxMDI)
+        return;
+    for (const auto& [nId, rContent] : maDocumentContents)
+        if (rContent.msUrl == rTab.aUrl)
+            return; // already open: what the user has there now is newer
+    // the tab is made the way a tab is made, and the caret and the window put
+    // where they were; the tab that was showing is brought to the front last
+    ShowDocumentAt(rTab.aUrl, nullptr, nullptr);
+    for (const auto& [nId, rContent] : maDocumentContents)
+        if (rContent.msUrl == rTab.aUrl && rContent.mxView)
+        {
+            ::code::CodeEditView::ViewState aState;
+            aState.aCaret = rTab.aCaret;
+            aState.nTopLine = rTab.nTopLine;
+            aState.nLeftColumn = rTab.nLeftColumn;
+            rContent.mxView->SetViewState(aState);
+        }
 }
 
 bool EditorMDIPanel::CurrentCaret(css::code::core::Position& rCaret)
@@ -337,6 +388,8 @@ IMPL_LINK(EditorMDIPanel, CurrentDocumentHdl, int, nDocId, void)
     const auto it = maDocumentContents.find(nDocId);
     if (it != maDocumentContents.end() && it->second.mxBars && it->second.mxBars->IsOutdated())
         it->second.mxBars->Update();
+    if (::code::Workbench* pWorkbench = ::code::Workbench::Instance())
+        pWorkbench->SessionChanged();
 }
 
 IMPL_LINK(EditorMDIPanel, CloseRequestHdl, int, nDocId, void)
@@ -386,6 +439,8 @@ IMPL_LINK(EditorMDIPanel, CloseRequestHdl, int, nDocId, void)
 
     maDocumentContents.erase(nDocId);
     mxMDI->close_document(nDocId);
+    if (::code::Workbench* pWorkbench = ::code::Workbench::Instance())
+        pWorkbench->SessionChanged();
     try
     {
         css::code::document::theDocumentManager::get(comphelper::getProcessComponentContext())
