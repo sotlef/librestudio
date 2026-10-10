@@ -102,6 +102,10 @@ private:
     const OUString m_aUrl;
     const OUString m_aMime;
     OUString m_aText;
+    // what the file holds as far as this document knows (what it was read as, or
+    // last written as): the document is changed only while its text is another one,
+    // so an edit taken back by undo leaves it as clean as it was
+    OUString m_aDiskText;
     sal_Int32 m_nVersion = 0;
     DocumentState m_eState = DocumentState_CLEAN;
 };
@@ -168,6 +172,7 @@ void TextDocument::load()
     std::unique_lock aGuard(m_aMutex);
     m_aText = OUString(aUtf8.getStr(), aUtf8.getLength(), RTL_TEXTENCODING_UTF8,
                        OSTRING_TO_OUSTRING_CVTFLAGS);
+    m_aDiskText = m_aText;
     ++m_nVersion;
     m_eState = DocumentState_CLEAN;
 }
@@ -197,7 +202,9 @@ void TextDocument::save()
 
     {
         std::unique_lock aGuard(m_aMutex);
-        m_eState = DocumentState_CLEAN;
+        // what was written; an edit made while it was being written is still a change
+        m_aDiskText = aText;
+        m_eState = m_aText == m_aDiskText ? DocumentState_CLEAN : DocumentState_MODIFIED;
     }
     changed(DocumentEventKind_SAVED);
 }
@@ -230,7 +237,7 @@ void TextDocument::setText(const OUString& rText)
             return;
         m_aText = rText;
         ++m_nVersion;
-        m_eState = DocumentState_MODIFIED;
+        m_eState = m_aText == m_aDiskText ? DocumentState_CLEAN : DocumentState_MODIFIED;
     }
     changed(DocumentEventKind_MODIFIED);
 }
@@ -301,7 +308,7 @@ void TextDocument::applyEdit(const TextEdit& rEdit)
 
         m_aText = m_aText.replaceAt(nFrom, nTo - nFrom, rEdit.NewText);
         ++m_nVersion;
-        m_eState = DocumentState_MODIFIED;
+        m_eState = m_aText == m_aDiskText ? DocumentState_CLEAN : DocumentState_MODIFIED;
     }
     changed(DocumentEventKind_MODIFIED);
 }

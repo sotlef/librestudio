@@ -9,6 +9,7 @@
 
 #include "editormdipanel.hxx"
 
+#include "settings.hxx"
 #include "uibridge.hxx"
 
 #include <com/sun/star/code/document/DocumentState.hpp>
@@ -125,8 +126,26 @@ void EditorMDIPanel::dispose()
 void EditorMDIPanel::SettingsChanged()
 {
     for (auto& rEntry : maDocumentContents)
+    {
         if (rEntry.second.mxView)
             rEntry.second.mxView->SettingsChanged();
+        // the indicator may have changed
+        const auto xDocument = DocumentOf(rEntry.second.msUrl);
+        UpdateTabMark(rEntry.first, rEntry.second,
+                      xDocument.is()
+                          && xDocument->getState() == css::code::document::DocumentState_MODIFIED);
+    }
+}
+
+void EditorMDIPanel::UpdateTabMark(int nDocId, const DocumentContent& rContent, bool bDirty)
+{
+    if (!mxMDI)
+        return;
+    const bool bDot = ::code::Settings::GetVisual().nDirtyIndicator
+                      == ::code::VisualSettings::Dot;
+    // one mark at a time: the dot of the tab, or the * of its name
+    mxMDI->set_document_dirty(nDocId, bDirty && bDot);
+    mxMDI->set_document_label(nDocId, rContent.msName + (bDirty && !bDot ? u"*"_ustr : OUString()));
 }
 
 void EditorMDIPanel::ShowDocument(const OUString& rUrl, const css::code::core::Position* pPosition)
@@ -190,8 +209,10 @@ void EditorMDIPanel::ShowDocumentAt(const OUString& rUrl, const css::code::core:
         aContent.mxBars
             = std::make_unique<::code::EditorBars>(*aContent.mxBuilder, *mxMDI, *aContent.mxView, xDocument);
         aContent.msUrl = rUrl;
+        aContent.msName = DisplayNameOf(rUrl);
         maDocumentContents[nDocId] = std::move(aContent);
-        mxMDI->set_document_dirty(nDocId, xDocument->getState() == css::code::document::DocumentState_MODIFIED);
+        UpdateTabMark(nDocId, maDocumentContents[nDocId],
+                      xDocument->getState() == css::code::document::DocumentState_MODIFIED);
     }
 
     mxMDI->set_current_document(nDocId);
@@ -354,7 +375,8 @@ void EditorMDIPanel::SyncWithDocuments()
             aGone.push_back(nId);
             continue;
         }
-        mxMDI->set_document_dirty(nId, xDocument->getState() == css::code::document::DocumentState_MODIFIED);
+        UpdateTabMark(nId, rContent,
+                      xDocument->getState() == css::code::document::DocumentState_MODIFIED);
 
         // Reloaded or edited elsewhere: show what the document says now.
         rContent.mxView->Refresh();

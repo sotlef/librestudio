@@ -430,6 +430,7 @@ set(CODE_UI_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/code/ui/optionspage_environment.ui"
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/code/ui/optionspage_projects.ui"
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/code/ui/optionspage_sourcecontrol.ui"
+    "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/code/ui/optionspage_tabs.ui"
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/code/ui/optionspage_editorgeneral.ui"
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/code/ui/outputpanel.ui"
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/code/ui/projectpropertiesdialog.ui"

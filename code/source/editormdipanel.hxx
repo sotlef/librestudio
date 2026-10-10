@@ -80,12 +80,16 @@ private:
         // after the view: they let go of it first
         std::unique_ptr<::code::EditorBars> mxBars;
         OUString msUrl;
+        // the name of the tab without the mark of a changed document
+        OUString msName;
     };
 
     static css::uno::Reference<css::code::document::XTextDocument> DocumentOf(const OUString& rUrl);
     void SyncWithDocuments();
 
     DECL_LINK(CloseRequestHdl, int, void);
+    /// the tab says that its document is changed, as the user chose (Tools > Options)
+    void UpdateTabMark(int nDocId, const DocumentContent& rContent, bool bDirty);
     /// the tab's closing, with the question for a changed document; false if cancelled
     bool CloseDocumentTab(int nDocId);
     DECL_LINK(CurrentDocumentHdl, int, void);

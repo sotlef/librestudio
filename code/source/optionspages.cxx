@@ -199,6 +199,37 @@ private:
     std::unique_ptr<weld::ComboBox> m_xOnStartup;
 };
 
+class TabsPage final : public OptionsPage
+{
+public:
+    explicit TabsPage(weld::Container* pHost)
+        : OptionsPage(pHost, u"optionspage_tabs.ui"_ustr, u"TabsPage"_ustr)
+        , m_xIndicator(GetBuilder().weld_combo_box(u"dirtyindicator"_ustr))
+    {
+        // in the order of VisualSettings::DirtyIndicator
+        m_xIndicator->append_text(u"Default (*)"_ustr);
+        m_xIndicator->append_text(u"Dot"_ustr);
+        m_xIndicator->set_active(Settings::GetVisual().nDirtyIndicator);
+    }
+
+    virtual void Store() override
+    {
+        if (m_xIndicator->get_active() < 0)
+            return;
+        VisualSettings aSettings = Settings::GetVisual();
+        aSettings.nDirtyIndicator = m_xIndicator->get_active();
+        Settings::SetVisual(aSettings);
+    }
+
+    virtual OUString GetAllStrings() override
+    {
+        return GetStrings({ u"dirtyindicatorlabel"_ustr }, {}) + " Default Dot";
+    }
+
+private:
+    std::unique_ptr<weld::ComboBox> m_xIndicator;
+};
+
 class ProjectsPage final : public OptionsPage
 {
 public:
@@ -263,6 +294,7 @@ template <class Page> std::unique_ptr<OptionsPage> Make(weld::Container* pHost)
 const OptionsPageInfo aPages[] = {
     { "environment", "", "Environment", nullptr },
     { "environment.general", "environment", "General", &Make<EnvironmentPage> },
+    { "environment.tabs", "environment", "Tabs and Windows", &Make<TabsPage> },
     { "projects", "", "Projects and Solutions", nullptr },
     { "projects.build", "projects", "Build and Run", &Make<ProjectsPage> },
     { "sourcecontrol", "", "Source Control", nullptr },

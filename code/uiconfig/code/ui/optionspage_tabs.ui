@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ * This file is part of the LibreStudio project.
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/.
+-->
+<interface domain="code">
+  <requires lib="gtk+" version="3.24"/>
+  <object class="GtkGrid" id="TabsPage">
+    <property name="visible">True</property>
+    <property name="can-focus">False</property>
+    <property name="hexpand">True</property>
+    <property name="vexpand">True</property>
+    <property name="row-spacing">6</property>
+    <property name="column-spacing">12</property>
+    <property name="valign">start</property>
+        <child>
+          <object class="GtkLabel" id="dirtyindicatorlabel">
+            <property name="visible">True</property>
+            <property name="can-focus">False</property>
+            <property name="label" translatable="yes" context="optionspage|dirtyindicatorlabel">_Dirty indicator:</property>
+            <property name="use-underline">True</property>
+            <property name="mnemonic-widget">dirtyindicator</property>
+            <property name="xalign">0</property>
+          </object>
+          <packing>
+            <property name="left-attach">0</property>
+            <property name="top-attach">0</property>
+          </packing>
+        </child>
+        <child>
+          <object class="GtkComboBoxText" id="dirtyindicator">
+            <property name="visible">True</property>
+            <property name="can-focus">False</property>
+            <!-- its items are added by the page, after the box is made: the width is
+                 asked for here, or the toolkits size it by an empty list; start, or
+                 the box fills the whole width of the page -->
+            <property name="halign">start</property>
+            <property name="width-request">160</property>
+          </object>
+          <packing>
+            <property name="left-attach">1</property>
+            <property name="top-attach">0</property>
+          </packing>
+        </child>
+  </object>
+</interface>

@@ -74,6 +74,15 @@ struct VisualSettings
     /// in points, 0 is the system's field font size
     sal_Int32 nFontSize = 0;
     bool bLineNumbers = true;
+    /// how a tab says its document has unsaved changes
+    enum DirtyIndicator : sal_Int32
+    {
+        /// the name ends in *
+        Asterisk = 0,
+        /// the tab shows a dot (a circle) beside the name
+        Dot = 1
+    };
+    sal_Int32 nDirtyIndicator = Asterisk;
     bool bCaretBlink = true;
     /// the time the caret is on, and off, in milliseconds
     sal_Int32 nCaretBlinkMs = 530;

@@ -323,6 +323,9 @@ VisualSettings GetVisual()
         aSettings.nFontSize
             = std::clamp<sal_Int32>(aTree.get("editor.fontSize", aSettings.nFontSize), 0, 72);
         aSettings.bLineNumbers = aTree.get("editor.lineNumbers", aSettings.bLineNumbers);
+        aSettings.nDirtyIndicator = std::clamp<sal_Int32>(
+            aTree.get("tabs.dirtyIndicator", aSettings.nDirtyIndicator), VisualSettings::Asterisk,
+            VisualSettings::Dot);
         aSettings.bCaretBlink = aTree.get("editor.caretBlink", aSettings.bCaretBlink);
         aSettings.nCaretBlinkMs = std::clamp<sal_Int32>(
             aTree.get("editor.caretBlinkMs", aSettings.nCaretBlinkMs), 100, 2000);
@@ -341,6 +344,7 @@ void SetVisual(const VisualSettings& rSettings)
     aTree.put("editor.fontName", Utf8(rSettings.aFontName));
     aTree.put("editor.fontSize", rSettings.nFontSize);
     aTree.put("editor.lineNumbers", rSettings.bLineNumbers);
+    aTree.put("tabs.dirtyIndicator", rSettings.nDirtyIndicator);
     aTree.put("editor.caretBlink", rSettings.bCaretBlink);
     aTree.put("editor.caretBlinkMs", rSettings.nCaretBlinkMs);
     Write(VisualUrl(), VisualFormat, aTree);
