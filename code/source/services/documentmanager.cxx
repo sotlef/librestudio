@@ -8,6 +8,7 @@
  */
 
 #include "common.hxx"
+#include "encoding.hxx"
 
 #include <com/sun/star/code/document/DocumentEvent.hpp>
 #include <com/sun/star/code/document/XDocumentFactory.hpp>
@@ -40,8 +41,9 @@ namespace
 {
 class DocumentManager;
 
-// The built-in document: plain text, UTF-8 on disk.  Used for every MIME type
-// no registered XDocumentFactory claims.
+// The built-in document: plain text, in whatever encoding its bytes turn out to
+// be (UTF-8 unless they say otherwise).  Used for every MIME type no registered
+// XDocumentFactory claims.
 class TextDocument final : public comphelper::WeakComponentImplHelper<XTextDocument>
 {
 public:
@@ -52,11 +54,21 @@ public:
     {
     }
 
-    void load(); // throws io::IOException
+    /// Reads the file.  An empty rEncodingName asks what the bytes are; a name
+    /// says what to read them as, which is how Reload keeps the encoding the
+    /// document works in rather than judging the file from scratch again.
+    void load(const OUString& rEncodingName = OUString()); // throws io::IOException
 
     // XDocument
     OUString SAL_CALL getUrl() override { return m_aUrl; }
-    OUString SAL_CALL getMimeType() override { return m_aMime; }
+    /// what the user chose, when they chose it; what the name of the file says
+    /// otherwise -- whoever highlights or analyses the document follows the
+    /// language through this one answer
+    OUString SAL_CALL getMimeType() override
+    {
+        std::unique_lock aGuard(m_aMutex);
+        return m_aForcedMime.isEmpty() ? m_aMime : m_aForcedMime;
+    }
     DocumentState SAL_CALL getState() override
     {
         std::unique_lock aGuard(m_aMutex);
@@ -80,6 +92,19 @@ public:
     sal_Int32 SAL_CALL getLineCount() override;
     OUString SAL_CALL getLine(sal_Int32 nIndex) override;
     void SAL_CALL applyEdit(const TextEdit& rEdit) override;
+    OUString SAL_CALL getEncoding() override
+    {
+        std::unique_lock aGuard(m_aMutex);
+        return m_aEncoding;
+    }
+    void SAL_CALL setEncoding(const OUString& rEncoding) override;
+    void SAL_CALL reloadAsEncoding(const OUString& rEncoding) override;
+    OUString SAL_CALL getForcedMimeType() override
+    {
+        std::unique_lock aGuard(m_aMutex);
+        return m_aForcedMime;
+    }
+    void SAL_CALL setForcedMimeType(const OUString& rMimeType) override;
 
     void detach()
     {
@@ -94,6 +119,16 @@ private:
         comphelper::WeakComponentImplHelperBase::disposing(rGuard);
     }
     void changed(DocumentEventKind eKind);
+    /// The file's bytes, whole.  Shared by load() and by reading them again as
+    /// another encoding, so that the two cannot drift apart.
+    OString readBytes(); // throws io::IOException
+    /// Reads the file and answers with its text and the name of the encoding it
+    /// was read as: with an empty rName the bytes are asked what they are, with a
+    /// name they are read as that whatever they look like.  Throws io::IOException.
+    void readAs(const OUString& rName, OUString& rText, OUString& rEncodingName);
+    /// The one rule for whether there is anything to save: another text, or the
+    /// same text as bytes the file does not hold yet.  Caller holds m_aMutex.
+    void updateState();
     // offset of the start of a line, or -1 beyond the last
     sal_Int32 lineStart(sal_Int32 nLine) const;
     sal_Int32 lineEnd(sal_Int32 nLine) const; // before the terminator
@@ -101,7 +136,14 @@ private:
     rtl::Reference<DocumentManager> m_xOwner;
     const OUString m_aUrl;
     const OUString m_aMime;
+    /// the language the user chose for this document, empty while its name still
+    /// decides it
+    OUString m_aForcedMime;
     OUString m_aText;
+    /// the encoding of the bytes last read, and the one a save would write: the
+    /// two differ while a converted document waits to be written
+    OUString m_aEncoding;
+    OUString m_aDiskEncoding;
     // what the file holds as far as this document knows (what it was read as, or
     // last written as): the document is changed only while its text is another one,
     // so an edit taken back by undo leaves it as clean as it was
@@ -152,7 +194,7 @@ private:
 
 // ---- TextDocument ---------------------------------------------------------
 
-void TextDocument::load()
+OString TextDocument::readBytes()
 {
     osl::File aFile(m_aUrl);
     if (aFile.open(osl_File_OpenFlag_Read) != osl::FileBase::E_None)
@@ -168,11 +210,50 @@ void TextDocument::load()
     if (eRC != osl::FileBase::E_None)
         throw io::IOException("cannot read " + m_aUrl, getXWeak());
 
-    const OString aUtf8 = aBytes.makeStringAndClear();
+    return aBytes.makeStringAndClear();
+}
+
+void TextDocument::readAs(const OUString& rName, OUString& rText, OUString& rEncodingName)
+{
+    const OString aBytes = readBytes();
+    // Asked what it is, or read as what was said: the difference is between
+    // opening a file and the encoding menu's "Reopen with Encoding".
+    const TextEncodingInfo& rInfo = rName.isEmpty() ? DetectTextEncoding(aBytes)
+                                                    : TextEncodingOfName(rName);
+    OUString aText;
+    const bool bDecoded = DecodeBytes(aBytes, rInfo, aText);
+    if (!bDecoded)
+    {
+        // The bytes are not this encoding.  They are shown anyway: the user has to
+        // see the file to be able to choose another encoding for it, which is the
+        // reason it was asked about in the first place.
+        SAL_WARN("code.services",
+                 m_aUrl << " is not " << rInfo.aName << ", showing what could be read");
+    }
+    rText = aText;
+    rEncodingName = rInfo.aName;
+}
+
+void TextDocument::updateState()
+{
+    // Another text, or the same text as bytes the file does not hold yet: a
+    // document whose encoding was converted has something to save even though no
+    // letter of it changed.
+    m_eState = m_aText == m_aDiskText && m_aEncoding == m_aDiskEncoding ? DocumentState_CLEAN
+                                                                       : DocumentState_MODIFIED;
+}
+
+void TextDocument::load(const OUString& rEncodingName)
+{
+    OUString aText;
+    OUString aEncoding;
+    readAs(rEncodingName, aText, aEncoding);
+
     std::unique_lock aGuard(m_aMutex);
-    m_aText = OUString(aUtf8.getStr(), aUtf8.getLength(), RTL_TEXTENCODING_UTF8,
-                       OSTRING_TO_OUSTRING_CVTFLAGS);
-    m_aDiskText = m_aText;
+    m_aText = aText;
+    m_aDiskText = aText;
+    m_aEncoding = aEncoding;
+    m_aDiskEncoding = aEncoding;
     ++m_nVersion;
     m_eState = DocumentState_CLEAN;
 }
@@ -180,12 +261,14 @@ void TextDocument::load()
 void TextDocument::save()
 {
     OUString aText;
+    const TextEncodingInfo* pInfo = &TextEncodingOfName(OUString());
     {
         std::unique_lock aGuard(m_aMutex);
         throwIfDisposed(aGuard);
         aText = m_aText;
+        pInfo = &TextEncodingOfName(m_aEncoding);
     }
-    const OString aUtf8 = OUStringToOString(aText, RTL_TEXTENCODING_UTF8);
+    const OString aBytes = EncodeText(aText, *pInfo);
 
     osl::File aFile(m_aUrl);
     // Create alone means "must not exist yet" (O_EXCL); NoExcl lets it open the
@@ -195,23 +278,93 @@ void TextDocument::save()
         != osl::FileBase::E_None)
         throw io::IOException("cannot open for writing " + m_aUrl, getXWeak());
     sal_uInt64 nWritten = 0;
-    const osl::FileBase::RC eRC = aFile.write(aUtf8.getStr(), aUtf8.getLength(), nWritten);
+    const osl::FileBase::RC eRC = aFile.write(aBytes.getStr(), aBytes.getLength(), nWritten);
     aFile.close();
-    if (eRC != osl::FileBase::E_None || nWritten != static_cast<sal_uInt64>(aUtf8.getLength()))
+    if (eRC != osl::FileBase::E_None || nWritten != static_cast<sal_uInt64>(aBytes.getLength()))
         throw io::IOException("cannot write " + m_aUrl, getXWeak());
 
     {
         std::unique_lock aGuard(m_aMutex);
         // what was written; an edit made while it was being written is still a change
         m_aDiskText = aText;
-        m_eState = m_aText == m_aDiskText ? DocumentState_CLEAN : DocumentState_MODIFIED;
+        m_aDiskEncoding = pInfo->aName;
+        updateState();
     }
     changed(DocumentEventKind_SAVED);
 }
 
+void TextDocument::setEncoding(const OUString& rEncoding)
+{
+    if (!rEncoding.isEmpty() && !IsTextEncodingName(rEncoding))
+        throw lang::IllegalArgumentException("unknown encoding: " + rEncoding, getXWeak(), 0);
+
+    {
+        std::unique_lock aGuard(m_aMutex);
+        throwIfDisposed(aGuard);
+        if (m_aEncoding == rEncoding)
+            return;
+        // The text stays as it stands and only the bytes a save will write
+        // change, which is what the state has to say: the file still holds the
+        // encoding it was read as.
+        m_aEncoding = rEncoding;
+        updateState();
+    }
+    changed(DocumentEventKind_MODIFIED);
+}
+
+void TextDocument::reloadAsEncoding(const OUString& rEncoding)
+{
+    if (!IsTextEncodingName(rEncoding))
+        throw lang::IllegalArgumentException("unknown encoding: " + rEncoding, getXWeak(), 0);
+
+    OUString aText;
+    OUString aEncoding;
+    readAs(rEncoding, aText, aEncoding);
+
+    {
+        std::unique_lock aGuard(m_aMutex);
+        throwIfDisposed(aGuard);
+        m_aText = aText;
+        m_aDiskText = aText;
+        m_aEncoding = aEncoding;
+        m_aDiskEncoding = aEncoding;
+        ++m_nVersion;
+        m_eState = DocumentState_CLEAN;
+    }
+    // Reload, because that is what happened to the text: whatever was typed since
+    // the file was read is gone, and whoever works from the text (the semantic
+    // tokens) has to start over on what is there now.
+    changed(DocumentEventKind_RELOADED);
+}
+
+void TextDocument::setForcedMimeType(const OUString& rMimeType)
+{
+    {
+        std::unique_lock aGuard(m_aMutex);
+        throwIfDisposed(aGuard);
+        if (m_aForcedMime == rMimeType)
+            return;
+        m_aForcedMime = rMimeType;
+    }
+    // The text did not change, but what it means did: highlighting and anything
+    // else computed from the text is computed from a different language now, and
+    // the only way to say "ask again" to the listeners is to say the document
+    // changed.
+    changed(DocumentEventKind_MODIFIED);
+}
+
 void TextDocument::reload()
 {
-    load();
+    // As the encoding the document works in, not as whatever the bytes look like
+    // this time: "reload" is about the file's new content, not about a second
+    // opinion on how to read it -- that question has its own answer, below.
+    OUString aEncoding;
+    {
+        std::unique_lock aGuard(m_aMutex);
+        throwIfDisposed(aGuard);
+        aEncoding = m_aEncoding;
+    }
+    load(aEncoding);
     changed(DocumentEventKind_RELOADED);
 }
 
@@ -237,7 +390,7 @@ void TextDocument::setText(const OUString& rText)
             return;
         m_aText = rText;
         ++m_nVersion;
-        m_eState = m_aText == m_aDiskText ? DocumentState_CLEAN : DocumentState_MODIFIED;
+        updateState();
     }
     changed(DocumentEventKind_MODIFIED);
 }
@@ -308,7 +461,7 @@ void TextDocument::applyEdit(const TextEdit& rEdit)
 
         m_aText = m_aText.replaceAt(nFrom, nTo - nFrom, rEdit.NewText);
         ++m_nVersion;
-        m_eState = m_aText == m_aDiskText ? DocumentState_CLEAN : DocumentState_MODIFIED;
+        updateState();
     }
     changed(DocumentEventKind_MODIFIED);
 }

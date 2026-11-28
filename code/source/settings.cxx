@@ -11,6 +11,7 @@
 
 #include <osl/detail/file.h>
 #include <osl/file.hxx>
+#include <osl/process.h>
 #include <rtl/character.hxx>
 #include <rtl/bootstrap.hxx>
 #include <rtl/strbuf.hxx>
@@ -37,6 +38,34 @@ constexpr char BehaviorFormat[] = "librestudio-code-settings";
 constexpr char VisualFormat[] = "librestudio-code-visual-settings";
 constexpr char FormatVersion[] = "1";
 
+/// The application that is running, from its own file name ("code", "scribe").
+/// The editor of codeedit is shared by both of them, and each keeps its own
+/// choices -- the font Scribe was set to is not a choice anybody made for the
+/// IDE -- so the directory they are kept in is named after the program, not
+/// after the module that drew the settings.  "code" for a program whose name
+/// cannot be read, which is where the settings of the IDE have always been.
+OUString ApplicationName()
+{
+    // osl hands out a fresh reference, which the OUString below takes over.
+    rtl_uString* pPath = nullptr;
+    const oslProcessError eError = osl_getExecutableFile(&pPath);
+    if (eError != osl_Process_E_None || !pPath)
+    {
+        if (pPath)
+            rtl_uString_release(pPath);
+        return u"code"_ustr;
+    }
+    const OUString aPath(pPath);
+    sal_Int32 nSlash = aPath.lastIndexOf('/');
+    const sal_Int32 nBackslash = aPath.lastIndexOf('\\');
+    if (nBackslash > nSlash)
+        nSlash = nBackslash;
+    OUString aName = aPath.copy(nSlash + 1);
+    if (aName.endsWithIgnoreAsciiCase(u".exe"))
+        aName = aName.copy(0, aName.getLength() - 4);
+    return aName.isEmpty() ? u"code"_ustr : aName;
+}
+
 OUString ProfileDirectory()
 {
     OUString aProfile;
@@ -44,7 +73,7 @@ OUString ProfileDirectory()
         return {};
     while (aProfile.getLength() > 1 && aProfile.endsWith("/"))
         aProfile = aProfile.copy(0, aProfile.getLength() - 1);
-    return aProfile + "/code";
+    return aProfile + "/" + ApplicationName();
 }
 
 /// The toolkit's short id for the file name: "gtk3", "qt6", of names such as

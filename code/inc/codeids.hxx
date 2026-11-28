@@ -116,4 +116,10 @@
 #define SID_CODE_CLOSEALLTABS        (SID_CODE_START + 27)
 #define SID_CODE_WINDOWS             (SID_CODE_START + 28)
 
+// Navigate Backward / Forward (.uno:CodeNavigateBackward, Alt+Left;
+// .uno:CodeNavigateForward, Alt+Right): back to where the caret was before the
+// last jump (Go To Definition, a search result...), and on again.
+#define SID_CODE_NAVBACKWARD         (SID_CODE_START + 29)
+#define SID_CODE_NAVFORWARD          (SID_CODE_START + 30)
+
 /* vim:set shiftwidth=4 softtabstop=4 expandtab: */

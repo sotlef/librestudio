@@ -136,6 +136,11 @@ public:
     /// The caret of the tab that is showing; false if no tab is.  Main thread.
     bool CurrentCaret(css::code::core::Position& rCaret);
 
+    /// Navigate Backward / Forward: back to where the caret was before the last
+    /// jump, and on again.  False if there is nowhere to go.  Main thread.
+    bool Navigate(bool bForward);
+    bool CanNavigate(bool bForward) const;
+
     /// An editing command on the tab that is showing; false if no tab is.  Main thread.
     bool DoEditCommand(EditCommand eCommand);
 
@@ -182,6 +187,19 @@ public:
 private:
     DECL_LINK(StatusTimeoutHdl, Timer*, void);
     void SetStatusText(const OUString& rText, sal_Int32 nTimeoutMs);
+
+    // A jump (reveal*, openDocument) remembers the place it leaves.
+    struct Place
+    {
+        OUString aUrl;
+        css::code::core::Position aPosition;
+    };
+    bool CurrentPlace(Place& rPlace);
+    void RememberPlace();
+    std::vector<Place> m_aBack;
+    std::vector<Place> m_aForward;
+    bool m_bNavigating = false;
+    void InvalidateNavigation();
 
     css::uno::Reference<css::uno::XComponentContext> m_xContext;
     EditorSurface* m_pEditorSurface = nullptr;

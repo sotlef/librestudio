@@ -19,8 +19,10 @@ namespace weld { class Window; }
 
 namespace code
 {
-/// What the user's choices change in how Code works, whatever the toolkit
-/// draws it with.  Kept in <UserInstallation>/code/settings.json.
+/// What the user's choices change in how the editor works, whatever the toolkit
+/// draws it with.  Kept in <UserInstallation>/<program>/settings.json, where
+/// <program> is the name of the running application: the editor of codeedit is
+/// shared by "Code" and "Scribe", and each keeps its own choices.
 struct BehaviorSettings
 {
     sal_Int32 nTabWidth = 4;

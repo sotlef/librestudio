@@ -28,6 +28,42 @@ librestudio_add_sdi_target(code_sdi
     OUTPUT_DIR "${CMAKE_BINARY_DIR}/SdiTarget/code/sdi"
     INCLUDES   "${CMAKE_SOURCE_DIR}/code/inc" "${CMAKE_SOURCE_DIR}/svx/sdi" "${CMAKE_SOURCE_DIR}/sfx2/sdi")
 
+# --- codeedit --------------------------------------------------------------
+#
+# The editor itself: the widget that draws one text document (its line numbers,
+# the tokens the analysis services have for it, the caret, the selection,
+# typing, undo) and the two small things it needs to do that -- code::Settings
+# (what the user chose for the editor) and code::UiNotifier (how a service
+# thread tells a window to look again).
+#
+# A library rather than three more objects of "code" because a second
+# application in this tree draws its documents with the same editor: "Scribe"
+# (scribe/) links it and keeps its own shell, tabs, commands and session around
+# it.  What stays out is what belongs to one shell only --
+# editormdipanel.cxx and editor/editorbars.cxx follow code::Workbench and the
+# symbol index, so each app has its own tab area.
+#
+# STATIC with POSITION_INDEPENDENT_CODE for the same reason codecommon is: it
+# ends up in an executable and in a shared library (codesidebar).
+add_library(codeedit STATIC
+    "${CMAKE_SOURCE_DIR}/code/source/editor/codeeditview.cxx"
+    "${CMAKE_SOURCE_DIR}/code/source/settings.cxx"
+    "${CMAKE_SOURCE_DIR}/code/source/uibridge.cxx")
+set_target_properties(codeedit PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(codeedit PUBLIC
+    "${CMAKE_SOURCE_DIR}/code/source"
+    "${CMAKE_SOURCE_DIR}/code/inc"
+    "${udkapi_normal_HEADERS_INCLUDE_DIR}"
+    "${offapi_normal_HEADERS_INCLUDE_DIR}"
+    "${codeapi_normal_HEADERS_INCLUDE_DIR}")
+add_dependencies(codeedit udkapi_normal_headers offapi_normal_headers codeapi_normal_headers)
+# basegfx: the filled rectangles of the current line and the selection;
+# sfx: SfxViewShell, whose frame's controller is what the widget copies to and
+# pastes from; ICU::i18n: the case mapping ChangeCase needs, since the office's
+# own only reaches ASCII and would leave a Cyrillic text untouched.
+target_link_libraries(codeedit PUBLIC
+    basegfx comphelper cppu cppuhelper sal sfx tk tl ucbhelper vcl ICU::uc ICU::i18n)
+
 add_executable(code
     "${CMAKE_SOURCE_DIR}/code/source/codeapp.cxx"
     "${CMAKE_SOURCE_DIR}/code/source/configurationcontrol.cxx"
@@ -36,7 +72,6 @@ add_executable(code
     "${CMAKE_SOURCE_DIR}/code/source/configureprojectdialog.cxx"
     "${CMAKE_SOURCE_DIR}/code/source/codedocshell.cxx"
     "${CMAKE_SOURCE_DIR}/code/source/codeviewshell.cxx"
-    "${CMAKE_SOURCE_DIR}/code/source/editor/codeeditview.cxx"
     "${CMAKE_SOURCE_DIR}/code/source/editor/editorbars.cxx"
     "${CMAKE_SOURCE_DIR}/code/source/editor/symboloutline.cxx"
     "${CMAKE_SOURCE_DIR}/code/source/editormdipanel.cxx"
@@ -45,12 +80,10 @@ add_executable(code
     "${CMAKE_SOURCE_DIR}/code/source/gotosymboldialog.cxx"
     "${CMAKE_SOURCE_DIR}/code/source/optionsdialog.cxx"
     "${CMAKE_SOURCE_DIR}/code/source/optionspages.cxx"
-    "${CMAKE_SOURCE_DIR}/code/source/settings.cxx"
     "${CMAKE_SOURCE_DIR}/code/source/startwindow.cxx"
     "${CMAKE_SOURCE_DIR}/code/source/tasksstatusbarcontrol.cxx"
     "${CMAKE_SOURCE_DIR}/code/source/windowsdialog.cxx"
     "${CMAKE_SOURCE_DIR}/code/source/recentprojects.cxx"
-    "${CMAKE_SOURCE_DIR}/code/source/uibridge.cxx"
     "${CMAKE_SOURCE_DIR}/code/source/vcsstatusbarcontrol.cxx"
     "${CMAKE_SOURCE_DIR}/code/source/workbench.cxx"
     # The Output dock's own SfxChildWindow/SfxDockingWindow/IDeckHost
@@ -125,7 +158,8 @@ endif()
 
 target_link_libraries(code PRIVATE Boost::boost ICU::uc ICU::i18n
     # codecommon: RunProcess and BackgroundJob for runcontroller.cxx
-    codecommon
+    # codeedit: the editor widget (see its own comment above)
+    codecommon codeedit
     basegfx comphelper cppu cppuhelper sal sfx fwk svxcore svx svl svt tk tl ucbhelper utl vcl vclmain)
 
 # Same reason every vcl workbench program above gets one: UNO/configmgr
@@ -152,17 +186,19 @@ add_library(codesidebar SHARED
     "${CMAKE_SOURCE_DIR}/code/source/sidebar/gitchangespanel.cxx"
     "${CMAKE_SOURCE_DIR}/code/source/sidebar/outputlogpanel.cxx"
     "${CMAKE_SOURCE_DIR}/code/source/recentprojects.cxx"
-    "${CMAKE_SOURCE_DIR}/code/source/settings.cxx"
     "${CMAKE_SOURCE_DIR}/code/source/recentprojectsmenucontroller.cxx"
     "${CMAKE_SOURCE_DIR}/code/source/windowmenucontroller.cxx"
     "${CMAKE_SOURCE_DIR}/code/source/sidebar/folderviewpanel.cxx"
     "${CMAKE_SOURCE_DIR}/code/source/sidebar/projectpropertiesdialog.cxx"
     "${CMAKE_SOURCE_DIR}/code/source/sidebar/projecttreepanel.cxx"
-    "${CMAKE_SOURCE_DIR}/code/source/sidebar/solutionpanel.cxx"
-    # The panels listen to the services through the same UI bridge the exe
-    # uses; a second copy here (rather than a shared library) because it is
-    # one small file and the two sides never exchange its objects.
-    "${CMAKE_SOURCE_DIR}/code/source/uibridge.cxx")
+    "${CMAKE_SOURCE_DIR}/code/source/sidebar/solutionpanel.cxx")
+# The panels read the same settings and listen to the services through the same
+# bridge as the exe, from the one codeedit library rather than a second copy of
+# settings.cxx/uibridge.cxx compiled twice.  Which objects the linker takes out
+# of it is whichever the panels refer to; codeeditview.cxx is not one of them,
+# so the editor of a document does not come into a sidebar panel's library.
+target_link_libraries(codesidebar PRIVATE Boost::boost codeedit
+    comphelper cppu cppuhelper sal sfx svl svt tk tl ucbhelper vcl)
 
 target_include_directories(codesidebar PRIVATE
     "${CMAKE_SOURCE_DIR}/code/source"
@@ -172,9 +208,6 @@ target_include_directories(codesidebar PRIVATE
     "${offapi_normal_HEADERS_INCLUDE_DIR}"
     "${codeapi_normal_HEADERS_INCLUDE_DIR}")
 add_dependencies(codesidebar udkapi_normal_headers offapi_normal_headers codeapi_normal_headers)
-
-target_link_libraries(codesidebar PRIVATE Boost::boost
-    comphelper cppu cppuhelper sal sfx svl svt tk tl ucbhelper vcl)
 
 librestudio_add_component(codesidebar
     COMPONENT "${CMAKE_SOURCE_DIR}/code/util/codesidebar.component"
@@ -201,11 +234,12 @@ add_dependencies(code codesidebar)
 # layout nothing here is meant to be loaded on its own. Like codesidebar it is
 # discovered through services.rdb, never linked by "code".
 # The helpers every backend library needs (URL handling, MIME types, the
-# folder project): one static library linked into each, so that the format
-# plugins can live in libraries of their own.
+# encodings of a text file, the folder project): one static library linked into
+# each, so that the format plugins can live in libraries of their own.
 add_library(codecommon STATIC
     "${CMAKE_SOURCE_DIR}/code/source/services/backgroundjob.cxx"
     "${CMAKE_SOURCE_DIR}/code/source/services/common.cxx"
+    "${CMAKE_SOURCE_DIR}/code/source/services/encoding.cxx"
     "${CMAKE_SOURCE_DIR}/code/source/services/folderproject.cxx"
     "${CMAKE_SOURCE_DIR}/code/source/services/process.cxx"
     "${CMAKE_SOURCE_DIR}/code/source/services/projectpages.cxx")
@@ -216,7 +250,8 @@ target_include_directories(codecommon PUBLIC
     "${offapi_normal_HEADERS_INCLUDE_DIR}"
     "${codeapi_normal_HEADERS_INCLUDE_DIR}")
 add_dependencies(codecommon udkapi_normal_headers offapi_normal_headers codeapi_normal_headers)
-target_link_libraries(codecommon PUBLIC comphelper cppu cppuhelper sal)
+# ICU::i18n for the charset detector encoding.cxx asks what a file's bytes are.
+target_link_libraries(codecommon PUBLIC comphelper cppu cppuhelper sal ICU::uc ICU::i18n)
 
 # The descriptions that come with Code, and the schema of their format.
 set(CODE_TOOL_DESCRIPTIONS

@@ -9,7 +9,13 @@
 
 module com { module sun { module star { module code { module document {
 
-/** A document that is plain text, stored as UTF-8. */
+/** A document that is plain text, stored in an encoding of its own (UTF-8
+    until anything says otherwise).
+
+    What is added below Encoding is added at the end on purpose: the members of
+    an interface are a table a compiled caller is built on, so a member put in
+    the middle moves the ones after it out from under every image that was
+    compiled before it. */
 interface XTextDocument : ::com::sun::star::code::document::XDocument
 {
     [attribute] string Text;
@@ -27,6 +33,38 @@ interface XTextDocument : ::com::sun::star::code::document::XDocument
 
     void applyEdit( [in] ::com::sun::star::code::document::TextEdit Edit )
         raises( ::com::sun::star::lang::IllegalArgumentException );
+
+    /** How the bytes of the document's file are read and written: one of the
+        names of code::TextEncodingNames, "UTF-8" for a file that had nothing to
+        say about it.  Reading a file answers with what its bytes turned out to
+        be (a byte-order mark, or bytes that are not UTF-8, change the answer);
+        writing one writes what this says.
+
+        Setting it keeps the text as it stands and only says what the next save
+        is to write it as -- what an editor calls converting an open file, and
+        therefore what a file whose encoding was read wrong needs afterwards.
+        To read the file's bytes over again as another encoding, which is what
+        an encoding menu's "Reopen with Encoding" is, use ReloadAsEncoding.
+
+        An empty name is what a document that has not been read yet answers:
+        there are no bytes of it to name before it has been loaded. */
+    [attribute] string Encoding;
+
+    /** Reads the file again and decodes its bytes as the name given, whatever
+        they look like: the way to read a file whose encoding was guessed wrong.
+        Whatever was typed since the file was read is lost, as it is by Reload. */
+    void reloadAsEncoding( [in] string Encoding )
+        raises ( ::com::sun::star::io::IOException,
+                 ::com::sun::star::lang::IllegalArgumentException );
+
+    /** The language this document is written in, as a MIME type, once the user
+        has said so; empty while its name still decides that.
+
+        XDocument::MimeType answers with this when it is set and with what the
+        name gives otherwise, so whoever highlights or analyses the document
+        follows it without being told about it -- and whoever lists the languages
+        to choose from is the only one who needs to know the difference. */
+    [attribute] string ForcedMimeType;
 };
 
 }; }; }; }; };

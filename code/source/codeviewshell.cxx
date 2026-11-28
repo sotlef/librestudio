@@ -457,6 +457,11 @@ void Shell::Execute(SfxRequest& rReq)
         case SID_CODE_GOTOSYMBOL:
             RunGoToSymbolDialog(rReq.GetFrameWeld());
             break;
+        case SID_CODE_NAVBACKWARD:
+        case SID_CODE_NAVFORWARD:
+            if (Workbench* pWorkbench = Workbench::Instance())
+                pWorkbench->Navigate(rReq.GetSlot() == SID_CODE_NAVFORWARD);
+            break;
         case SID_CODE_CANCELBUILD:
             try
             {
@@ -636,6 +641,12 @@ void Shell::GetState(SfxItemSet& rSet)
                 rSet.DisableItem(SID_CODE_START_WITHOUT_DEBUGGING);
         }
     }
+    if (rSet.GetItemState(SID_CODE_NAVBACKWARD, false) != SfxItemState::UNKNOWN)
+        if (!Workbench::Instance() || !Workbench::Instance()->CanNavigate(false))
+            rSet.DisableItem(SID_CODE_NAVBACKWARD);
+    if (rSet.GetItemState(SID_CODE_NAVFORWARD, false) != SfxItemState::UNKNOWN)
+        if (!Workbench::Instance() || !Workbench::Instance()->CanNavigate(true))
+            rSet.DisableItem(SID_CODE_NAVFORWARD);
     // Window > Close, Close All and Windows... need a tab
     if (rSet.GetItemState(SID_CODE_CLOSETAB, false) != SfxItemState::UNKNOWN
         || rSet.GetItemState(SID_CODE_CLOSEALLTABS, false) != SfxItemState::UNKNOWN

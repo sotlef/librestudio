@@ -23,6 +23,12 @@
 #include <com/sun/star/code/syntax/XSyntaxAnalyzers.hpp>
 #include <com/sun/star/code/syntax/theSyntaxAnalyzers.hpp>
 #include <osl/file.hxx>
+// The case mapping of ChangeCase, and the same library the encoding reader of
+// this module already asks what a file's bytes are (code/source/services/
+// encoding.cxx).  u_strToUpper/u_strToLower come with ustring.h, u_isupper and
+// U16_NEXT with uchar.h.
+#include <unicode/uchar.h>
+#include <unicode/ustring.h>
 #include "../uibridge.hxx"
 
 #include <com/sun/star/code/semantic/SemanticTokenKind.hpp>
@@ -415,6 +421,7 @@ void CodeEditView::Refresh()
 
     m_aLines.clear();
     m_nMaxColumns = 0;
+    m_nTextLength = 0;
     for (sal_Int32 nStart = 0;;)
     {
         const sal_Int32 nEol = aText.indexOf('\n', nStart);
@@ -423,11 +430,16 @@ void CodeEditView::Refresh()
         if (nEnd > nStart && aText[nEnd - 1] == '\r')
             --nEnd;
         m_aLines.push_back(aText.copy(nStart, nEnd - nStart));
+        m_nTextLength += nEnd - nStart;
         m_nMaxColumns = std::max(m_nMaxColumns, VisualColumn(m_aLines.back(), nEnd - nStart));
         if (nNext < 0)
             break;
         nStart = nNext;
     }
+    // the break that separates each pair of lines; a file that ends in one has
+    // an empty line after it, which this counts the same way the text does
+    if (!m_aLines.empty())
+        m_nTextLength += sal_Int32(m_aLines.size()) - 1;
 
     // Tokens of another version of the text would colour the wrong words.  The
     // text this view has just edited itself is the exception: the tokens it
@@ -638,6 +650,16 @@ CharClass ClassOf(sal_Unicode c)
     if (c == '_' || rtl::isAsciiAlphanumeric(c) || c > 0x7F)
         return CharClass::Word;
     return CharClass::Other;
+}
+
+/// the characters that come before a place in the text, a line break counting
+/// for one -- the measure every count a status bar shows is made in
+sal_Int32 OffsetOf(const std::vector<OUString>& rLines, sal_Int32 nLine, sal_Int32 nColumn)
+{
+    sal_Int32 nOffset = nColumn;
+    for (sal_Int32 n = 0; n < nLine; ++n)
+        nOffset += rLines[n].getLength() + 1;
+    return nOffset;
 }
 }
 
@@ -910,6 +932,49 @@ CodeEditView::Status CodeEditView::GetStatus() const
     return aStatus;
 }
 
+sal_Int32 CodeEditView::CaretOffset() const
+{
+    if (m_aLines.empty())
+        return 0;
+    const Position aCaret = ClampPosition(m_aCaret);
+    return OffsetOf(m_aLines, aCaret.Line, aCaret.Column);
+}
+
+sal_Int32 CodeEditView::SelectedChars() const
+{
+    if (!HasSelection() || m_aLines.empty())
+        return 0;
+
+    if (m_bRect)
+    {
+        // Of every row it covers a rectangle holds what stands between its two
+        // visual columns -- and a visual column is not a column of characters
+        // wherever a tab reaches on past the next stop.
+        const Position aFirst = ClampPosition(m_aAnchor.Line <= m_aCaret.Line ? m_aAnchor
+                                                                              : m_aCaret);
+        const Position aLast = ClampPosition(m_aAnchor.Line <= m_aCaret.Line ? m_aCaret
+                                                                             : m_aAnchor);
+        const sal_Int32 nLeft = std::min(m_nAnchorVisual, m_nCaretVisual);
+        const sal_Int32 nRight = std::max(m_nAnchorVisual, m_nCaretVisual);
+        sal_Int32 nChars = 0;
+        for (sal_Int32 n = aFirst.Line; n <= aLast.Line; ++n)
+            nChars += ColumnOfVisual(m_aLines[n], nRight) - ColumnOfVisual(m_aLines[n], nLeft);
+        return nChars;
+    }
+
+    const Range aRange = Selection();
+    return OffsetOf(m_aLines, aRange.End.Line, aRange.End.Column)
+           - OffsetOf(m_aLines, aRange.Start.Line, aRange.Start.Column);
+}
+
+sal_Int32 CodeEditView::SelectedLines() const
+{
+    if (!HasSelection() || m_aLines.empty())
+        return 0;
+    const Range aRange = Selection();
+    return aRange.End.Line - aRange.Start.Line + 1;
+}
+
 CodeEditView::ViewState CodeEditView::GetViewState() const
 {
     ViewState aState;
@@ -1142,6 +1207,13 @@ void CodeEditView::ShiftTokens(const Range& rRange, const OUString& rNewText)
 
 void CodeEditView::Replace(const Range& rRange, const OUString& rNewText, bool bRecord, bool bMerge)
 {
+    // The one place every change of the text passes through -- typing, pasting,
+    // deleting, the line commands, drag and drop -- which is why observing mode is
+    // refused here rather than in each of its callers.  What is on the disk is
+    // already safe; what is being protected is the text in this window.
+    if (m_bObserveMode)
+        return;
+
     const Position aCaretBefore = m_aCaret;
     const OUString aOld = TextIn(rRange);
     if (aOld.isEmpty() && rNewText.isEmpty())
@@ -1204,6 +1276,10 @@ void CodeEditView::Replace(const Range& rRange, const OUString& rNewText, bool b
 void CodeEditView::Undo()
 {
     CloseCompletion();
+    // Undo is refused where Replace is, but not by it: the stack would have lost
+    // the step and gained a redo, having changed nothing.
+    if (m_bObserveMode)
+        return;
     // a chain of steps is one action: back to the one that began it
     while (!m_aUndo.empty())
     {
@@ -1225,6 +1301,8 @@ void CodeEditView::Undo()
 void CodeEditView::Redo()
 {
     CloseCompletion();
+    if (m_bObserveMode)
+        return;
     bool bFirst = true;
     while (!m_aRedo.empty() && (bFirst || m_aRedo.back().bChained))
     {
@@ -1468,6 +1546,11 @@ void CodeEditView::Copy()
 void CodeEditView::Cut()
 {
     if (!HasSelection())
+        return;
+    // Not the Copy half alone: a Cut that copied and then could not delete would
+    // leave the user believing the text had moved.  Copy is what observing mode
+    // is for.
+    if (m_bObserveMode)
         return;
     Copy();
     if (m_bRect)
@@ -2108,6 +2191,122 @@ void CodeEditView::GoToLine()
     MoveCaret({ std::min<sal_Int32>(nLine - 1, m_aLines.size() - 1), 0 }, false);
     ScrollInto(m_aCaret, true);
     GrabFocus();
+}
+
+// ---- the case of the text -------------------------------------------------
+
+namespace
+{
+/// One way or the other, with the full Unicode mapping.  The office's own
+/// "toAsciiUpperCase" would be a defect here: it leaves every character outside
+/// ASCII as it is, so a text in Cyrillic would come back unchanged and the user
+/// would think the command does nothing.  ICU is what the encoding reader in this
+/// module already asks about the file's bytes, so it is already linked.
+///
+/// The locale is the system's own (a null name): Turkish text follows Turkish
+/// rules, which is what a reader of that text expects.  Case does grow -- the sharp
+/// s becomes "SS" -- so a too-small buffer is not an error but a second attempt.
+OUString CaseOf(const OUString& rText, bool bUpper)
+{
+    const sal_Int32 nLength = rText.getLength();
+    if (!nLength)
+        return rText;
+
+    const UChar* pSource = reinterpret_cast<const UChar*>(rText.getStr());
+    std::vector<UChar> aBuffer(static_cast<size_t>(nLength) * 2 + 4);
+    UErrorCode eCode = U_ZERO_ERROR;
+    const sal_Int32 nWritten = bUpper
+                                   ? u_strToUpper(aBuffer.data(),
+                                                  static_cast<int32_t>(aBuffer.size()), pSource,
+                                                  nLength, nullptr, &eCode)
+                                   : u_strToLower(aBuffer.data(),
+                                                  static_cast<int32_t>(aBuffer.size()), pSource,
+                                                  nLength, nullptr, &eCode);
+    if (eCode == U_BUFFER_OVERFLOW_ERROR || eCode == U_STRING_NOT_TERMINATED_WARNING)
+    {
+        aBuffer.resize(static_cast<size_t>(nWritten) + 1);
+        eCode = U_ZERO_ERROR;
+        const sal_Int32 nAgain = bUpper
+                                     ? u_strToUpper(aBuffer.data(),
+                                                    static_cast<int32_t>(aBuffer.size()), pSource,
+                                                    nLength, nullptr, &eCode)
+                                     : u_strToLower(aBuffer.data(),
+                                                    static_cast<int32_t>(aBuffer.size()), pSource,
+                                                    nLength, nullptr, &eCode);
+        if (U_FAILURE(eCode))
+            return rText;
+        return OUString(reinterpret_cast<const sal_Unicode*>(aBuffer.data()), nAgain);
+    }
+    if (U_FAILURE(eCode))
+        return rText;
+    return OUString(reinterpret_cast<const sal_Unicode*>(aBuffer.data()), nWritten);
+}
+
+/// The other way round, letter by letter -- the one case operation that has to
+/// look at each character, and the one that needs no words around it to know what
+/// it means.  Code points, not code units: a mapped letter can be outside the
+/// Basic Multilingual Plane (the mathematical letter forms have case), so the
+/// result goes back through UTF-16 rather than into one sal_Unicode.
+OUString InvertCaseOf(const OUString& rText)
+{
+    OUStringBuffer aBuffer;
+    const sal_Int32 nLength = rText.getLength();
+    const UChar* pSource = reinterpret_cast<const UChar*>(rText.getStr());
+    for (int32_t nAt = 0; nAt < nLength;)
+    {
+        UChar32 nChar = 0;
+        U16_NEXT(pSource, nAt, nLength, nChar);
+        UChar32 nMapped = nChar;
+        if (u_isupper(nChar))
+            nMapped = u_tolower(nChar);
+        else if (u_islower(nChar))
+            nMapped = u_toupper(nChar);
+        if (nMapped == nChar)
+        {
+            // Not a letter at all: digits, punctuation, spacing -- as it was.
+            aBuffer.append(rText.copy(nAt - U16_LENGTH(nChar), U16_LENGTH(nChar)));
+            continue;
+        }
+        UChar aUnits[2] = { 0, 0 };
+        bool bOverflow = false;
+        int32_t nWritten = 0;
+        U16_APPEND(aUnits, nWritten, 2, nMapped, bOverflow);
+        for (int32_t i = 0; !bOverflow && i < nWritten; ++i)
+            aBuffer.append(reinterpret_cast<const sal_Unicode*>(aUnits)[i]);
+    }
+    return aBuffer.makeStringAndClear();
+}
+}
+
+void CodeEditView::ChangeCase(CaseKind eKind)
+{
+    CloseCompletion();
+    if (m_bRect)
+        return; // a block selection is not a range the document can be asked about
+
+    // Nothing selected means the word the caret stands in, which is what users of a
+    // tabbed editor expect the command to work on, and what makes it usable without
+    // reaching for the mouse first.
+    if (!HasSelection())
+        SelectWordAt(m_aCaret);
+    const Range aRange = Selection();
+    if (aRange.Start == aRange.End)
+        return; // nowhere to work
+
+    const OUString aOld = TextIn(aRange);
+    const OUString aNew = eKind == CaseKind::Invert ? InvertCaseOf(aOld)
+                                                    : CaseOf(aOld, eKind == CaseKind::Upper);
+    if (aOld == aNew)
+        return; // already this case: nothing to record, nothing to undo
+
+    Replace(aRange, aNew, true);
+    // Replace leaves the caret at the end with nothing selected; the text that was
+    // just changed is the thing to look at and to do it again over.
+    m_aAnchor = aRange.Start;
+    m_aCaret = aRange.End;
+    m_nWantedColumn = VisualColumn(m_aLines[m_aCaret.Line], m_aCaret.Column);
+    Invalidate();
+    CaretMoved();
 }
 
 // ---- brackets -------------------------------------------------------------

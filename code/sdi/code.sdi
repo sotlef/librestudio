@@ -309,6 +309,42 @@ SfxVoidItem CodeGoToDefinition SID_CODE_GOTODEFINITION
     GroupId = SfxGroupId::Application;
 ]
 
+// View > Navigate
+SfxVoidItem CodeNavigateBackward SID_CODE_NAVBACKWARD
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = TRUE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = TRUE,
+    GroupId = SfxGroupId::Application;
+]
+
+// View > Navigate
+SfxVoidItem CodeNavigateForward SID_CODE_NAVFORWARD
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = TRUE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = TRUE,
+    GroupId = SfxGroupId::Application;
+]
+
 // Edit > Go To Symbol...
 SfxVoidItem CodeGoToSymbol SID_CODE_GOTOSYMBOL
 ()
@@ -566,6 +602,18 @@ shell code_Shell
     SID_CODE_GOTOSYMBOL
     [
         ExecMethod = Execute;
+    ]
+
+    SID_CODE_NAVBACKWARD
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    SID_CODE_NAVFORWARD
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
     ]
 
     SID_CODE_CANCELBUILD

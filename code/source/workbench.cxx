@@ -581,9 +581,73 @@ void Workbench::clearCategory(const OUString& rCategory)
 
 // ---- editor ---------------------------------------------------------------
 
+bool Workbench::CurrentPlace(Place& rPlace)
+{
+    if (!m_pEditorSurface)
+        return false;
+    rPlace.aUrl = m_pEditorSurface->CurrentDocumentUrl();
+    return !rPlace.aUrl.isEmpty() && m_pEditorSurface->CurrentCaret(rPlace.aPosition);
+}
+
+void Workbench::InvalidateNavigation()
+{
+    if (SfxViewFrame* pFrame = SfxViewFrame::Current())
+    {
+        pFrame->GetBindings().Invalidate(SID_CODE_NAVBACKWARD);
+        pFrame->GetBindings().Invalidate(SID_CODE_NAVFORWARD);
+    }
+}
+
+// Called before a jump: the place it leaves is where Backward comes back to.
+void Workbench::RememberPlace()
+{
+    if (m_bNavigating)
+        return;
+    Place aPlace;
+    if (!CurrentPlace(aPlace))
+        return;
+    constexpr size_t MaxHistory = 100;
+    if (!m_aBack.empty() && m_aBack.back().aUrl == aPlace.aUrl
+        && m_aBack.back().aPosition.Line == aPlace.aPosition.Line)
+        m_aBack.back() = aPlace; // the same line: one entry
+    else
+    {
+        m_aBack.push_back(aPlace);
+        if (m_aBack.size() > MaxHistory)
+            m_aBack.erase(m_aBack.begin());
+    }
+    m_aForward.clear();
+    InvalidateNavigation();
+}
+
+bool Workbench::CanNavigate(bool bForward) const
+{
+    return !(bForward ? m_aForward : m_aBack).empty();
+}
+
+bool Workbench::Navigate(bool bForward)
+{
+    SolarMutexGuard aGuard;
+    std::vector<Place>& rFrom = bForward ? m_aForward : m_aBack;
+    std::vector<Place>& rTo = bForward ? m_aBack : m_aForward;
+    if (rFrom.empty() || !m_pEditorSurface)
+        return false;
+    Place aHere;
+    if (CurrentPlace(aHere))
+        rTo.push_back(aHere);
+    const Place aTarget = rFrom.back();
+    rFrom.pop_back();
+    m_bNavigating = true;
+    m_pEditorSurface->ShowDocument(aTarget.aUrl, &aTarget.aPosition);
+    m_bNavigating = false;
+    InvalidateNavigation();
+    return true;
+}
+
 void Workbench::openDocument(const OUString& rUrl)
 {
     SolarMutexGuard aGuard;
+    RememberPlace();
     if (m_pEditorSurface)
         m_pEditorSurface->ShowDocument(rUrl, nullptr);
 }
@@ -591,6 +655,7 @@ void Workbench::openDocument(const OUString& rUrl)
 void Workbench::revealPosition(const OUString& rUrl, const css::code::core::Position& rPosition)
 {
     SolarMutexGuard aGuard;
+    RememberPlace();
     if (m_pEditorSurface)
         m_pEditorSurface->ShowDocument(rUrl, &rPosition);
 }
@@ -599,6 +664,7 @@ void Workbench::revealRange(const OUString& rUrl, const css::code::core::Range& 
                             sal_Bool bTakeFocus)
 {
     SolarMutexGuard aGuard;
+    RememberPlace();
     if (m_pEditorSurface)
         m_pEditorSurface->ShowRange(rUrl, rRange, bTakeFocus);
 }

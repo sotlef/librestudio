@@ -79,6 +79,20 @@ public:
     /// where the caret is
     css::code::core::Position GetCaret() const { return m_aCaret; }
 
+    // What a status bar counts.  The whole text's length is added up while the
+    // text is read apart (Refresh), so that a caret move does not walk the file
+    // again; a line break counts for one character wherever these count.
+    /// characters of the whole text
+    sal_Int32 TextLength() const noexcept { return m_nTextLength; }
+    /// lines of the whole text, as many as they are numbered
+    sal_Int32 LineCount() const noexcept { return sal_Int32(m_aLines.size()); }
+    /// the characters that come before the caret
+    sal_Int32 CaretOffset() const;
+    /// the selection's characters, and the lines it touches -- both 0 with no
+    /// selection, so that a caller can tell "nothing" from "one empty line"
+    sal_Int32 SelectedChars() const;
+    sal_Int32 SelectedLines() const;
+
     /// Reads the Tools > Options settings again and lays the text out anew.
     void SettingsChanged();
 
@@ -154,6 +168,43 @@ public:
     void Cut();
     void Paste();
     void SelectAll();
+
+    // The line commands and the case of the text, as calls rather than as keys.
+    // They began as the answer to Ctrl+D, Ctrl+Shift+L and the rest of KeyInput,
+    // which is why they were private; a menu has to reach them too.  "Code" has no
+    // menu of its own for them and goes on using the keys, "Scribe" answers its
+    // Tools menu by calling these (scribe/source/scribeviewshell.cxx), and the keys
+    // keep working in both -- one body of work, two ways to ask for it.
+    void ToggleComment();
+    void DuplicateLines();
+    void DeleteLines();
+    void MoveLines(bool bUp);
+    void IndentLines(bool bOut);
+    /// The dialog: "Go To Line", the line number typed in.
+    void GoToLine();
+    /// The word the caret is in, as the selection -- what Tools > Select Word
+    /// selects, and what repeats extend to the next occurrence.
+    void SelectWordAtCaret() { SelectWordAt(m_aCaret); }
+
+    enum class CaseKind
+    {
+        Upper,
+        Lower,
+        Invert
+    };
+    /// The case of what is selected, or of the word at the caret when nothing is
+    /// (which is what the Tools rows "UPPER CASE", "lower case" and "Invert Case"
+    /// do).  The selection stays selected, so the command can be repeated over it.
+    void ChangeCase(CaseKind eKind);
+
+    /// Observe mode: the tab reads and does not take typing; the menu row for it
+    /// here is Tools > Observe Mode.  The text can be read, scrolled, searched,
+    /// copied and coloured, and nothing typed, pasted, deleted, dragged or undone
+    /// changes it.  This is the user's wish about the tab, not the file's permission
+    /// bits, and it says so in the status bar -- a reader who cannot type anything
+    /// has to be told why.
+    void SetObserveMode(bool bObserve) { m_bObserveMode = bObserve; }
+    bool IsObserveMode() const { return m_bObserveMode; }
 
     // weld::CustomWidgetController
     virtual void SetDrawingArea(weld::DrawingArea* pDrawingArea) override;
@@ -276,15 +327,9 @@ private:
     void ToggleBreakpointAt(sal_Int32 nLine);
     tools::Long MarginWidth() const;
 
-    // line commands
+    // the two helpers the line commands above are written with
     void LineSpan(sal_Int32& rFirst, sal_Int32& rLast) const;
     void ReplaceLines(sal_Int32 nFirst, sal_Int32 nLast, const std::vector<OUString>& rLines);
-    void ToggleComment();
-    void DuplicateLines();
-    void DeleteLines();
-    void MoveLines(bool bUp);
-    void IndentLines(bool bOut);
-    void GoToLine();
     // brackets
     bool FindMatchingBracket(Position& rBracket, Position& rMatch) const;
     bool TryAutoClose(sal_Unicode cChar);
@@ -327,6 +372,8 @@ private:
     // the tokens by line, in column order
     std::vector<std::vector<css::code::semantic::SemanticToken>> m_aTokens;
     sal_Int32 m_nMaxColumns = 0;
+    // characters of the text, a line break counting for one; added up by Refresh
+    sal_Int32 m_nTextLength = 0;
     // The document version of the text this view produced by its own last edit:
     // tokens of an older version are then still the best guess (shifted by the
     // edit), tokens of another text are wrong.
@@ -339,6 +386,7 @@ private:
     sal_Int32 m_nAnchorVisual = 0;
     sal_Int32 m_nCaretVisual = 0;
     bool m_bChain = false; // the next recorded undo step belongs to the one before
+    bool m_bObserveMode = false; // nothing may change the text (see SetObserveMode)
     bool m_bDragging = false;
     bool m_bFocused = false;
     bool m_bCaretOn = true;

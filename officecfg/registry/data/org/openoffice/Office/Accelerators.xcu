@@ -145,6 +145,18 @@ Ctrl+Shift+u aka U_SHIFT_MOD1 under GTK/IBUS is for unicode key input
           <value xml:lang="en-US">.uno:CodeGoToDefinition</value>
         </prop>
       </node>
+      <node oor:name="LEFT_MOD2" oor:op="replace">
+        <prop oor:name="Command">
+          <value xml:lang="x-no-translate">L10N SHORTCUTS - NO TRANSLATE</value>
+          <value xml:lang="en-US">.uno:CodeNavigateBackward</value>
+        </prop>
+      </node>
+      <node oor:name="RIGHT_MOD2" oor:op="replace">
+        <prop oor:name="Command">
+          <value xml:lang="x-no-translate">L10N SHORTCUTS - NO TRANSLATE</value>
+          <value xml:lang="en-US">.uno:CodeNavigateForward</value>
+        </prop>
+      </node>
       <node oor:name="T_MOD1" oor:op="replace">
         <prop oor:name="Command">
           <value xml:lang="x-no-translate">L10N SHORTCUTS - NO TRANSLATE</value>
@@ -368,6 +380,108 @@ Ctrl+Shift+u aka U_SHIFT_MOD1 under GTK/IBUS is for unicode key input
       </node>
     </node>
     <node oor:name="Modules">
+      <!-- "Scribe", the text editor: the keys that the users of the tabbed text
+           editor this one is modelled on already have in their fingers, so
+           arriving here asks nothing of them.  The clipboard, undo and Select
+           All keys are not listed here because the Global block above binds
+           them for every module; Ctrl+S is not either, since Global gives that
+           to the office's own .uno:Save, which scribe::Shell answers.
+           Key names read as MOD1 = Ctrl, SHIFT = Shift, MOD2 = Alt (the Global
+           block's S_MOD1/S_SHIFT_MOD1 for Ctrl+S/Ctrl+Shift+S are the same
+           spelling), so this block is Ctrl+N, Ctrl+O, Ctrl+Shift+S for Save All,
+           Ctrl+Alt+S for Save As, Ctrl+W and Ctrl+Alt+W to close one tab and
+           all of them, Ctrl+Tab and Ctrl+Shift+Tab to step through them.
+           Ctrl+Shift+S is Save All, because that is the key such an editor has
+           always given Save All, overriding the Global Ctrl+Shift+S = Save As
+           for this module; Save As takes Ctrl+Alt+S, the key such an editor
+           gives for writing a copy of the file under another name, and which is
+           free here. -->
+      <node oor:name="com.sun.star.scribe.TextDocument" oor:op="replace">
+        <node oor:name="N_MOD1" oor:op="replace">
+          <prop oor:name="Command">
+            <value xml:lang="x-no-translate">L10N SHORTCUTS - NO TRANSLATE</value>
+            <value xml:lang="en-US">.uno:ScribeNewFile</value>
+          </prop>
+        </node>
+        <node oor:name="O_MOD1" oor:op="replace">
+          <prop oor:name="Command">
+            <value xml:lang="x-no-translate">L10N SHORTCUTS - NO TRANSLATE</value>
+            <value xml:lang="en-US">.uno:ScribeOpenFile</value>
+          </prop>
+        </node>
+        <!-- Ctrl+Shift+S: the key that users of a tabbed text editor already
+             have on their fingers for Save All, overriding the Global
+             Ctrl+Shift+S = Save As for this module. -->
+        <node oor:name="S_SHIFT_MOD1" oor:op="replace">
+          <prop oor:name="Command">
+            <value xml:lang="x-no-translate">L10N SHORTCUTS - NO TRANSLATE</value>
+            <value xml:lang="en-US">.uno:ScribeSaveAll</value>
+          </prop>
+        </node>
+        <!-- Ctrl+Alt+S, the key such an editor gives for writing a copy of the
+             file under another name, which is free here now that Ctrl+Shift+S
+             went to Save All. -->
+        <node oor:name="S_MOD1_MOD2" oor:op="replace">
+          <prop oor:name="Command">
+            <value xml:lang="x-no-translate">L10N SHORTCUTS - NO TRANSLATE</value>
+            <value xml:lang="en-US">.uno:ScribeSaveAs</value>
+          </prop>
+        </node>
+        <node oor:name="W_MOD1" oor:op="replace">
+          <prop oor:name="Command">
+            <value xml:lang="x-no-translate">L10N SHORTCUTS - NO TRANSLATE</value>
+            <value xml:lang="en-US">.uno:ScribeCloseTab</value>
+          </prop>
+        </node>
+        <node oor:name="W_MOD1_MOD2" oor:op="replace">
+          <prop oor:name="Command">
+            <value xml:lang="x-no-translate">L10N SHORTCUTS - NO TRANSLATE</value>
+            <value xml:lang="en-US">.uno:ScribeCloseAllTabs</value>
+          </prop>
+        </node>
+        <node oor:name="F4_MOD1" oor:op="replace">
+          <prop oor:name="Command">
+            <value xml:lang="x-no-translate">L10N SHORTCUTS - NO TRANSLATE</value>
+            <value xml:lang="en-US">.uno:ScribeCloseTab</value>
+          </prop>
+        </node>
+        <node oor:name="TAB_MOD1" oor:op="replace">
+          <prop oor:name="Command">
+            <value xml:lang="x-no-translate">L10N SHORTCUTS - NO TRANSLATE</value>
+            <value xml:lang="en-US">.uno:ScribeNextTab</value>
+          </prop>
+        </node>
+        <node oor:name="TAB_SHIFT_MOD1" oor:op="replace">
+          <prop oor:name="Command">
+            <value xml:lang="x-no-translate">L10N SHORTCUTS - NO TRANSLATE</value>
+            <value xml:lang="en-US">.uno:ScribePreviousTab</value>
+          </prop>
+        </node>
+        <!-- Macros: Ctrl+Shift+R and Ctrl+Shift+P, the two keys the users of a
+             tabbed text editor already have for the two things a macro is for,
+             and Ctrl+Shift+M for keeping one.  Not Ctrl+Shift+S, which the key
+             scheme this one follows gives to Save All, and which this module
+             bound to Save All for that same reason, so keeping a recording had
+             to take a key of its own. -->
+        <node oor:name="R_SHIFT_MOD1" oor:op="replace">
+          <prop oor:name="Command">
+            <value xml:lang="x-no-translate">L10N SHORTCUTS - NO TRANSLATE</value>
+            <value xml:lang="en-US">.uno:ScribeMacroRecord</value>
+          </prop>
+        </node>
+        <node oor:name="P_SHIFT_MOD1" oor:op="replace">
+          <prop oor:name="Command">
+            <value xml:lang="x-no-translate">L10N SHORTCUTS - NO TRANSLATE</value>
+            <value xml:lang="en-US">.uno:ScribeMacroPlay</value>
+          </prop>
+        </node>
+        <node oor:name="M_SHIFT_MOD1" oor:op="replace">
+          <prop oor:name="Command">
+            <value xml:lang="x-no-translate">L10N SHORTCUTS - NO TRANSLATE</value>
+            <value xml:lang="en-US">.uno:ScribeMacroSave</value>
+          </prop>
+        </node>
+      </node>
       <node oor:name="com.sun.star.script.BasicIDE" oor:op="replace">
         <node oor:name="C_MOD1_MOD2" oor:op="replace">
           <prop oor:name="Command">

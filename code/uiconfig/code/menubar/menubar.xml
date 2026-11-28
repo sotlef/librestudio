@@ -37,6 +37,8 @@
             <menu:menuseparator/>
             <menu:menuitem menu:id=".uno:CodeGoToDefinition"/>
             <menu:menuitem menu:id=".uno:CodeGoToSymbol"/>
+            <menu:menuitem menu:id=".uno:CodeNavigateBackward"/>
+            <menu:menuitem menu:id=".uno:CodeNavigateForward"/>
         </menu:menupopup>
     </menu:menu>
     <menu:menu menu:id=".uno:ViewMenu">
