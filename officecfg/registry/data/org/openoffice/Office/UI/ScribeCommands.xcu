@@ -86,6 +86,16 @@
           <value>1</value>
         </prop>
       </node>
+      <!-- Window > Windows...: the dialog that lists every open tab, which is where
+           the ones past the nine the menu names are reached. -->
+      <node oor:name=".uno:ScribeWindows" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">~Windows...</value>
+        </prop>
+        <prop oor:name="Properties" oor:type="xs:int">
+          <value>1</value>
+        </prop>
+      </node>
       <node oor:name=".uno:ScribeRecentFiles" oor:op="replace">
         <prop oor:name="Label" oor:type="xs:string">
           <value xml:lang="en-US">~Recent Files</value>

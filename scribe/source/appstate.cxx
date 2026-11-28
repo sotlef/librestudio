@@ -14,11 +14,16 @@ namespace scribe
 namespace
 {
 OUString g_aCurrentTabUrl;
+const TabAccess* g_pTabAccess = nullptr;
 }
 
 const OUString& CurrentTabUrl() { return g_aCurrentTabUrl; }
 
 void SetCurrentTabUrl(const OUString& rUrl) { g_aCurrentTabUrl = rUrl; }
+
+void SetTabAccess(const TabAccess* pAccess) { g_pTabAccess = pAccess; }
+
+const TabAccess* GetTabAccess() { return g_pTabAccess; }
 }
 
 /* vim:set shiftwidth=4 softtabstop=4 expandtab cinoptions=b1,g0,N-s cinkeys+=0=break: */

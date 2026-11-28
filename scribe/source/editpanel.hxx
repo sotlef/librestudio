@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include "appstate.hxx"
 #include "store.hxx"
 
 #include <com/sun/star/code/document/XTextDocument.hpp>
@@ -128,6 +129,10 @@ public:
     /// needing the user to name it: returns how many were written, or -1 when
     /// one of them failed.
     sal_Int32 SaveAllDocuments();
+    /// Writes one tab's document to its own file, named rather than the tab that
+    /// is showing: what the Windows dialog's Save does to the rows the user
+    /// chose.  An untitled tab is asked for a name first, as File > Save asks it.
+    bool SaveDocument(const OUString& rUrl);
     /// Throws the tab's changes away and reads its file again.
     bool ReloadCurrentDocument();
     /// Reads the tab's file again as rEncoding, whatever its bytes look like:
@@ -185,6 +190,11 @@ public:
     /// it: the state a session is made of, less the snapshots, which are the
     /// session's own affair.
     std::vector<TabState> TabStates() const;
+    /// The same tabs in the two words a menu asks them for: the name it prints
+    /// for each, and whether that tab holds something not written down yet.  The
+    /// Window menu is filled by a component of scribeui and reaches this through
+    /// TabAccess below, so it is asked for the answer rather than for the strip.
+    std::vector<TabEntry> MenuTabs() const;
     /// Opens the tab at the end of the strip without showing it, with the caret,
     /// the scroll and the zoom back where they were -- and with the encoding and
     /// the language of the tab that was saved, which the document would otherwise
@@ -322,6 +332,10 @@ private:
     std::map<int, DocumentContent> maContents;
     std::shared_ptr<code::UiNotifier> mxNotifier;
     rtl::Reference<code::ServiceListener> mxListener;
+    /// This panel's two answers about its tabs, for the Window menu; filled in
+    /// the constructor and withdrawn in dispose(), which is when scribe::SetTabAccess
+    /// stops pointing here.
+    TabAccess maTabAccess = { nullptr, nullptr, nullptr };
     std::function<void()> m_aChangedHdl;
     std::function<void(const OUString&)> m_aMessageHdl;
     std::function<OUString()> m_aAskForNameHdl;

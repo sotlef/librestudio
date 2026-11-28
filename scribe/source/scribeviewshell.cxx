@@ -23,6 +23,7 @@
 #include "scribedocshell.hxx" // the model this view registers itself with
 #include "session.hxx"
 #include "store.hxx"
+#include "windowsdialog.hxx" // Window > Windows..., the tabs all at once
 
 // The encoding table, for the chooser below: the same table a document is read
 // with, so that the dialog cannot offer an encoding nothing can write.
@@ -215,6 +216,7 @@ void Shell::StateChanged()
     rBindings.Invalidate(SID_SCRIBE_CLOSEALLTABS);
     rBindings.Invalidate(SID_SCRIBE_NEXTTAB);
     rBindings.Invalidate(SID_SCRIBE_PREVIOUS_TAB);
+    rBindings.Invalidate(SID_SCRIBE_WINDOWS);
     mxSession->Changed();
 }
 
@@ -747,6 +749,14 @@ void Shell::Execute(SfxRequest& rReq)
         case SID_SCRIBE_PREVIOUS_TAB:
             mxPanel->ShowAdjacentTab(false);
             break;
+        case SID_SCRIBE_WINDOWS:
+            // Whatever the dialog did to the tabs -- showed one, wrote one, closed
+            // some -- is done to them through the panel, so the StateChanged below
+            // that every other answer ends with is all this has to leave behind.
+            // The keyboard goes back to the text, which is where it was asked from.
+            RunWindowsDialog(rReq.GetFrameWeld(), *mxPanel);
+            mxPanel->FocusEditor();
+            break;
         case SID_SCRIBE_GOTOLINE:
             mxPanel->DoToolCommand(ToolCommand::GoToLine);
             break;
@@ -937,7 +947,7 @@ void Shell::GetState(SfxItemSet& rSet)
     static const sal_uInt16 aNeedTab[]
         = { SID_SAVEDOC, SID_SCRIBE_SAVEAS,      SID_SCRIBE_RELOAD,      SID_SCRIBE_CLOSETAB,
             SID_SCRIBE_CLOSEALLTABS, SID_SCRIBE_NEXTTAB, SID_SCRIBE_PREVIOUS_TAB,
-            SID_SCRIBE_REOPEN_ENCODING,      SID_SCRIBE_GOTOLINE,
+            SID_SCRIBE_WINDOWS,      SID_SCRIBE_REOPEN_ENCODING,      SID_SCRIBE_GOTOLINE,
             SID_SCRIBE_DUPLICATELINE,        SID_SCRIBE_DELETELINE,
             SID_SCRIBE_SELECTWORD,           SID_SCRIBE_UPPERCASE,
             SID_SCRIBE_LOWERCASE,            SID_SCRIBE_INVERTCASE,

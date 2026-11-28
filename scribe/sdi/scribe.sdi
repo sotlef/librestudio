@@ -203,6 +203,26 @@ SfxVoidItem ScribePreviousTab SID_SCRIBE_PREVIOUS_TAB
     GroupId = SfxGroupId::View;
 ]
 
+// Window > Windows...: every open tab listed, to bring one forward, write it, or
+// close it.  A dialog rather than a longer menu because the menu stops at the nine
+// rows it can key ~1..~9, and the tabs past them have to be reachable somehow.
+SfxVoidItem ScribeWindows SID_SCRIBE_WINDOWS
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = TRUE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
 // File > Recent Files: the sub-menu itself; its items are made by
 // scribe/source/recentfilesmenucontroller.cxx and carry the file to open.
 SfxVoidItem ScribeRecentFiles SID_SCRIBE_RECENTFILES
@@ -914,6 +934,12 @@ shell scribe_Shell
     ]
 
     SID_SCRIBE_PREVIOUS_TAB
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_WINDOWS
     [
         ExecMethod = Execute;
         StateMethod = GetState;

@@ -42,6 +42,11 @@ add_executable(scribe
     # a macro is the list of commands, replayed through the frame's dispatcher.
     "${CMAKE_SOURCE_DIR}/scribe/source/macromanager.cxx"
     "${CMAKE_SOURCE_DIR}/scribe/source/macrodialogs.cxx"
+    # Window > Windows...: every open tab listed, to show, write or close.  It works
+    # on the panel's tabs, which are pages of this executable rather than the back
+    # end's, so it lives here rather than beside the menu that opens it (unlike the
+    # menu itself, which only asks the panel through scribecore).
+    "${CMAKE_SOURCE_DIR}/scribe/source/windowsdialog.cxx"
     # Options...: the dialog of code/source, compiled here as well as into "code"
     # because both applications open their own tree of pages through it; and
     # Scribe's pages, which are what that tree holds here (tabs and indentation,
@@ -145,7 +150,11 @@ install(TARGETS scribecore LIBRARY DESTINATION program)
 # scribe/util/scribeui.component and bound to its command in officecfg's
 # UI/Controller.xcu; codesidebar is the same arrangement for "Code"'s two.
 add_library(scribeui SHARED
-    "${CMAKE_CURRENT_SOURCE_DIR}/source/menuctrollers.cxx")
+    "${CMAKE_CURRENT_SOURCE_DIR}/source/menuctrollers.cxx"
+    # Window: the open tabs.  A controller for the same reason the two above are:
+    # the rows are one per tab, and the StateMethod of a slot cannot say which of
+    # them is the one on.
+    "${CMAKE_CURRENT_SOURCE_DIR}/source/windowmenucontroller.cxx")
 target_include_directories(scribeui PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/source"
     "${udkapi_normal_HEADERS_INCLUDE_DIR}"
@@ -198,6 +207,8 @@ set(SCRIBE_UI_FILES
     # Manage Macros (the saved ones, to run or remove).
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/scribe/ui/macrosavedialog.ui"
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/scribe/ui/macromanagedialog.ui"
+    # Window > Windows...: the table of every open tab.
+    "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/scribe/ui/windowsdialog.ui"
     # The pages of the Options dialog.  The dialog itself is
     # code/uiconfig/code/ui/optionsdialog.ui, which code_uiconfig (a dependency of
     # this target) already puts in the build tree for the same reason the editor's

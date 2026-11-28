@@ -11,6 +11,8 @@
 
 #include <rtl/ustring.hxx>
 
+#include <vector>
+
 namespace scribe
 {
 /// The tab the user is looking at, for whoever cannot ask the panel.
@@ -33,6 +35,42 @@ namespace scribe
 /// cannot see it -- which is what this measured as, a menu with nothing marked.
 const OUString& CurrentTabUrl();
 void SetCurrentTabUrl(const OUString& rUrl);
+
+/// One tab of the strip, in the two words the Window menu asks it for: what it
+/// is called, and whether it holds something not written down yet.
+struct TabEntry
+{
+    OUString aUrl;
+    OUString aLabel;
+    bool bModified = false;
+};
+
+/// The running panel's two answers about its tabs, for that menu.
+///
+/// The same arrangement as CurrentTabUrl above, for the same reason and with one
+/// more: the tabs are the panel's, listed in the order of the strip, and whether
+/// one of them is changed is something only the panel knows (an untitled tab
+/// counts as changed while it holds any text, and a background tab's editor is
+/// what holds its latest text, not the document).  So the menu asks the panel
+/// rather than the document manager.  It cannot name the panel's class, which
+/// belongs to the executable, so what it holds is a function and the object the
+/// function belongs to: plain data, which crosses the two images the way the tab
+/// that is showing does.
+///
+/// The panel hands both over when it is made and takes them back when it goes, so
+/// a menu opened over a window that is gone is asked nothing at all.
+struct TabAccess
+{
+    void* mpPanel;
+    std::vector<TabEntry> (*mpList)(void*);
+    void (*mpShow)(void*, const OUString&);
+};
+
+/// Installs the answers of the panel that is up, or withdraws them with null.
+void SetTabAccess(const TabAccess* pAccess);
+/// Those answers, or null when no panel is up.  Main thread only, like the menus
+/// that read it.
+const TabAccess* GetTabAccess();
 }
 
 /* vim:set shiftwidth=4 softtabstop=4 expandtab: */

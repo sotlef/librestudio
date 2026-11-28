@@ -208,4 +208,11 @@
 // NoRecord, same as the settings it replaced.
 #define SID_SCRIBE_OPTIONS (SID_SCRIBE_START + 41)
 
+// Window > Windows...: the dialog that lists every open tab and lets the user
+// bring one forward, write it, or close it.  The menu above it names the first
+// nine itself (scribe/source/windowmenucontroller.cxx); this is where the rest are
+// reached, and the reason the menu can stop at nine (code/inc/codeids.hxx's
+// SID_CODE_WINDOWS is the same arrangement on the other side).
+#define SID_SCRIBE_WINDOWS (SID_SCRIBE_START + 42)
+
 /* vim:set shiftwidth=4 softtabstop=4 expandtab: */

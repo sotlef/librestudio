@@ -655,6 +655,21 @@
           <value>com.sun.star.comp.code.WindowMenuController</value>
         </prop>
       </node>
+      <!-- Scribe's Window menu: its own controller, because the office's lists the
+           desktop's frames and Scribe's tabs are pages of one window.  Named for
+           the module rather than left to the empty Module below, the way "Code"
+           claims the same command one node above. -->
+      <node oor:name="ScribeWindowList" oor:op="replace">
+        <prop oor:name="Command">
+          <value>.uno:WindowList</value>
+        </prop>
+        <prop oor:name="Module">
+          <value>com.sun.star.scribe.TextDocument</value>
+        </prop>
+        <prop oor:name="Controller">
+          <value>com.sun.star.comp.scribe.WindowMenuController</value>
+        </prop>
+      </node>
       <node oor:name="WindowListMenu" oor:op="replace">
         <prop oor:name="Command">
           <value>.uno:WindowList</value>

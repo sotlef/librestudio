@@ -69,6 +69,19 @@ uno::Reference<css::code::document::XDocumentManager> Manager()
         return {};
     }
 }
+
+// The Window menu's two questions, in the plain form its library can hold.  That
+// menu is a component the service manager loads by name, so it can read a function
+// pointer and the object it belongs to but not name EditorPanel (appstate.hxx).
+std::vector<TabEntry> ListTabsOf(void* pPanel)
+{
+    return static_cast<EditorPanel*>(pPanel)->MenuTabs();
+}
+
+void ShowTabOf(void* pPanel, const OUString& rUrl)
+{
+    static_cast<EditorPanel*>(pPanel)->ShowTab(rUrl);
+}
 }
 
 EditorPanel::EditorPanel(vcl::Window* pParent)
@@ -80,6 +93,11 @@ EditorPanel::EditorPanel(vcl::Window* pParent)
     // can do, so every method below guards the pointer rather than assume it.
     if (!mxMDI)
         return;
+
+    // This window's tabs are the ones the Window menu is allowed to ask about,
+    // until this window goes (dispose takes the answer back).
+    maTabAccess = { this, &ListTabsOf, &ShowTabOf };
+    scribe::SetTabAccess(&maTabAccess);
 
     mxMDI->connect_document_close_request(LINK(this, EditorPanel, CloseRequestHdl));
     mxMDI->connect_current_document_changed(LINK(this, EditorPanel, CurrentDocumentHdl));
@@ -100,6 +118,10 @@ EditorPanel::~EditorPanel()
 
 void EditorPanel::dispose()
 {
+    // First of everything: from here the strip is gone, and a menu that answered
+    // a moment later would be asked about freed contents.
+    if (scribe::GetTabAccess() == &maTabAccess)
+        scribe::SetTabAccess(nullptr);
     if (mxNotifier)
         mxNotifier->Detach();
     if (mxListener.is())
@@ -490,6 +512,17 @@ bool EditorPanel::SaveCurrentDocumentAs(const OUString& rUrl)
     if (nDocId < 0)
         return false;
     return SaveAsFor(nDocId, rUrl);
+}
+
+bool EditorPanel::SaveDocument(const OUString& rUrl)
+{
+    const int nDocId = TabOf(rUrl);
+    if (nDocId == -1)
+        return false;
+    // The same save File > Save does, because it is the same question: an
+    // untitled tab has to be named by the user before anything is written, and a
+    // tab whose document is clean has nothing to write.
+    return SaveOneDocument(nDocId);
 }
 
 sal_Int32 EditorPanel::SaveAllDocuments()
@@ -900,6 +933,24 @@ std::vector<TabState> EditorPanel::TabStates() const
             }
         }
         aTabs.push_back(std::move(aTab));
+    }
+    return aTabs;
+}
+
+std::vector<TabEntry> EditorPanel::MenuTabs() const
+{
+    std::vector<TabEntry> aTabs;
+    if (!mxMDI)
+        return aTabs;
+    // in the order of the strip, which is the order the menu lists them in; and
+    // with the strip's own mark, asked the same way UpdateTabMark asks it, so the
+    // star in the menu and the mark on the tab cannot disagree
+    for (sal_Int32 i = 0; i < mxMDI->get_document_count(); ++i)
+    {
+        const auto it = maContents.find(mxMDI->get_document_id(i));
+        if (it == maContents.end())
+            continue;
+        aTabs.push_back({ it->second.msUrl, it->second.msLabel, IsDirty(it->second) });
     }
     return aTabs;
 }

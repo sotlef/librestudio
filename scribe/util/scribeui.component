@@ -9,8 +9,9 @@
 
 <!-- The parts of "Scribe" that the running application cannot hold inside
      itself: the two sub-menus whose items are a table rather than a list in
-     menubar.xml.  A popup-menu controller is instantiated by the framework by
-     name through the service manager (MenuBarManager::CreatePopupMenuController),
+     menubar.xml, and the Window menu whose items are the open tabs.  A popup-menu
+     controller is instantiated by the framework by name through the service
+     manager (MenuBarManager::CreatePopupMenuController),
      which means it has to be a component a registry knows and a library it can
      load, not an object of the executable.  Same reason "Code" has
      code/util/codesidebar.component for its own two. -->
@@ -22,6 +23,12 @@
   </implementation>
   <implementation name="com.sun.star.comp.scribe.EncodingMenuController"
       constructor="com_sun_star_comp_scribe_EncodingMenuController_get_implementation">
+    <service name="com.sun.star.frame.PopupMenuController"/>
+  </implementation>
+  <!-- Window: the open tabs, which are the panel's rather than the desktop's, so
+       the office's own window-list controller cannot name them. -->
+  <implementation name="com.sun.star.comp.scribe.WindowMenuController"
+      constructor="com_sun_star_comp_scribe_WindowMenuController_get_implementation">
     <service name="com.sun.star.frame.PopupMenuController"/>
   </implementation>
 </component>

@@ -121,14 +121,17 @@
             <menu:menuitem menu:id=".uno:ScribeMacroManage"/>
         </menu:menupopup>
     </menu:menu>
-    <!-- The keys that step through the tabs, which is what this menu is for
-         while there is nothing else in it.  WindowList is the id every module's
-         Window menu carries; nothing fills it here (no window-list controller),
-         so what is written below is what the user sees. -->
+    <!-- Window: the open tabs, the one showing marked, the changed ones with a
+         star, and Windows... for all of them.  Nothing is written here because
+         nothing could be: the rows are one per tab the user happens to have open,
+         which scribe/source/windowmenucontroller.cxx makes when the menu opens, the
+         way it makes the Encoding and Syntax lists above.  Next Tab and Previous Tab
+         are not in the menu (they are Ctrl+Tab and Ctrl+Shift+Tab, and a menu whose
+         first nine rows are files has no room for two that are not).  WindowList is
+         the id every module's Window menu carries; officecfg's UI/Controller.xcu is
+         what gives this one Scribe's controller rather than the office's, which
+         lists the desktop's frames and cannot see tabs. -->
     <menu:menu menu:id=".uno:WindowList">
-        <menu:menupopup>
-            <menu:menuitem menu:id=".uno:ScribeNextTab"/>
-            <menu:menuitem menu:id=".uno:ScribePreviousTab"/>
-        </menu:menupopup>
+        <menu:menupopup/>
     </menu:menu>
 </menu:menubar>
