@@ -339,6 +339,13 @@ bool EditorPanel::OpenTabFor(const OUString& rUrl, const OUString& rLabel, sal_I
         = Application::CreateBuilder(pPage, u"scribe/ui/editordocumentcontent.ui"_ustr);
     aContent.mxRoot = aContent.mxBuilder->weld_container(u"EditorDocumentRoot"_ustr);
     aContent.mxView = std::make_unique<code::CodeEditView>(*aContent.mxBuilder, xDocument);
+    // No breakpoint area.  The strip in front of the line numbers is where Code
+    // sets breakpoints, by a click and by F9, and it shares them with the Debug
+    // panel through the debug manager -- neither of which Scribe has.  Left on, it
+    // would be a column that answers a click with a dot nothing can run and a key
+    // spent on a list nobody here reads, so the editor draws no strip, takes no
+    // click in its place and leaves F9 alone.  Code leaves the choice at its default.
+    aContent.mxView->SetBreakpointArea(false);
     // Whatever moved the caret, changed the text or the zoom, the status bar asks
     // the tab again and the session takes note.
     aContent.mxView->SetStatusHandler([this] {

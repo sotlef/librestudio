@@ -67,6 +67,17 @@ public:
                  css::uno::Reference<css::code::document::XTextDocument> xDocument);
     virtual ~CodeEditView() override;
 
+    /// Whether this host shows the strip in front of the line numbers that carries
+    /// breakpoints: a click in it and F9 both ask the debug manager for one, and the
+    /// red dot of an existing one is drawn there.  "Code" wants all of that.  A host
+    /// with no debugger wants none of it -- the strip is then a column that answers
+    /// a click with something the user can neither see nor run, and F9 a key spent
+    /// on nothing -- so with this off the editor draws no margin, takes no click in
+    /// the place where the margin was, leaves F9 alone and never asks the manager
+    /// for its list.  On until told otherwise.
+    void SetBreakpointArea(bool bShow);
+    bool HasBreakpointArea() const noexcept { return m_bBreakpointArea; }
+
     /// Reads the text and the tokens again.  Main thread.
     void Refresh();
     /// Scrolls so that the position is in view, and puts the caret there.
@@ -426,6 +437,8 @@ private:
     };
     std::vector<MarkedBreakpoint> m_aBreakpoints; // of this file
     sal_Int32 m_nExecutionLine = -1; // where the program stands stopped in this file
+    /// false in a host that has no breakpoints to show (SetBreakpointArea)
+    bool m_bBreakpointArea = true;
     Timer m_aDiagnosticsTimer;
     sal_Int32 m_nDiagnosticsVersion = -2; // the version they were last asked for
     std::vector<Diagnostic> m_aDiagnostics;

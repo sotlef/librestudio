@@ -258,12 +258,27 @@ CodeEditView::~CodeEditView()
 // ---- breakpoints ------------------------------------------------------------
 
 // The red dots live in a strip left of the line numbers.
-tools::Long CodeEditView::MarginWidth() const { return m_nLineHeight; }
+tools::Long CodeEditView::MarginWidth() const
+{
+    return m_bBreakpointArea ? m_nLineHeight : 0;
+}
+
+void CodeEditView::SetBreakpointArea(bool bShow)
+{
+    if (m_bBreakpointArea == bShow)
+        return;
+    m_bBreakpointArea = bShow;
+    // ReadBreakpoints empties the dots and the stopped-line mark when the strip is
+    // gone and reads them back when it comes, so this is the one call both ways.
+    ReadBreakpoints();
+}
 
 void CodeEditView::ReadBreakpoints()
 {
     m_aBreakpoints.clear();
     m_nExecutionLine = -1;
+    if (!m_bBreakpointArea)
+        return; // nowhere to draw them and no question they would answer
     try
     {
         auto xManager = css::code::debug::theDebugManager::get(comphelper::getProcessComponentContext());
@@ -1687,7 +1702,7 @@ bool CodeEditView::HandleKey(const KeyEvent& rEvent)
         RequestSignatureHelp();
         return true;
     }
-    if (nKey == KEY_F9 && !bCtrl && !bShift && !rCode.IsMod2())
+    if (nKey == KEY_F9 && !bCtrl && !bShift && !rCode.IsMod2() && m_bBreakpointArea)
     {
         ToggleBreakpointAt(m_aCaret.Line);
         return true;
@@ -1916,7 +1931,11 @@ bool CodeEditView::MouseButtonDown(const MouseEvent& rEvent)
         }
         CloseCompletion();
     }
-    if (rEvent.IsLeft() && m_bFontMeasured && rEvent.GetPosPixel().X() < MarginWidth())
+    // The margin, not the text: a click there asks for a breakpoint on that line.
+    // Said twice, on purpose -- MarginWidth() is zero without the area, but the
+    // click is the thing that must not happen, not the width.
+    if (rEvent.IsLeft() && m_bFontMeasured && m_bBreakpointArea
+        && rEvent.GetPosPixel().X() < MarginWidth())
     {
         ToggleBreakpointAt(PositionAt(rEvent.GetPosPixel()).Line);
         return true;
@@ -3228,10 +3247,13 @@ void CodeEditView::Paint(vcl::RenderContext& rRenderContext, const tools::Rectan
     {
         rRenderContext.SetFillColor(rStyle.GetFaceColor());
         rRenderContext.DrawRect(tools::Rectangle(Point(0, 0), Size(nGutter - 1, aSize.Height())));
-        // The digits are what the Line Numbers choice turns off; the strip itself stays
-        // in both settings, because the breakpoints and the arrow of the line the program
-        // stands at are drawn in it -- and GutterWidth() answers MarginWidth() rather than
-        // 0 when the choice is off, so the guard above lets this block through either way.
+        // The digits are what the Line Numbers choice turns off; with the breakpoint
+        // area on, the strip itself stays in both settings, because the breakpoints
+        // and the arrow of the line the program stands at are drawn in it -- and
+        // GutterWidth() answers MarginWidth() rather than 0 when the choice is off,
+        // so the guard above lets this block through either way.  Without the area
+        // there is no strip: GutterWidth() is the digits or nothing, and the two
+        // blocks below have nothing left to draw (SetBreakpointArea).
         if (LineNumbers)
         {
             for (sal_Int32 nLine = nFirst; nLine <= nLast; ++nLine)
