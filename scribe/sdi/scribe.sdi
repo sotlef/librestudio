@@ -1,0 +1,1078 @@
+/* -*- Mode: C++; tab-width: 4; indent-tabs-mode: nil; c-basic-offset: 4 -*- */
+/*
+ * This file is part of the LibreStudio project.
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/.
+ */
+
+// The commands of "Scribe", compiled by svidl into SdiTarget/scribe/sdi/
+// scribeslots.hxx -- same shape as code/sdi/code.sdi, which this copies
+// structurally: the document shell imports an interface of its own and has no
+// slots of its own (all of them live on the view shell, which is what the
+// dispatcher's stack has on top), and every item is the office's own
+// SfxVoidItem/SfxStringItem with the properties basctl/svx use.
+//
+// The commands the office already has (.uno:Save, .uno:Cut, .uno:Copy,
+// .uno:Undo, ...) are deliberately not declared here: scribeslots.sdi includes
+// sfxitems.sdi and sfx.sdi, so they reach the shell through the interfaces
+// sfx2 itself declares, the way "Code" gets SID_CUT/SID_SAVEDOC.
+
+interface ScribeDocument
+{
+}
+
+shell scribe_DocShell
+{
+    import ScribeDocument;
+}
+
+interface ScribeView
+{
+}
+
+// File > New: an empty untitled tab.
+SfxVoidItem ScribeNewFile SID_SCRIBE_NEWFILE
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = TRUE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = TRUE,
+    GroupId = SfxGroupId::Application;
+]
+
+// File > Open...: the file picker, then one tab per chosen file.  Several at once
+// is the normal answer, so the picker is multi-select and the order of the chosen
+// files is the order of the tabs.
+//
+// Not part of a macro, and the reason is the same for the four commands below
+// that say NoRecord too: this one answers by asking the user something on
+// screen, so replaying it would stop in the middle of the work and put a dialog
+// in front of them -- and there would be no answer to replay anyway, because
+// what the user chose goes into the tab, never into the command the dispatcher
+// was given.  The office marks its own dialog-opening slots the same way
+// (sc/sdi/scalc.sdi), and sfx2 leaves a slot marked this way out of a recording
+// before it ever reaches a recorder (sfx2/source/control/dispatch.cxx:242).
+SfxVoidItem ScribeOpenFile SID_SCRIBE_OPENFILE
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    NoRecord;
+
+    AccelConfig = TRUE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = TRUE,
+    GroupId = SfxGroupId::Application;
+]
+
+// File > Save As...: also what an untitled tab's File > Save turns into.
+SfxVoidItem ScribeSaveAs SID_SCRIBE_SAVEAS
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    NoRecord;
+
+    AccelConfig = TRUE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = TRUE,
+    GroupId = SfxGroupId::Application;
+]
+
+// File > Save All.
+SfxVoidItem ScribeSaveAll SID_SCRIBE_SAVEALL
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = TRUE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::Application;
+]
+
+// File > Reload: what is on disk, instead of what is in the tab.
+SfxVoidItem ScribeReload SID_SCRIBE_RELOAD
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = TRUE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::Application;
+]
+
+// File > Close Tab / Close All Tabs.
+SfxVoidItem ScribeCloseTab SID_SCRIBE_CLOSETAB
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = TRUE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::Application;
+]
+
+SfxVoidItem ScribeCloseAllTabs SID_SCRIBE_CLOSEALLTABS
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = TRUE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::Application;
+]
+
+// Window > Next Tab / Previous Tab.
+SfxVoidItem ScribeNextTab SID_SCRIBE_NEXTTAB
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = TRUE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
+SfxVoidItem ScribePreviousTab SID_SCRIBE_PREVIOUS_TAB
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = TRUE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
+// File > Recent Files: the sub-menu itself; its items are made by
+// scribe/source/recentfilesmenucontroller.cxx and carry the file to open.
+SfxVoidItem ScribeRecentFiles SID_SCRIBE_RECENTFILES
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = TRUE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = FALSE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::Application;
+]
+
+// The argument of a Recent Files item: the file's URL.
+SfxStringItem ScribeArgFileUrl SID_SCRIBE_ARG_FILEURL
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = FALSE,
+    MenuConfig = FALSE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::Controls;
+]
+
+// The status bar's five fields, in the order they stand in the bar and worded
+// as the editor this one is modelled on words the same five places.  The shell
+// answers all five from the tab's own
+// answers (EditorPanel), so the bar, the menus and the highlighting are four
+// readings of one thing rather than four opinions.
+
+// "C++", "Plain Text" -- what the text is being read as -- with "Observing"
+// after it when the tab will not take typing.  While the app has something to
+// say, that goes here instead, for as long as it stands.
+SfxStringItem ScribeStatusLanguage SID_SCRIBE_STATUS_LANGUAGE
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = FALSE,
+    MenuConfig = FALSE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
+// "length: 42    lines: 3" -- the whole text, not the selection, which is what
+// the caret's field says.
+SfxStringItem ScribeStatusSize SID_SCRIBE_STATUS_SIZE
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = FALSE,
+    MenuConfig = FALSE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
+// "Ln: 12    Col: 4    Pos: 137", where Pos is where the caret stands in the
+// whole file; while something is selected, its own size replaces the Pos part:
+// "Sel: 24 | 2" -- characters, then the lines it touches.
+SfxStringItem ScribeStatusPosition SID_SCRIBE_STATUS_POSITION
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = FALSE,
+    MenuConfig = FALSE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
+// "Unix (LF)", "Windows (CR LF)", "Macintosh (CR)", or "mixed endings" when the
+// file cannot be said to have one.
+SfxStringItem ScribeStatusLineEnding SID_SCRIBE_STATUS_LINEENDING
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = FALSE,
+    MenuConfig = FALSE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
+// The encoding the file's bytes were read as: "UTF-8", "windows-1251", ...
+// Empty for a file that has never been read, since there were no bytes of it to
+// name then.
+SfxStringItem ScribeStatusEncoding SID_SCRIBE_STATUS_ENCODING
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = FALSE,
+    MenuConfig = FALSE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
+// Syntax and Encoding: the sub-menus themselves.  The items in them are made by
+// scribe/source/menuctrollers.cxx each time the menu opens, so these two only
+// have to exist, be named, and stay enabled -- the same shape as
+// CodeRecentProjects in code/sdi/code.sdi, which is the precedent in this tree
+// for a menu a controller fills.  Container is FALSE because that is what the
+// working one in this tree has; a sub-menu still appears.
+SfxVoidItem ScribeLanguageMenu SID_SCRIBE_LANGUAGE_MENU
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = FALSE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
+SfxVoidItem ScribeEncodingMenu SID_SCRIBE_ENCODING_MENU
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = FALSE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
+// Encoding > Reopen with Encoding...: asks for the encoding to read the file
+// over as, and hands the answer to the document.  Asked of the shell rather than
+// answered in the controller because the dialog needs the shell's window and the
+// tab that is showing, which the controller has no way to know.
+SfxVoidItem ScribeReopenEncoding SID_SCRIBE_REOPEN_ENCODING
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    // it asks the user, so a replay would stop and ask again
+    NoRecord;
+
+    AccelConfig = FALSE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
+// Tools.  These are not new work: the editor already does all of them for the
+// keys it handles (Ctrl+G, Ctrl+D, Ctrl+Shift+L, Ctrl+Shift+K), and the menu asks
+// for the same bodies -- see the comment above the block that went public in
+// code/source/editor/codeeditview.hxx.  Writing them twice, once for the menu and
+// once for the key, is how a menu and a key end up disagreeing.
+SfxVoidItem ScribeGoToLine SID_SCRIBE_GOTOLINE
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    // the line number is typed into a dialog, so there is nothing recorded to
+    // jump to -- and the dialog itself would come back at playback
+    NoRecord;
+
+    AccelConfig = FALSE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
+SfxVoidItem ScribeDuplicateLine SID_SCRIBE_DUPLICATELINE
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = FALSE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
+SfxVoidItem ScribeDeleteLine SID_SCRIBE_DELETELINE
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = FALSE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
+SfxVoidItem ScribeSelectWord SID_SCRIBE_SELECTWORD
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = FALSE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
+// The three case commands are three slots rather than one slot with an argument
+// because a command argument has to be declared in the slot's signature and read
+// back out of the item set in Execute, and the three differ in one word of what
+// they call the editor.  Three named items is also what a menu wants: the labels
+// are the commands' own titles, from ScribeCommands.xcu.
+SfxVoidItem ScribeUpperCase SID_SCRIBE_UPPERCASE
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = FALSE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
+SfxVoidItem ScribeLowerCase SID_SCRIBE_LOWERCASE
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = FALSE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
+SfxVoidItem ScribeInvertCase SID_SCRIBE_INVERTCASE
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = FALSE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
+// The one item of Tools that is a state rather than an action, so Toggle: the
+// check mark is how a user tells, a second later, whether the tab is still theirs
+// to type in.  The state is answered with a SfxBoolItem in Shell::GetState.
+SfxVoidItem ScribeObserveMode SID_SCRIBE_OBSERVMODE
+()
+[
+    AutoUpdate = TRUE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = TRUE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = FALSE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
+SfxVoidItem ScribeCopyFilePath SID_SCRIBE_COPYFILEPATH
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = FALSE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
+SfxVoidItem ScribeCopyFileName SID_SCRIBE_COPYFILENAME
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = FALSE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
+SfxVoidItem ScribeOpenFileDir SID_SCRIBE_OPENFILEDIR
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = FALSE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
+// Run.  Not the DebugManager's work: what hears its requestLaunch is Code's own
+// sidebar panel (code/source/sidebar/debugpanel.cxx:189), which Scribe has no way
+// to show -- it has no sidebar at all.  So the command line the user types runs
+// through codeservices::RunProcess (the same helper Code's run controller uses,
+// code/source/runcontroller.cxx:83) and its output goes to a window of its own.
+// Neither takes a key of its own: an accelerator would have to be written into the
+// office's Accelerators.xcu, and a menu item a user can see beats a key they have
+// to be told.
+SfxVoidItem ScribeRun SID_SCRIBE_RUN
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    // NoRecord, like the dialogs above: the command line comes out of a dialog, so
+    // a recorded ScribeRun would replay as the dialog opening again.  Run Again
+    // stays recordable -- it asks nothing and runs the command that is already
+    // known, which is the same work the user watched happen.
+    NoRecord;
+
+    AccelConfig = FALSE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
+SfxVoidItem ScribeReRun SID_SCRIBE_RETRUN
+()
+[
+    AutoUpdate = TRUE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = FALSE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
+// The Run menu's own title.  StateMethod only, and no ExecMethod on purpose: the
+// items under it are written out in menubar.xml, so there is nothing for clicking
+// the title to do beyond open them (the same shape Syntax and Encoding have, minus
+// the controller those two need because their items come from a table).
+SfxVoidItem ScribeRunMenu SID_SCRIBE_RUN_MENU
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = FALSE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
+// Run > Output: shows and hides the pane under the editor that holds what the
+// command printed.  Answered here rather than left to sfx2's generic child-window
+// handling on purpose: that one only knows the sids frmslots.sdi names one by one
+// (SID_SIDEBAR, SID_DOCKWIN_0..9), so a module's own dock has to ask for its own --
+// which is exactly what starmath's View > Command Window does with SID_CMDBOXWINDOW
+// (starmath/source/view.cxx:1779).  Toggle, because the check mark is how a user
+// tells whether the pane is already open somewhere they cannot see.
+SfxVoidItem ScribeRunOutput SID_SCRIBE_RUN_OUTPUT
+()
+[
+    AutoUpdate = TRUE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = TRUE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = FALSE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
+// Macros.  What a macro holds here is the commands, not a program: the recorder
+// behind the frame's property writes down every command the user asks for while it
+// is on, and playing a macro back asks the frame for the same commands again in the
+// same order (scribe/source/macromanager.cxx).  That is why none of the office's
+// scripting providers are involved -- Basic (scripting/source/basprov) and the
+// QuickJS one (scripting/source/jsprov over jsuno) run programs, and this is a
+// recording.
+//
+// All four commands say NoRecord: recording the act of recording would put the
+// stopping of a recording inside the thing being recorded, and replaying "Manage
+// Macros" would put a dialog in the middle of the work.
+SfxVoidItem ScribeMacroRecord SID_SCRIBE_MACRO_RECORD
+()
+[
+    // AutoUpdate, because stopping a recording has to grey "Save Recording" and
+    // enable nothing else the user can see -- and the tick on this one is how they
+    // know which of the two the next press will be.
+    AutoUpdate = TRUE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = TRUE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    NoRecord;
+
+    AccelConfig = TRUE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::Macro;
+]
+
+SfxVoidItem ScribeMacroPlay SID_SCRIBE_MACRO_PLAY
+()
+[
+    AutoUpdate = TRUE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    NoRecord;
+
+    AccelConfig = TRUE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::Macro;
+]
+
+SfxVoidItem ScribeMacroSave SID_SCRIBE_MACRO_SAVE
+()
+[
+    AutoUpdate = TRUE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    NoRecord;
+
+    AccelConfig = TRUE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::Macro;
+]
+
+SfxVoidItem ScribeMacroManage SID_SCRIBE_MACRO_MANAGE
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    NoRecord;
+
+    AccelConfig = FALSE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::Macro;
+]
+
+// The Macros menu's own title, the same shape as the Run menu's: nothing to
+// execute, a title the framework reads out of ScribeCommands.xcu.
+SfxVoidItem ScribeMacroMenu SID_SCRIBE_MACRO_MENU
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = FALSE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::Macro;
+]
+
+// What connects the commands above to the shell that answers them: without an
+// entry here a slot exists, is named, can be put in a menu, and does nothing --
+// the dispatcher only calls ExecMethod/StateMethod of the slots the shell's own
+// interface binds.  Same list shape as code/sdi/code.sdi's "shell code_Shell":
+// our commands and the office's (File > Save, the clipboard, undo) are bound the
+// same way, with a StateMethod wherever the item has an opinion about whether
+// there is a tab to act on.
+shell scribe_Shell
+{
+    import ScribeView;
+
+    SID_SCRIBE_NEWFILE
+    [
+        ExecMethod = Execute;
+    ]
+
+    SID_SCRIBE_OPENFILE
+    [
+        ExecMethod = Execute;
+    ]
+
+    // File > Save is the office's own command, answered here rather than by a
+    // model that has nothing to save.
+    SID_SAVEDOC
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_SAVEAS
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_SAVEALL
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_RELOAD
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_CLOSETAB
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_CLOSEALLTABS
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_NEXTTAB
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_PREVIOUS_TAB
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    // The two sub-menus have nothing to execute: their items are the
+    // controller's.  They are named here so that GetState can keep them enabled
+    // (an unbound command is greyed out, and a greyed out parent menu cannot be
+    // opened at all, which would look like the menus were missing).
+    SID_SCRIBE_LANGUAGE_MENU
+    [
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_ENCODING_MENU
+    [
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_REOPEN_ENCODING
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    SID_COPY
+    [
+        ExecMethod = Execute;
+    ]
+
+    SID_CUT
+    [
+        ExecMethod = Execute;
+    ]
+
+    SID_PASTE
+    [
+        ExecMethod = Execute;
+    ]
+
+    SID_UNDO
+    [
+        ExecMethod = Execute;
+    ]
+
+    SID_REDO
+    [
+        ExecMethod = Execute;
+    ]
+
+    SID_SELECTALL
+    [
+        ExecMethod = Execute;
+    ]
+
+    SID_SCRIBE_STATUS_LANGUAGE
+    [
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_STATUS_SIZE
+    [
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_STATUS_POSITION
+    [
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_STATUS_LINEENDING
+    [
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_STATUS_ENCODING
+    [
+        StateMethod = GetState;
+    ]
+
+    // Tools.  Each needs a StateMethod as well as an ExecMethod: every one of them
+    // works on the tab that is showing, so all of them are greyed when there is
+    // none, and the three that touch the text are greyed in observe mode as well
+    // (Shell::GetState).
+    SID_SCRIBE_GOTOLINE
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_DUPLICATELINE
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_DELETELINE
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_SELECTWORD
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_UPPERCASE
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_LOWERCASE
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_INVERTCASE
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_OBSERVMODE
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_COPYFILEPATH
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_COPYFILENAME
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_OPENFILEDIR
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    // Run needs a StateMethod because "Run Again" has an opinion about whether
+    // there is a previous command to do again, and Run because a window has to
+    // exist to ask the user for the command line in.
+    SID_SCRIBE_RUN
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_RETRUN
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    // Only a state: the menu has to be known to the dispatcher for its title to
+    // appear and for its items to be enabled, and it does nothing itself.
+    SID_SCRIBE_RUN_MENU
+    [
+        StateMethod = GetState;
+    ]
+
+    // The Output pane: this shell asks the view frame to toggle it and says whether
+    // it is open (Shell::Execute/GetState, the way starmath's view shell does for its
+    // command window).
+    SID_SCRIBE_RUN_OUTPUT
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    // Macros.  None of them needs a tab -- the recorder catches commands wherever
+    // they land, and a macro is a list of commands rather than work on one document
+    // -- but all four have a StateMethod, because whether there is anything to
+    // replay, or anything to save, is the difference between a grey item and a
+    // lying one (Shell::GetState).
+    SID_SCRIBE_MACRO_RECORD
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_MACRO_PLAY
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_MACRO_SAVE
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_MACRO_MANAGE
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    // Only a state, like the Run menu's title.
+    SID_SCRIBE_MACRO_MENU
+    [
+        StateMethod = GetState;
+    ]
+}

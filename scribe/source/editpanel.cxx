@@ -1,0 +1,1142 @@
+/* -*- Mode: C++; tab-width: 4; indent-tabs-mode: nil; c-basic-offset: 4 -*- */
+/*
+ * This file is part of the LibreStudio project.
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/.
+ */
+
+#include "editpanel.hxx"
+
+#include "languages.hxx"
+#include "store.hxx"
+
+#include "editor/codeeditview.hxx"
+#include "settings.hxx"
+#include "uibridge.hxx"
+
+#include <com/sun/star/code/document/DocumentState.hpp>
+#include <com/sun/star/code/document/XDocument.hpp>
+#include <com/sun/star/code/document/XDocumentManager.hpp>
+#include <com/sun/star/code/document/XTextDocument.hpp>
+#include <com/sun/star/code/document/theDocumentManager.hpp>
+// The desktop's own "open this with whatever the system keeps folders open
+// with", which is what Tools > Open Containing Folder asks.
+#include <com/sun/star/system/SystemShellExecute.hpp>
+#include <com/sun/star/system/SystemShellExecuteFlags.hpp>
+#include <comphelper/processfactory.hxx>
+#include <osl/file.hxx>
+#include <rtl/uri.hxx>
+#include <sal/log.hxx>
+#include <sfx2/viewfrm.hxx>
+#include <vcl/svapp.hxx>
+#include <vcl/unohelp2.hxx>
+#include <vcl/vclenum.hxx>
+#include <vcl/weld/Builder.hxx>
+#include <vcl/weld/Container.hxx>
+#include <vcl/weld/MessageDialog.hxx>
+
+#include <algorithm>
+
+// Not "using namespace css": this file needs both namespaces called code -- the
+// editor and settings of ::code, and the documents of
+// com::sun::star::code::document -- and a using-directive makes the name itself
+// ambiguous.  Same alias code/source/codeviewshell.cxx uses.
+namespace uno = css::uno;
+
+namespace scribe
+{
+namespace
+{
+// The window dialogs are parented to -- the office frame the shell built, the
+// same way "Code" parents its own (code/source/workbench.cxx's DialogParent).
+weld::Window* DialogParent()
+{
+    SfxViewFrame* pFrame = SfxViewFrame::Current();
+    return pFrame ? pFrame->GetFrameWeld() : nullptr;
+}
+
+uno::Reference<css::code::document::XDocumentManager> Manager()
+{
+    try
+    {
+        return css::code::document::theDocumentManager::get(comphelper::getProcessComponentContext());
+    }
+    catch (const uno::Exception& rException)
+    {
+        SAL_WARN("scribe", "no document manager: " << rException.Message);
+        return {};
+    }
+}
+}
+
+EditorPanel::EditorPanel(vcl::Window* pParent)
+    : InterimItemWindow(pParent, u"scribe/ui/editormdi.ui"_ustr, u"EditorMDI"_ustr)
+{
+    mxMDI = m_xBuilder->weld_mdi(u"EditorMDI"_ustr);
+    // Only gtk3 and Qt implement weld::MDI (see TODO.md); Scribe runs on one of
+    // them wherever it runs, but without a tab strip there is nothing this class
+    // can do, so every method below guards the pointer rather than assume it.
+    if (!mxMDI)
+        return;
+
+    mxMDI->connect_document_close_request(LINK(this, EditorPanel, CloseRequestHdl));
+    mxMDI->connect_current_document_changed(LINK(this, EditorPanel, CurrentDocumentHdl));
+
+    // The tabs follow the documents, and the documents announce themselves from
+    // whatever thread the change happened on; the notifier brings the work back
+    // to the one that owns windows.
+    mxNotifier = std::make_shared<code::UiNotifier>([this] { SyncWithDocuments(); });
+    mxListener = new code::ServiceListener(mxNotifier);
+    if (auto xManager = Manager())
+        xManager->addDocumentListener(mxListener);
+}
+
+EditorPanel::~EditorPanel()
+{
+    disposeOnce();
+}
+
+void EditorPanel::dispose()
+{
+    if (mxNotifier)
+        mxNotifier->Detach();
+    if (mxListener.is())
+        if (auto xManager = Manager())
+            xManager->removeDocumentListener(mxListener);
+    maContents.clear(); // the editors first: they hold the weld widgets of the pages
+    mxMDI.reset();
+    InterimItemWindow::dispose();
+}
+
+OUString EditorPanel::DisplayName(const OUString& rUrl)
+{
+    return rtl::Uri::decode(rUrl.copy(rUrl.lastIndexOf('/') + 1), rtl_UriDecodeWithCharset,
+                            RTL_TEXTENCODING_UTF8);
+}
+
+/* The icon the desktop itself gives this file, so a .cxx and a .json tell the
+   user apart on a tab the way they already do in their file manager -- the
+   toolkit asks its own desktop (shared-mime-info's globs for the extension, the
+   system's icon theme for the drawing), so nothing here hardcodes a list of
+   types that would start disagreeing with the machine.
+
+   Two answers are not worth showing. A name with no extension at all, which is
+   every new "New 1" tab until it is saved; and the desktop's shrug for anything
+   it cannot identify -- asked from the name alone, an unknown extension is
+   "binary data", which is not a thing Scribe edits and not what the user chose
+   to do. Both get the plain-text icon: whatever the name claims, that is what
+   the tab holds. */
+OUString EditorPanel::TabIconOf(const OUString& rUrl) const
+{
+    OUString aIcon = m_xBuilder->get_file_type_icon_name(DisplayName(rUrl));
+    if (aIcon.isEmpty() || aIcon == u"application-octet-stream"_ustr)
+        aIcon = u"text-x-generic"_ustr;
+    return aIcon;
+}
+
+int EditorPanel::TabOf(const OUString& rUrl) const
+{
+    for (const auto& [nDocId, rContent] : maContents)
+        if (rContent.msUrl == rUrl)
+            return nDocId;
+    return -1;
+}
+
+EditorPanel::DocumentContent* EditorPanel::ContentOf(int nDocId)
+{
+    auto it = maContents.find(nDocId);
+    return it == maContents.end() ? nullptr : &it->second;
+}
+
+EditorPanel::DocumentContent* EditorPanel::CurrentContent()
+{
+    return mxMDI ? ContentOf(mxMDI->get_current_document()) : nullptr;
+}
+
+const EditorPanel::DocumentContent* EditorPanel::Showing() const
+{
+    if (!mxMDI)
+        return nullptr;
+    const auto it = maContents.find(mxMDI->get_current_document());
+    return it == maContents.end() ? nullptr : &it->second;
+}
+
+sal_Int32 EditorPanel::PositionOf(int nDocId) const
+{
+    if (!mxMDI)
+        return -1;
+    for (sal_Int32 i = 0; i < mxMDI->get_document_count(); ++i)
+        if (mxMDI->get_document_id(i) == nDocId)
+            return i;
+    return -1;
+}
+
+uno::Reference<css::code::document::XTextDocument> EditorPanel::DocumentOf(const OUString& rUrl) const
+{
+    auto xManager = Manager();
+    if (!xManager.is())
+        return {};
+    try
+    {
+        return uno::Reference<css::code::document::XTextDocument>(xManager->getDocument(rUrl),
+                                                             uno::UNO_QUERY);
+    }
+    catch (const uno::Exception& rException)
+    {
+        SAL_WARN("scribe", "cannot ask after " << rUrl << ": " << rException.Message);
+        return {};
+    }
+}
+
+OUString EditorPanel::TextOf(int nDocId) const
+{
+    const auto it = maContents.find(nDocId);
+    return it == maContents.end() || !it->second.mxView ? OUString() : it->second.mxView->GetText();
+}
+
+sal_Int32 EditorPanel::FreeUntitledNumber() const
+{
+    for (sal_Int32 nNumber = 1; nNumber < 1000; ++nNumber)
+        if (TabOf(UrlOfUntitled(nNumber)) == -1)
+            return nNumber;
+    return 1;
+}
+
+bool EditorPanel::IsUntitled(const OUString& rUrl) const
+{
+    const int nDocId = TabOf(rUrl);
+    return nDocId != -1 && maContents.at(nDocId).bUntitled;
+}
+
+bool EditorPanel::IsDirty(const DocumentContent& rContent) const
+{
+    const auto xDocument = DocumentOf(rContent.msUrl);
+    if (!xDocument.is())
+        return false;
+    if (rContent.bUntitled)
+    {
+        // An untitled tab's own file is written as the user types, so its
+        // document is usually clean; the mark means something else here -- there
+        // is no file the user chose for this text yet.
+        try
+        {
+            return !xDocument->getText().isEmpty();
+        }
+        catch (const uno::Exception&)
+        {
+            return false;
+        }
+    }
+    return xDocument->getState() == css::code::document::DocumentState_MODIFIED;
+}
+
+void EditorPanel::UpdateTabMark(int nDocId, const DocumentContent& rContent)
+{
+    if (!mxMDI)
+        return;
+    const bool bDot = code::Settings::GetVisual().nDirtyIndicator
+                      == code::VisualSettings::Dot;
+    // one mark at a time, the tab's own choice of them: a dot beside the name,
+    // or a star at its end
+    mxMDI->set_document_dirty(nDocId, IsDirty(rContent) && bDot);
+    mxMDI->set_document_label(
+        nDocId, rContent.msLabel
+                    + (IsDirty(rContent) && !bDot ? u"*"_ustr : OUString()));
+}
+
+void EditorPanel::Tell(const OUString& rMessage) const
+{
+    if (m_aMessageHdl)
+        m_aMessageHdl(rMessage);
+}
+
+sal_Int32 EditorPanel::AskAboutChanges(const OUString& rLabel, bool bUntitled)
+{
+    std::unique_ptr<weld::MessageDialog> xBox(Application::CreateMessageDialog(
+        DialogParent(), VclMessageType::Question, VclButtonsType::NONE,
+        "Save the changes to " + rLabel + " before closing?"));
+    // An untitled document has no file to save *to*, so its first button is the
+    // question that asks for one.
+    xBox->add_button(bUntitled ? u"Save As…"_ustr : u"Save"_ustr, RET_YES);
+    xBox->add_button(u"Close Without Saving"_ustr, RET_NO);
+    xBox->add_button(u"Cancel"_ustr, RET_CANCEL);
+    xBox->set_default_response(RET_YES);
+    return xBox->run();
+}
+
+bool EditorPanel::OpenTabFor(const OUString& rUrl, const OUString& rLabel, sal_Int32 nPos,
+                             bool bUntitled, bool bShow)
+{
+    if (!mxMDI)
+        return false;
+
+    if (const int nExisting = TabOf(rUrl); nExisting != -1)
+    {
+        if (bShow)
+            mxMDI->set_current_document(nExisting);
+        return true;
+    }
+
+    auto xDocument = DocumentOf(rUrl);
+    if (!xDocument.is())
+    {
+        auto xManager = Manager();
+        if (!xManager.is())
+            return false;
+        try
+        {
+            xDocument
+                = uno::Reference<css::code::document::XTextDocument>(xManager->openDocument(rUrl),
+                                                                uno::UNO_QUERY);
+        }
+        catch (const uno::Exception& rException)
+        {
+            Tell(u"Cannot open " + DisplayName(rUrl) + u": " + rException.Message);
+            return false;
+        }
+    }
+    if (!xDocument.is())
+        return false;
+
+    // The icon belongs to the name the tab shows, so it is asked here and not
+    // kept: a rename (Save As closes this tab and opens the new one in its
+    // place) re-asks it along with the name.
+    const OUString aIcon = TabIconOf(rUrl);
+    const int nDocId = mxMDI->insert_document(nPos, rLabel, &aIcon);
+    weld::Container* pPage = mxMDI->get_document_page(nDocId);
+    if (!pPage)
+    {
+        mxMDI->close_document(nDocId);
+        return false;
+    }
+
+    DocumentContent aContent;
+    aContent.mxBuilder
+        = Application::CreateBuilder(pPage, u"scribe/ui/editordocumentcontent.ui"_ustr);
+    aContent.mxRoot = aContent.mxBuilder->weld_container(u"EditorDocumentRoot"_ustr);
+    aContent.mxView = std::make_unique<code::CodeEditView>(*aContent.mxBuilder, xDocument);
+    // Whatever moved the caret, changed the text or the zoom, the status bar asks
+    // the tab again and the session takes note.
+    aContent.mxView->SetStatusHandler([this] {
+        if (m_aChangedHdl)
+            m_aChangedHdl();
+    });
+    aContent.mxView->SetViewChangedHandler([this] {
+        if (m_aChangedHdl)
+            m_aChangedHdl();
+    });
+    aContent.mxView->SetZoomHandler([this](int) {
+        if (m_aChangedHdl)
+            m_aChangedHdl();
+    });
+    aContent.msUrl = rUrl;
+    aContent.msLabel = rLabel;
+    aContent.bUntitled = bUntitled;
+    maContents[nDocId] = std::move(aContent);
+    UpdateTabMark(nDocId, maContents[nDocId]);
+
+    if (bShow)
+        mxMDI->set_current_document(nDocId);
+    if (m_aChangedHdl)
+        m_aChangedHdl();
+    return true;
+}
+
+bool EditorPanel::ShowDocument(const OUString& rUrl)
+{
+    return OpenTabFor(rUrl, DisplayName(rUrl), -1, IsUntitledUrl(rUrl), true);
+}
+
+bool EditorPanel::NewUntitled()
+{
+    const OUString aUrl = UrlOfUntitled(FreeUntitledNumber());
+    if (aUrl.isEmpty())
+    {
+        Tell(u"Nowhere in the profile to keep a new document — check the user installation."_ustr);
+        return false;
+    }
+    // The document is a file of ours from the moment it exists: that is what
+    // makes it safe to make one, and what leaves a reboot from costing the user
+    // anything they typed into it.
+    if (!EnsureScratchFile(aUrl))
+    {
+        Tell(u"Cannot create the file a new document keeps its text in."_ustr);
+        return false;
+    }
+    return OpenTabFor(aUrl, UntitledName(UntitledNumberOf(aUrl)), -1, true, true);
+}
+
+bool EditorPanel::SaveOneDocument(int nDocId)
+{
+    const auto it = maContents.find(nDocId);
+    if (it == maContents.end())
+        return false;
+    const OUString aUrl = it->second.msUrl;
+
+    if (it->second.bUntitled)
+    {
+        // To save an untitled document the user has to say where it goes; from
+        // there on it is Save As, the same move whether the name came from the
+        // command or from this question.
+        const OUString aNewUrl = m_aAskForNameHdl ? m_aAskForNameHdl() : OUString();
+        return !aNewUrl.isEmpty() && SaveAsFor(nDocId, aNewUrl);
+    }
+
+    const auto xDocument = DocumentOf(aUrl);
+    if (!xDocument.is())
+        return false;
+    try
+    {
+        if (xDocument->getState() == css::code::document::DocumentState_MODIFIED)
+            xDocument->save();
+        return true;
+    }
+    catch (const uno::Exception& rException)
+    {
+        Tell(u"Cannot save " + DisplayName(aUrl) + u": " + rException.Message);
+        return false;
+    }
+}
+
+bool EditorPanel::SaveCurrentDocument()
+{
+    if (!mxMDI)
+        return false;
+    const int nDocId = mxMDI->get_current_document();
+    if (nDocId < 0 || !ContentOf(nDocId))
+        return false;
+    return SaveOneDocument(nDocId);
+}
+
+bool EditorPanel::SaveAsFor(int nDocId, const OUString& rUrl)
+{
+    if (rUrl.isEmpty() || !mxMDI)
+        return false;
+    const auto it = maContents.find(nDocId);
+    if (it == maContents.end())
+        return false;
+    if (TabOf(rUrl) != -1 && TabOf(rUrl) != nDocId)
+    {
+        Tell(u"That file is already open in another tab."_ustr);
+        return false;
+    }
+    // What the tab is, asked while its document is still open: the new file has to
+    // hold the same bytes, and the tab has to go on meaning the same thing.  An
+    // untitled one answers UTF-8, which is what its scratch file always was.
+    OUString aEncoding;
+    OUString aMimeType;
+    if (const auto xOld = DocumentOf(it->second.msUrl))
+    {
+        try
+        {
+            aEncoding = xOld->getEncoding();
+            aMimeType = xOld->getForcedMimeType();
+        }
+        catch (const uno::Exception& rException)
+        {
+            SAL_WARN("scribe", "cannot ask what " << it->second.msUrl
+                                                  << " is: " << rException.Message);
+        }
+    }
+
+    const OUString aText = TextOf(nDocId);
+    if (!WriteTextFile(rUrl, aText, aEncoding))
+    {
+        Tell(u"Cannot write " + DisplayName(rUrl));
+        return false;
+    }
+
+    // The tab the user was looking at, in the same place in the strip, on the
+    // new file now -- which is what Save As has always meant here.
+    const code::CodeEditView::ViewState aState
+        = it->second.mxView ? it->second.mxView->GetViewState() : code::CodeEditView::ViewState();
+    const int nZoom = it->second.mxView ? it->second.mxView->GetZoom() : 100;
+    const sal_Int32 nPosition = PositionOf(nDocId);
+    const OUString aOldUrl = it->second.msUrl;
+    const bool bOldUntitled = it->second.bUntitled;
+
+    maContents.erase(it);
+    mxMDI->close_document(nDocId);
+    if (auto xManager = Manager())
+        xManager->closeDocument(aOldUrl, true);
+    if (bOldUntitled)
+        RemoveFile(aOldUrl); // the scratch file of a document that now has a real one
+
+    if (!OpenTabFor(rUrl, DisplayName(rUrl), nPosition, false, true))
+    {
+        Tell(u"Cannot go back to what was just written: " + DisplayName(rUrl));
+        return false;
+    }
+    // The new document read the file that was just written and judged its own
+    // language by its new name; both were the old tab's answers to give, and the
+    // name the user just chose is not evidence about either.
+    ApplyIdentity(rUrl, aEncoding, aMimeType);
+    if (DocumentContent* pNew = ContentOf(TabOf(rUrl)); pNew && pNew->mxView)
+    {
+        pNew->mxView->SetViewState(aState);
+        pNew->mxView->SetZoom(nZoom);
+    }
+    Tell(u"Saved as " + DisplayName(rUrl));
+    return true;
+}
+
+bool EditorPanel::SaveCurrentDocumentAs(const OUString& rUrl)
+{
+    if (!mxMDI)
+        return false;
+    const int nDocId = mxMDI->get_current_document();
+    if (nDocId < 0)
+        return false;
+    return SaveAsFor(nDocId, rUrl);
+}
+
+sal_Int32 EditorPanel::SaveAllDocuments()
+{
+    std::vector<int> aIds;
+    for (const auto& [nDocId, rContent] : maContents)
+        aIds.push_back(nDocId);
+
+    sal_Int32 nSaved = 0;
+    sal_Int32 nNameless = 0;
+    for (int nDocId : aIds)
+    {
+        const auto it = maContents.find(nDocId);
+        if (it == maContents.end())
+            continue;
+        if (it->second.bUntitled)
+        {
+            if (!TextOf(nDocId).isEmpty())
+                ++nNameless;
+            continue; // each of these needs the user to name it
+        }
+        const auto xDocument = DocumentOf(it->second.msUrl);
+        if (!xDocument.is())
+            continue;
+        try
+        {
+            if (xDocument->getState() == css::code::document::DocumentState_MODIFIED)
+            {
+                xDocument->save();
+                ++nSaved;
+            }
+        }
+        catch (const uno::Exception& rException)
+        {
+            Tell(u"Cannot save " + DisplayName(it->second.msUrl) + u": " + rException.Message);
+            return -1;
+        }
+    }
+    if (nNameless > 0)
+        Tell(OUString::number(nNameless)
+             + (nNameless == 1 ? u" tab has no file to save to yet"_ustr
+                               : u" tabs have no file to save to yet"_ustr));
+    return nSaved;
+}
+
+bool EditorPanel::ReloadCurrentDocument()
+{
+    DocumentContent* pContent = CurrentContent();
+    if (!pContent)
+        return false;
+    if (pContent->bUntitled)
+    {
+        Tell(u"A new document has no file to read again from."_ustr);
+        return false;
+    }
+    const auto xDocument = DocumentOf(pContent->msUrl);
+    if (!xDocument.is())
+        return false;
+    try
+    {
+        xDocument->reload();
+        return true;
+    }
+    catch (const uno::Exception& rException)
+    {
+        Tell(u"Cannot read " + DisplayName(pContent->msUrl) + u" again: " + rException.Message);
+        return false;
+    }
+}
+
+bool EditorPanel::ReopenCurrentAs(const OUString& rEncoding)
+{
+    DocumentContent* pContent = CurrentContent();
+    if (!pContent)
+        return false;
+    if (pContent->bUntitled)
+    {
+        // A new document's bytes are the ones Scribe writes itself, which are
+        // always UTF-8; there is nothing of the user's to read as something else.
+        Tell(u"A new document has no file to read in another encoding."_ustr);
+        return false;
+    }
+    const auto xDocument = DocumentOf(pContent->msUrl);
+    if (!xDocument.is())
+        return false;
+    try
+    {
+        // The document tells everyone, as it does for a reload: the view reads
+        // the text again, the highlighting starts over on it, and the session sees
+        // the tab clean -- which is also what drops the snapshot of the text that
+        // this threw away.
+        xDocument->reloadAsEncoding(rEncoding);
+        Tell(u"Read as "_ustr + rEncoding);
+        return true;
+    }
+    catch (const uno::Exception& rException)
+    {
+        Tell(u"Cannot read " + DisplayName(pContent->msUrl) + u" again: " + rException.Message);
+        return false;
+    }
+}
+
+bool EditorPanel::CloseTabOf(int nDocId, bool bAsk)
+{
+    if (!mxMDI)
+        return false;
+    const auto it = maContents.find(nDocId);
+    if (it == maContents.end())
+    {
+        mxMDI->close_document(nDocId);
+        return true;
+    }
+
+    if (bAsk && IsDirty(it->second))
+    {
+        switch (AskAboutChanges(it->second.msLabel, it->second.bUntitled))
+        {
+            case RET_YES:
+                if (!SaveOneDocument(nDocId))
+                    return false; // the tab stays; so does the text
+                break;
+            case RET_NO:
+                break;
+            default: // RET_CANCEL, and the window's own close button
+                return false;
+        }
+    }
+
+    const OUString aUrl = it->second.msUrl;
+    const bool bUntitled = it->second.bUntitled;
+    maContents.erase(it);
+    mxMDI->close_document(nDocId);
+    if (auto xManager = Manager())
+        xManager->closeDocument(aUrl, true);
+    if (bUntitled)
+        RemoveFile(aUrl); // nothing of a thrown-away note is kept, by design
+    if (m_aChangedHdl)
+        m_aChangedHdl();
+    return true;
+}
+
+bool EditorPanel::CloseCurrentTab()
+{
+    if (!mxMDI)
+        return false;
+    const int nDocId = mxMDI->get_current_document();
+    if (nDocId < 0)
+        return false;
+    return CloseTabOf(nDocId, true);
+}
+
+bool EditorPanel::CloseTab(const OUString& rUrl)
+{
+    const int nDocId = TabOf(rUrl);
+    if (nDocId == -1)
+        return false;
+    return CloseTabOf(nDocId, true);
+}
+
+void EditorPanel::CloseAllTabs()
+{
+    if (!mxMDI)
+        return;
+    std::vector<int> aIds;
+    for (const auto& [nDocId, rContent] : maContents)
+        aIds.push_back(nDocId);
+    // no questions here: leaving the application is not something Scribe's user
+    // is asked about, which is why the snapshots exist
+    for (int nDocId : aIds)
+        CloseTabOf(nDocId, false);
+}
+
+bool EditorPanel::ShowAdjacentTab(bool bForward)
+{
+    if (!mxMDI || mxMDI->get_document_count() < 2)
+        return false;
+    const sal_Int32 nCount = mxMDI->get_document_count();
+    sal_Int32 nPosition = 0;
+    for (sal_Int32 i = 0; i < nCount; ++i)
+        if (mxMDI->get_document_id(i) == mxMDI->get_current_document())
+            nPosition = i;
+    const sal_Int32 nNext = (nPosition + (bForward ? 1 : nCount - 1)) % nCount;
+    mxMDI->set_current_document(mxMDI->get_document_id(nNext));
+    return true;
+}
+
+bool EditorPanel::ShowTab(const OUString& rUrl)
+{
+    const int nDocId = TabOf(rUrl);
+    if (nDocId == -1 || !mxMDI)
+        return false;
+    mxMDI->set_current_document(nDocId);
+    return true;
+}
+
+void EditorPanel::SetCurrentTab(const OUString& rUrl)
+{
+    ShowTab(rUrl);
+}
+
+OUString EditorPanel::CurrentUrl() const
+{
+    if (!mxMDI)
+        return {};
+    const auto it = maContents.find(mxMDI->get_current_document());
+    return it == maContents.end() ? OUString() : it->second.msUrl;
+}
+
+OUString EditorPanel::CurrentEncoding() const
+{
+    const OUString aUrl = CurrentUrl();
+    if (aUrl.isEmpty())
+        return {};
+    const auto xDocument = DocumentOf(aUrl);
+    if (!xDocument.is())
+        return {};
+    try
+    {
+        return xDocument->getEncoding();
+    }
+    catch (const uno::Exception& rException)
+    {
+        SAL_WARN("scribe", "cannot ask the encoding of " << aUrl << ": " << rException.Message);
+        return {};
+    }
+}
+
+sal_Int32 EditorPanel::TabCount() const { return mxMDI ? mxMDI->get_document_count() : 0; }
+
+std::vector<TabState> EditorPanel::TabStates() const
+{
+    std::vector<TabState> aTabs;
+    if (!mxMDI)
+        return aTabs;
+    // in the order of the strip, not the order the tabs were opened
+    for (sal_Int32 i = 0; i < mxMDI->get_document_count(); ++i)
+    {
+        const int nDocId = mxMDI->get_document_id(i);
+        const auto it = maContents.find(nDocId);
+        if (it == maContents.end() || !it->second.mxView)
+            continue;
+        const code::CodeEditView::ViewState aState = it->second.mxView->GetViewState();
+        TabState aTab;
+        aTab.aUrl = it->second.msUrl;
+        aTab.aLabel = it->second.msLabel;
+        aTab.bUntitled = it->second.bUntitled;
+        aTab.nLine = aState.aCaret.Line;
+        aTab.nColumn = aState.aCaret.Column;
+        aTab.nTop = aState.nTopLine;
+        aTab.nLeft = aState.nLeftColumn;
+        aTab.nZoom = it->second.mxView->GetZoom();
+        // What the tab *is*, next to where the user stands in it: the encoding the
+        // file was read as and the language chosen for it.  A reopened document
+        // would otherwise decide both again -- from its bytes and its name -- and
+        // come back a different document from the one that was left.
+        if (const auto xDocument = DocumentOf(aTab.aUrl))
+        {
+            try
+            {
+                aTab.aEncoding = xDocument->getEncoding();
+                aTab.aMimeType = xDocument->getForcedMimeType();
+            }
+            catch (const uno::Exception& rException)
+            {
+                SAL_WARN("scribe",
+                         "the session cannot ask " << aTab.aUrl << ": " << rException.Message);
+            }
+        }
+        aTabs.push_back(std::move(aTab));
+    }
+    return aTabs;
+}
+
+void EditorPanel::ApplyIdentity(const OUString& rUrl, const OUString& rEncoding,
+                                const OUString& rMimeType)
+{
+    if (rUrl.isEmpty())
+        return;
+    const auto xDocument = DocumentOf(rUrl);
+    if (!xDocument.is())
+        return;
+    try
+    {
+        if (!rEncoding.isEmpty() && xDocument->getEncoding() != rEncoding)
+        {
+            // Two different documents answer to these words.  One still holds what
+            // its file says, so what is wrong is how those bytes were read, and the
+            // answer is to read them again -- which leaves the tab clean, as it was.
+            // The other already holds what the user typed (a snapshot put back over
+            // the file), and reading again would throw that away; for it, only the
+            // bytes a later save will write change, which leaves the tab with
+            // something to save -- as it does have: the file does not hold this
+            // encoding yet.
+            if (xDocument->getState() == css::code::document::DocumentState_MODIFIED)
+                xDocument->setEncoding(rEncoding);
+            else
+                xDocument->reloadAsEncoding(rEncoding);
+        }
+        // Nothing on disk follows from the language: it says how to read the text
+        // that is already there, and the event it sends is only the way to tell the
+        // highlighting to start over.  The document's own state is untouched, so a
+        // restored tab that was saved stays saved.
+        if (xDocument->getForcedMimeType() != rMimeType)
+            xDocument->setForcedMimeType(rMimeType);
+    }
+    catch (const uno::Exception& rException)
+    {
+        SAL_WARN("scribe",
+                 "cannot give " << rUrl << " back its encoding and language: "
+                                << rException.Message);
+    }
+}
+
+bool EditorPanel::RestoreTab(const TabState& rTab)
+{
+    if (!OpenTabFor(rTab.aUrl, rTab.aLabel, -1, rTab.bUntitled, false))
+        return false;
+    // Before the caret: re-reading the file as the encoding it really is moves the
+    // text the caret was standing in.
+    ApplyIdentity(rTab.aUrl, rTab.aEncoding, rTab.aMimeType);
+    DocumentContent* pContent = ContentOf(TabOf(rTab.aUrl));
+    if (!pContent || !pContent->mxView)
+        return false;
+    code::CodeEditView::ViewState aState;
+    aState.aCaret.Line = rTab.nLine;
+    aState.aCaret.Column = rTab.nColumn;
+    aState.nTopLine = rTab.nTop;
+    aState.nLeftColumn = rTab.nLeft;
+    pContent->mxView->SetViewState(aState);
+    pContent->mxView->SetZoom(rTab.nZoom);
+    return true;
+}
+
+OUString EditorPanel::LanguageText() const
+{
+    const DocumentContent* pContent = Showing();
+    if (!pContent || !pContent->mxView)
+        return {};
+
+    // The language the document is being read as: the one chosen under Syntax when
+    // there is one, the one its name gave otherwise.  It is the document's own
+    // answer, so a menu, the highlighting and this field cannot disagree.
+    OUString aText = u"Plain Text"_ustr;
+    const auto xDocument = DocumentOf(pContent->msUrl);
+    try
+    {
+        aText = LanguageNameOf(pContent->msUrl,
+                               xDocument.is() ? xDocument->getMimeType() : OUString());
+    }
+    catch (const uno::Exception& rException)
+    {
+        SAL_WARN("scribe", "the status bar cannot ask the document: " << rException.Message);
+    }
+
+    // After the language rather than in a field of its own: a tab that will not
+    // take typing is still text read as some language -- and the original gives a
+    // file that cannot be written no field of its own along the bottom either.
+    if (pContent->mxView->IsObserveMode())
+        aText += u"  Observing"_ustr;
+    return aText;
+}
+
+OUString EditorPanel::SizeText() const
+{
+    const DocumentContent* pContent = Showing();
+    if (!pContent || !pContent->mxView)
+        return {};
+    // The whole text rather than the selection, which is the caret's field's
+    // business; the two numbers four spaces apart, as the original writes them.
+    return u"length: "_ustr + OUString::number(pContent->mxView->TextLength())
+           + u"    lines: "_ustr + OUString::number(pContent->mxView->LineCount());
+}
+
+OUString EditorPanel::PositionText() const
+{
+    const DocumentContent* pContent = Showing();
+    if (!pContent || !pContent->mxView)
+        return {};
+
+    const code::CodeEditView& rView = *pContent->mxView;
+    const code::CodeEditView::Status aStatus = rView.GetStatus();
+    // The column a tab reaches to, not the character count: that is what the
+    // original's Col is (SCI_GETCOLUMN), and it is the number that lines up with
+    // what the eye sees under the caret.
+    OUString aText = u"Ln: "_ustr + OUString::number(aStatus.nLine) + u"    Col: "_ustr
+                     + OUString::number(aStatus.nColumn);
+
+    // Where the caret stands in the whole file while it is the only thing there;
+    // while something is selected, how big that is is the number being looked for.
+    const sal_Int32 nChars = rView.SelectedChars();
+    if (nChars > 0)
+        aText += u"    Sel: "_ustr + OUString::number(nChars) + u" | "_ustr
+                 + OUString::number(rView.SelectedLines());
+    else
+        aText += u"    Pos: "_ustr + OUString::number(rView.CaretOffset() + 1);
+    return aText;
+}
+
+OUString EditorPanel::LineEndingText() const
+{
+    const DocumentContent* pContent = Showing();
+    if (!pContent || !pContent->mxView)
+        return {};
+
+    // Named the way the original names them, since this field is where a user
+    // reads which of the three a file turned out to be written with.
+    using LineEnding = code::CodeEditView::LineEnding;
+    switch (pContent->mxView->GetStatus().eLineEnding)
+    {
+        case LineEnding::CRLF:
+            return u"Windows (CR LF)"_ustr;
+        case LineEnding::CR:
+            return u"Macintosh (CR)"_ustr;
+        case LineEnding::Mixed:
+            // the one case the original has no word for: it settles on one ending
+            // for a file, never one per line
+            return u"mixed endings"_ustr;
+        case LineEnding::LF:
+            return u"Unix (LF)"_ustr;
+    }
+    return {};
+}
+
+void EditorPanel::FocusEditor()
+{
+    DocumentContent* pContent = CurrentContent();
+    if (pContent && pContent->mxView)
+        pContent->mxView->TakeFocus();
+}
+
+bool EditorPanel::DoEditCommand(EditCommand eCommand)
+{
+    DocumentContent* pContent = CurrentContent();
+    if (!pContent || !pContent->mxView)
+        return false;
+    code::CodeEditView& rView = *pContent->mxView;
+    switch (eCommand)
+    {
+        case EditCommand::Undo:
+            rView.Undo();
+            break;
+        case EditCommand::Redo:
+            rView.Redo();
+            break;
+        case EditCommand::Cut:
+            rView.Cut();
+            break;
+        case EditCommand::Copy:
+            rView.Copy();
+            break;
+        case EditCommand::Paste:
+            rView.Paste();
+            break;
+        case EditCommand::SelectAll:
+            rView.SelectAll();
+            break;
+    }
+    // The caret and the text may have moved, which is what the tab's mark, the
+    // status bar and the session all care about.
+    if (m_aChangedHdl)
+        m_aChangedHdl();
+    return true;
+}
+
+bool EditorPanel::DoToolCommand(ToolCommand eCommand)
+{
+    DocumentContent* pContent = CurrentContent();
+    if (!pContent || !pContent->mxView)
+        return false;
+    code::CodeEditView& rView = *pContent->mxView;
+
+    // Observe mode is refused by the editor itself -- its Replace is the one place
+    // every change goes through.  Refusing here too is not a second rule: it is how
+    // the command can say "nothing happened" instead of claiming to have worked.
+    const bool bChangesText = eCommand == ToolCommand::DuplicateLine
+                              || eCommand == ToolCommand::DeleteLine
+                              || eCommand == ToolCommand::UpperCase
+                              || eCommand == ToolCommand::LowerCase
+                              || eCommand == ToolCommand::InvertCase;
+    if (bChangesText && rView.IsObserveMode())
+    {
+        Tell(u"This tab is being observed, not edited."_ustr);
+        return false;
+    }
+
+    switch (eCommand)
+    {
+        case ToolCommand::GoToLine:
+            rView.GoToLine();
+            break;
+        case ToolCommand::DuplicateLine:
+            rView.DuplicateLines();
+            break;
+        case ToolCommand::DeleteLine:
+            rView.DeleteLines();
+            break;
+        case ToolCommand::SelectWord:
+            rView.SelectWordAtCaret();
+            break;
+        case ToolCommand::UpperCase:
+            rView.ChangeCase(code::CodeEditView::CaseKind::Upper);
+            break;
+        case ToolCommand::LowerCase:
+            rView.ChangeCase(code::CodeEditView::CaseKind::Lower);
+            break;
+        case ToolCommand::InvertCase:
+            rView.ChangeCase(code::CodeEditView::CaseKind::Invert);
+            break;
+        case ToolCommand::ToggleObserveMode:
+            rView.SetObserveMode(!rView.IsObserveMode());
+            Tell(rView.IsObserveMode() ? u"Observing this file: it cannot be changed from here."_ustr
+                                       : u"Observing stopped."_ustr);
+            break;
+    }
+    // The caret, the selection and the text may all have moved; Go To Line moves
+    // the caret alone, which is still what the status bar and the session keep.
+    if (m_aChangedHdl)
+        m_aChangedHdl();
+    return true;
+}
+
+bool EditorPanel::IsObserveMode() const
+{
+    // Showing() rather than CurrentContent(), which is not a const member: the
+    // status bar and the menu ask this while nothing is being changed.
+    const DocumentContent* pContent = Showing();
+    return pContent && pContent->mxView && pContent->mxView->IsObserveMode();
+}
+
+bool EditorPanel::CopyFileLocation(bool bWholePath)
+{
+    // An untitled tab has a file -- Scribe's own scratch file -- but copying that
+    // path would hand the user a filename they never chose and cannot use.
+    const OUString aUrl = CurrentUrl();
+    if (aUrl.isEmpty() || IsUntitledUrl(aUrl) || !aUrl.startsWith(u"file://"))
+        return false;
+
+    OUString aText;
+    if (bWholePath)
+    {
+        if (osl::FileBase::getSystemPathFromFileURL(aUrl, aText) != osl::FileBase::E_None
+            || aText.isEmpty())
+        {
+            Tell(u"Cannot read this tab's path."_ustr);
+            return false;
+        }
+    }
+    else
+        aText = DisplayName(aUrl);
+
+    weld::Widget* pParent = const_cast<EditorPanel*>(this)->DialogParent();
+    if (!pParent)
+        return false;
+    try
+    {
+        vcl::unohelper::TextDataObject::CopyStringTo(aText, pParent->get_clipboard());
+    }
+    catch (const uno::Exception& rException)
+    {
+        SAL_WARN("scribe", "cannot copy the file's name: " << rException.Message);
+        Tell(u"Cannot write to the clipboard."_ustr);
+        return false;
+    }
+    Tell(bWholePath ? u"File path copied"_ustr : u"File name copied"_ustr);
+    return true;
+}
+
+bool EditorPanel::OpenContainingFolder()
+{
+    const OUString aUrl = CurrentUrl();
+    const sal_Int32 nSlash = aUrl.lastIndexOf('/');
+    if (aUrl.isEmpty() || IsUntitledUrl(aUrl) || nSlash <= 0 || !aUrl.startsWith(u"file://"))
+        return false;
+
+    // The parent as a URL of its own, which is what the service wants: the unix
+    // implementation only takes the "it is a URL" branch when the string parses as
+    // an absolute URI reference (shell/source/unix/exec/shellexec.cxx:96), and
+    // URIS_ONLY is what says so without guessing.
+    const OUString aFolder = aUrl.copy(0, nSlash) + u"/";
+    try
+    {
+        auto xShell = css::system::SystemShellExecute::create(
+            comphelper::getProcessComponentContext());
+        xShell->execute(aFolder, OUString(), css::system::SystemShellExecuteFlags::URIS_ONLY);
+    }
+    catch (const uno::Exception& rException)
+    {
+        SAL_WARN("scribe", "cannot open " << aFolder << ": " << rException.Message);
+        Tell(u"Nothing here knows how to open this folder."_ustr);
+        return false;
+    }
+    return true;
+}
+
+void EditorPanel::SettingsChanged()
+{
+    for (auto& [nDocId, rContent] : maContents)
+    {
+        if (rContent.mxView)
+            rContent.mxView->SettingsChanged();
+        UpdateTabMark(nDocId, rContent); // the mark may have changed shape
+    }
+}
+
+void EditorPanel::SyncWithDocuments()
+{
+    if (!mxMDI)
+        return;
+    std::vector<int> aGone;
+    for (auto& [nDocId, rContent] : maContents)
+    {
+        const auto xDocument = DocumentOf(rContent.msUrl);
+        if (!xDocument.is())
+        {
+            aGone.push_back(nDocId);
+            continue;
+        }
+        UpdateTabMark(nDocId, rContent);
+        // Read again, or changed by something else: show what the document holds
+        // now.  The view asks the document for its lines; it never owns them.
+        if (rContent.mxView)
+            rContent.mxView->Refresh();
+    }
+    for (int nDocId : aGone)
+    {
+        maContents.erase(nDocId);
+        mxMDI->close_document(nDocId);
+    }
+
+    // The tabs were just re-read from the documents, so whatever the status bar
+    // says about them -- the language, the encoding, the caret -- is out of date
+    // whether the change came from typing, from a command or from a menu the shell
+    // does not even see (the Syntax and Encoding ones come through the document).
+    if (m_aChangedHdl)
+        m_aChangedHdl();
+}
+
+IMPL_LINK(EditorPanel, CloseRequestHdl, int, nDocId, void)
+{
+    CloseTabOf(nDocId, true);
+}
+
+IMPL_LINK_NOARG(EditorPanel, CurrentDocumentHdl, int, void)
+{
+    if (m_aChangedHdl)
+        m_aChangedHdl();
+}
+}
+
+/* vim:set shiftwidth=4 softtabstop=4 expandtab cinoptions=b1,g0,N-s cinkeys+=0=break: */

@@ -685,6 +685,36 @@
           <value>LibreStudio Code</value>
         </prop>
       </node>
+      <!-- "Scribe", the text editor: same shape, its own command labels in
+           Office.UI.ScribeCommands and its own strips under
+           share/config/soffice.cfg/modules/Scribe/.  framework's
+           ModuleManager::identify() finds a module *only* by matching the
+           service name the model reports against a node like this one, so this
+           is what makes scribe::DocShell's
+           SetDocumentServiceName("com.sun.star.scribe.TextDocument") mean
+           anything. -->
+      <node oor:name="com.sun.star.scribe.TextDocument" oor:op="replace">
+        <prop oor:name="ooSetupFactoryDocumentService" oor:finalized="true"/>
+        <prop oor:name="ooSetupFactoryActualFilter" oor:finalized="true"/>
+        <prop oor:name="ooSetupFactoryActualTemplateFilter" oor:finalized="true"/>
+        <prop oor:name="ooSetupFactoryDefaultFilter" oor:finalized="true"/>
+        <prop oor:name="ooSetupFactoryEmptyDocumentURL" oor:finalized="true"/>
+        <prop oor:name="ooSetupFactoryCommandConfigRef">
+          <value>ScribeCommands</value>
+        </prop>
+        <prop oor:name="ooSetupFactoryShortName">
+          <value>Scribe</value>
+        </prop>
+        <prop oor:name="ooSetupFactoryWindowStateConfigRef">
+          <value>ScribeWindowState</value>
+        </prop>
+        <prop oor:name="ooSetupFactoryCmdCategoryConfigRef">
+          <value>GenericCategories</value>
+        </prop>
+        <prop oor:name="ooSetupFactoryUIName">
+          <value>LibreStudio Scribe</value>
+        </prop>
+      </node>
       <node oor:name="com.sun.star.frame.StartModule" oor:op="replace" install:module="start">
         <prop oor:name="ooSetupFactoryDocumentService" oor:finalized="true"/>
         <prop oor:name="ooSetupFactoryActualFilter" oor:finalized="true"/>

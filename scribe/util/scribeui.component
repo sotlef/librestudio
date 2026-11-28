@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ * This file is part of the LibreStudio project.
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/.
+ -->
+
+<!-- The parts of "Scribe" that the running application cannot hold inside
+     itself: the two sub-menus whose items are a table rather than a list in
+     menubar.xml.  A popup-menu controller is instantiated by the framework by
+     name through the service manager (MenuBarManager::CreatePopupMenuController),
+     which means it has to be a component a registry knows and a library it can
+     load, not an object of the executable.  Same reason "Code" has
+     code/util/codesidebar.component for its own two. -->
+<component loader="com.sun.star.loader.SharedLibrary" environment="@CPPU_ENV@"
+    xmlns="http://openoffice.org/2010/uno-components">
+  <implementation name="com.sun.star.comp.scribe.LanguageMenuController"
+      constructor="com_sun_star_comp_scribe_LanguageMenuController_get_implementation">
+    <service name="com.sun.star.frame.PopupMenuController"/>
+  </implementation>
+  <implementation name="com.sun.star.comp.scribe.EncodingMenuController"
+      constructor="com_sun_star_comp_scribe_EncodingMenuController_get_implementation">
+    <service name="com.sun.star.frame.PopupMenuController"/>
+  </implementation>
+</component>

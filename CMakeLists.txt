@@ -1438,6 +1438,12 @@ librestudio_add_module(sw)
 # static lib vcl/CMakeLists.txt defines for its own workbench programs.
 add_subdirectory(code)
 
+# "Scribe" -- a text editor with tabs, on the editor and the
+# com.sun.star.code.* services "Code" draws its documents with, around a shell
+# of its own (scribe/CMakeLists.txt).  After code/ because it links the codeedit
+# library and treats codeservices and Code's .ui files as runtime assets.
+add_subdirectory(scribe)
+
 # cppuhelper is added last: it consumes the comprehensive header variants of
 # udkapi, offapi and its own private registry, all of which have to be declared
 # before it.

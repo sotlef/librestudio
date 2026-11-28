@@ -1,0 +1,738 @@
+/* -*- Mode: C++; tab-width: 4; indent-tabs-mode: nil; c-basic-offset: 4 -*- */
+/*
+ * This file is part of the LibreStudio project.
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/.
+ */
+
+#include "scribeviewshell.hxx"
+
+#include "appstate.hxx"
+#include "editpanel.hxx"
+#include "macrodialogs.hxx" // the Save Recording and Manage Macros dialogs
+#include "macromanager.hxx" // the commands a macro is made of
+#include "runmanager.hxx"
+#include "runoutputwindow.hxx" // the Output pane the commands' printout goes to
+#include "scribedocshell.hxx" // the model this view registers itself with
+#include "session.hxx"
+#include "store.hxx"
+
+// The encoding table, for the chooser below: the same table a document is read
+// with, so that the dialog cannot offer an encoding nothing can write.
+#include "encoding.hxx"
+
+#include <com/sun/star/ui/dialogs/ExecutableDialogResults.hpp>
+#include <com/sun/star/ui/dialogs/FilePicker.hpp>
+#include <com/sun/star/ui/dialogs/TemplateDescription.hpp>
+#include <com/sun/star/ui/dialogs/XFilePicker3.hpp>
+#include <comphelper/processfactory.hxx>
+#include <osl/file.hxx>
+#include <sal/log.hxx>
+#include <sfx2/bindings.hxx>
+#include <sfx2/dispatch.hxx>
+#include <sfx2/frame.hxx>
+#include <sfx2/msg.hxx>
+#include <sfx2/objface.hxx>
+#include <sfx2/request.hxx>
+#include <sfx2/sfxsids.hrc>
+#include <sfx2/viewfrm.hxx>
+#include <svl/eitem.hxx>
+#include <svl/stritem.hxx>
+#include <vcl/svapp.hxx>
+#include <vcl/weld/Builder.hxx>
+#include <vcl/weld/ComboBox.hxx>
+#include <vcl/weld/Dialog.hxx>
+#include <vcl/weld/Label.hxx>
+#include <vcl/weld/Widget.hxx>
+#include <vcl/weld/Window.hxx>
+
+#include <scribeids.hxx>
+
+// See scribedocshell.cxx for why this is needed.
+extern SFX2_DLLPUBLIC constinit const SfxType0 aSfxVoidItem_Impl;
+
+#ifdef _WIN32
+// PE needs a definition of this one in the importing image; SFX_TYPEMAP makes
+// the generated slot header provide it, the way basctl's typemap.cxx does.
+#define SFX_TYPEMAP
+#endif
+#define ShellClass_scribe_Shell
+#include <scribeslots.hxx>
+
+namespace css = com::sun::star;
+using namespace css;
+
+namespace scribe
+{
+Shell* Shell::spInstance = nullptr;
+
+// What makes FrameLoader able to build the view at all: a factory, registered
+// under SCRIBE_INTERFACE_VIEWSH (scribe::Shell::RegisterFactory in
+// scribeapp.cxx), that news one up for the frame it is loading.  "Default" is the
+// name of the one view a model with a single kind of view has -- the same string
+// basctl and "Code" pass -- and the braces are the macro's own InitFactory body,
+// which is what registers the view with the object shell's factory.
+SFX_IMPL_NAMED_VIEWFACTORY(Shell, "Default")
+{
+    SFX_VIEW_REGISTRATION(DocShell);
+}
+
+SFX_IMPL_INTERFACE(scribe_Shell, SfxViewShell)
+
+void scribe_Shell::InitInterface_Impl()
+{
+    // The Output pane under the editor (scribe/source/runoutputwindow.cxx).  This is
+    // the call that lets a view frame of this shell have one at all; "Code" makes it
+    // for its own dock (code/source/codeviewshell.cxx) and starmath for its command
+    // window, and scribeapp.cxx turns it on once for the application.
+    //
+    // The status bar still belongs to the object shell's interface
+    // (scribedocshell.cxx), and there is still no sidebar.
+    GetStaticInterface()->RegisterChildWindow(
+        RunOutputChildWindow::GetChildWindowId());
+}
+
+Shell* Shell::Current() { return spInstance; }
+
+Shell::Shell(SfxViewFrame& rFrame, SfxViewShell* /*pOldSh*/)
+    : SfxViewShell(rFrame, SfxViewShellFlags::NO_NEWWINDOW)
+{
+    InitPanels();
+    spInstance = this;
+
+    // The panel does the tab work on the main thread and reports back here: the
+    // status bar's text, the name a document has to get to be saved, and the
+    // fact that something changed.
+    mxPanel->SetMessageHandler([this](const OUString& rMessage) { SetStatusMessage(rMessage); });
+    mxPanel->SetAskForNameHandler([this] { return PickSaveAsName(); });
+    mxPanel->SetChangedHandler([this] { StateChanged(); });
+
+    // Started here rather than by the application: the timer writes into the
+    // profile, so it must not run before the window it reads the tabs from
+    // exists, nor after it is gone.
+    mxSession = std::make_unique<SessionKeeper>(*mxPanel);
+    mxSession->Start();
+}
+
+Shell::~Shell()
+{
+    if (spInstance == this)
+        spInstance = nullptr;
+    // Stop the printout's timer and wait for the command the user started, if any is
+    // still running: its pane is going away with this window, and a thread handing
+    // lines to an application that is on its way out is the one thing a quit should not
+    // end up doing.  RunProcess polls the flag Shutdown raises, so the wait is bounded
+    // by that poll (200 ms) and not by how long the program wants to run.
+    RunManager::Get().Shutdown();
+    // No callbacks into this shell from here on: the panel is the one that
+    // calls them, and it is going away next.
+    if (mxPanel)
+    {
+        mxPanel->SetChangedHandler(nullptr);
+        mxPanel->SetMessageHandler(nullptr);
+        mxPanel->SetAskForNameHandler(nullptr);
+    }
+    // Last write, while the tabs it reads are still there: quitting, closing the
+    // window and the application's own shutdown all end here.
+    if (mxSession)
+        mxSession->WriteNow();
+    mxSession.reset();
+    SetWindow(nullptr);
+    mxPanel.disposeAndClear();}
+
+void Shell::InitPanels()
+{
+    vcl::Window& rContentWindow = GetViewFrame().GetWindow();
+
+    // The tab strip is a child of the frame's content window and is what
+    // SetWindow() registers, not the content window itself -- code/source/
+    // codeviewshell.cxx's InitPanels has the long version of why (in short:
+    // SfxViewFrame only runs its resize/border layout when a view shell has a
+    // window, and it lays *that* out inside the content area, so a LEFT/TOP
+    // dock never ends up under the editor).
+    mxPanel = VclPtr<EditorPanel>::Create(&rContentWindow);
+    mxPanel->Show();
+    SetWindow(mxPanel.get());
+    mxPanel->SetPosSizePixel(Point(0, 0), rContentWindow.GetOutputSizePixel());
+}
+
+void Shell::SetStatusMessage(const OUString& rMessage)
+{
+    msMessage = rMessage;
+    GetViewFrame().GetBindings().Invalidate(SID_SCRIBE_STATUS_LANGUAGE);
+}
+
+void Shell::StateChanged()
+{
+    // For the Syntax and Encoding sub-menus, which are filled by components that
+    // cannot reach this window: they ask the document of the tab that is showing,
+    // and this is where "showing" is decided.
+    SetCurrentTabUrl(mxPanel ? mxPanel->CurrentUrl() : OUString());
+
+    auto& rBindings = GetViewFrame().GetBindings();
+    rBindings.Invalidate(SID_SCRIBE_STATUS_LANGUAGE);
+    rBindings.Invalidate(SID_SCRIBE_STATUS_SIZE);
+    rBindings.Invalidate(SID_SCRIBE_STATUS_POSITION);
+    rBindings.Invalidate(SID_SCRIBE_STATUS_LINEENDING);
+    rBindings.Invalidate(SID_SCRIBE_STATUS_ENCODING);
+    rBindings.Invalidate(SID_SAVEDOC);
+    rBindings.Invalidate(SID_SCRIBE_SAVEAS);
+    rBindings.Invalidate(SID_SCRIBE_SAVEALL);
+    rBindings.Invalidate(SID_SCRIBE_RELOAD);
+    rBindings.Invalidate(SID_SCRIBE_CLOSETAB);
+    rBindings.Invalidate(SID_SCRIBE_CLOSEALLTABS);
+    rBindings.Invalidate(SID_SCRIBE_NEXTTAB);
+    rBindings.Invalidate(SID_SCRIBE_PREVIOUS_TAB);
+    mxSession->Changed();
+}
+
+sal_Int32 Shell::ShowFiles(const std::vector<OUString>& rUrls)
+{
+    sal_Int32 nFailed = 0;
+    for (const OUString& rUrl : rUrls)
+    {
+        if (rUrl.isEmpty())
+            continue;
+        if (!mxPanel->ShowDocument(rUrl))
+            ++nFailed;
+        else
+        {
+            msMessage.clear(); // showing a tab is its own answer
+            NoteFolder(rUrl);
+        }
+    }
+    mxPanel->FocusEditor();
+    return nFailed;
+}
+
+OUString Shell::PickReopenEncoding()
+{
+    weld::Widget* pParent = mxPanel ? mxPanel->DialogParent() : nullptr;
+    if (!pParent)
+        return OUString();
+
+    const OUString aCurrent = mxPanel->CurrentEncoding();
+    std::unique_ptr<weld::Builder> xBuilder(
+        Application::CreateBuilder(pParent, u"scribe/ui/encodingdialog.ui"_ustr));
+    std::unique_ptr<weld::Dialog> xDialog(xBuilder->weld_dialog(u"ReopenEncodingDialog"_ustr));
+    std::unique_ptr<weld::ComboBox> xList(xBuilder->weld_combo_box(u"encodings"_ustr));
+
+    // The name is the item's id, so what comes back is one of the names a document
+    // answers with -- no table of translations to keep in step with the other two.
+    // The encoding the file was read as is named in its own line: it is the one
+    // being moved away from, and the one most worth a second look.
+    for (const codeservices::TextEncodingInfo& rInfo : codeservices::TextEncodings())
+    {
+        const OUString aLabel = rInfo.aName == aCurrent
+                                    ? rInfo.aLabel + u"  ("_ustr + rInfo.aName + u")"_ustr
+                                    : rInfo.aLabel;
+        xList->append(rInfo.aName, aLabel);
+    }
+    if (!aCurrent.isEmpty())
+        xList->set_active_id(aCurrent);
+    xList->grab_focus();
+
+    if (xDialog->run() != RET_OK)
+        return OUString();
+    return xList->get_active_id();
+}
+
+OUString Shell::RunWorkingDirectory() const
+{
+    const OUString aUrl = mxPanel ? mxPanel->CurrentUrl() : OUString();
+    // A tab with a file of its own runs the command where its own file is, which is
+    // what makes "git status" and "make" mean what the user means by them.  An untitled
+    // tab has only the scratch file Scribe keeps it in -- a directory of the user's
+    // profile is no one's idea of where to run something, so it gets no opinion and the
+    // program starts wherever Scribe itself did.
+    if (aUrl.isEmpty() || IsUntitledUrl(aUrl) || !aUrl.startsWith(u"file://"))
+        return OUString();
+    const sal_Int32 nSlash = aUrl.lastIndexOf('/');
+    return nSlash > 0 ? aUrl.copy(0, nSlash) : OUString();
+}
+
+OUString Shell::PickRunCommand()
+{
+    weld::Widget* pParent = mxPanel ? mxPanel->DialogParent() : nullptr;
+    if (!pParent)
+        return OUString();
+
+    std::unique_ptr<weld::Builder> xBuilder(
+        Application::CreateBuilder(pParent, u"scribe/ui/rundialog.ui"_ustr));
+    std::unique_ptr<weld::Dialog> xDialog(xBuilder->weld_dialog(u"RunCommandDialog"_ustr));
+    std::unique_ptr<weld::Label> xWhere(xBuilder->weld_label(u"where"_ustr));
+    std::unique_ptr<weld::ComboBox> xCommand(xBuilder->weld_combo_box(u"command"_ustr));
+
+    // Said before it runs rather than written afterwards into a printout: the answer to
+    // "why did that find nothing?" is nearly always that it ran somewhere else.
+    const OUString aFolder = RunWorkingDirectory();
+    OUString aFolderText;
+    if (aFolder.isEmpty())
+        aFolderText = u"The command runs wherever Scribe itself was started from."_ustr;
+    else
+    {
+        OUString aPath;
+        if (osl::FileBase::getSystemPathFromFileURL(aFolder, aPath) != osl::FileBase::E_None)
+            aPath = aFolder;
+        aFolderText = u"The command runs in: "_ustr + aPath;
+    }
+    xWhere->set_label(aFolderText);
+
+    // Newest first, which is what RunManager keeps them in, and the last one already in
+    // the entry: the command a user wants next is a variant of the one they just ran,
+    // and retyping a compiler invocation is the work the history is here to save.
+    for (const OUString& rCommand : RunManager::Get().History())
+        xCommand->append_text(rCommand);
+    const OUString aLast = RunManager::Get().LastCommandLine();
+    if (!aLast.isEmpty())
+        xCommand->set_entry_text(aLast);
+    xCommand->grab_focus();
+
+    // No Enter handler of its own: the dialog's OK button is its default widget, so the
+    // entry's Enter already means run.
+    if (xDialog->run() != RET_OK)
+        return OUString();
+    return xCommand->get_active_text().trim();
+}
+
+void Shell::StartRun(const OUString& rCommandLine)
+{
+    // The pane first, every time -- including when it is already open, which costs
+    // nothing.  A command whose printout goes where the user cannot see is
+    // indistinguishable from a command that did nothing, and "Run" that looks like
+    // nothing happened is the one answer this command must not give.
+    SfxViewFrame& rFrame = GetViewFrame();
+    rFrame.ShowChildWindow(RunOutputChildWindow::GetChildWindowId());
+    rFrame.GetBindings().Invalidate(SID_SCRIBE_RUN_OUTPUT);
+
+    if (!RunManager::Get().Start(rCommandLine, RunWorkingDirectory()))
+    {
+        SetStatusMessage(
+            u"Another command is still running -- its printing is in the Output pane."_ustr);
+        return;
+    }
+    // The pane itself says what is running, so the status bar only says that there is
+    // something to look at; the printout's own last line is the answer to the question
+    // the user actually asked.  Asked through the one writer of it, because the
+    // field that held the last sentence is the one that now says the language.
+    SetStatusMessage(OUString());
+}
+
+void Shell::NoteFolder(const OUString& rUrl)
+{
+    if (rUrl.isEmpty() || IsUntitledUrl(rUrl) || !rUrl.startsWith(u"file://"))
+        return;
+    const sal_Int32 nSlash = rUrl.lastIndexOf('/');
+    if (nSlash > 0)
+        msLastFolder = rUrl.copy(0, nSlash);
+}
+
+std::vector<OUString> Shell::PickOpenFiles()
+{
+    std::vector<OUString> aFiles;
+    try
+    {
+        auto xPicker = ui::dialogs::FilePicker::createWithMode(
+            comphelper::getProcessComponentContext(),
+            ui::dialogs::TemplateDescription::FILEOPEN_SIMPLE);
+        xPicker->setTitle(u"Open"_ustr);
+        // A tabbed text editor opens several files in one go, so the dialog has to
+        // allow it
+        xPicker->setMultiSelectionMode(true);
+        if (!msLastFolder.isEmpty())
+            xPicker->setDisplayDirectory(msLastFolder);
+        if (xPicker->execute() != ui::dialogs::ExecutableDialogResults::OK)
+            return aFiles;
+        for (const OUString& rUrl : xPicker->getSelectedFiles())
+            aFiles.push_back(rUrl);
+    }
+    catch (const uno::Exception& rException)
+    {
+        SetStatusMessage(u"Cannot ask for a file: "_ustr + rException.Message);
+    }
+    return aFiles;
+}
+
+OUString Shell::PickSaveAsName()
+{
+    const OUString aCurrent = mxPanel->CurrentUrl();
+    const bool bUntitled = aCurrent.isEmpty() || IsUntitledUrl(aCurrent);
+    try
+    {
+        auto xPicker = ui::dialogs::FilePicker::createWithMode(
+            comphelper::getProcessComponentContext(),
+            ui::dialogs::TemplateDescription::FILESAVE_SIMPLE);
+        xPicker->setTitle(u"Save As"_ustr);
+        // The name the tab shows is the name to start from, "New 1" and all -- a
+        // Save As that opened with an empty name field would make the user type
+        // again what the tab already says.
+        if (!bUntitled)
+        {
+            xPicker->setDisplayDirectory(aCurrent.copy(0, aCurrent.lastIndexOf('/')));
+            xPicker->setDefaultName(EditorPanel::DisplayName(aCurrent));
+        }
+        else if (!msLastFolder.isEmpty())
+        {
+            xPicker->setDisplayDirectory(msLastFolder);
+            xPicker->setDefaultName(u"New.txt"_ustr);
+        }
+        if (xPicker->execute() != ui::dialogs::ExecutableDialogResults::OK)
+            return OUString();
+        const uno::Sequence<OUString> aFiles = xPicker->getSelectedFiles();
+        if (!aFiles.hasElements())
+            return OUString();
+        // Where the user just wrote is where the next dialog should start,
+        // whoever asked: Save As and the question Save asks of an unnamed
+        // document both come through here.
+        NoteFolder(aFiles[0]);
+        return aFiles[0];
+    }
+    catch (const uno::Exception& rException)
+    {
+        SetStatusMessage(u"Cannot ask for a name: "_ustr + rException.Message);
+    }
+    return OUString();
+}
+
+void Shell::Execute(SfxRequest& rReq)
+{
+    switch (rReq.GetSlot())
+    {
+        case SID_SCRIBE_NEWFILE:
+            mxPanel->NewUntitled();
+            break;
+        case SID_SCRIBE_OPENFILE:
+        {
+            const std::vector<OUString> aFiles = PickOpenFiles();
+            if (const sal_Int32 nFailed = ShowFiles(aFiles))
+                SetStatusMessage(OUString::number(nFailed)
+                                 + (nFailed == 1 ? u" file cannot be opened"_ustr
+                                                 : u" files cannot be opened"_ustr));
+            break;
+        }
+        case SID_SAVEDOC:
+            // The office's own .uno:Save, answered here rather than by the
+            // model, which has nothing to save.  An untitled tab turns it into
+            // Save As (the panel asks its name through PickSaveAsName).
+            mxPanel->SaveCurrentDocument();
+            break;
+        case SID_SCRIBE_SAVEAS:
+        {
+            const OUString aUrl = PickSaveAsName();
+            if (!aUrl.isEmpty() && mxPanel->SaveCurrentDocumentAs(aUrl))
+                NoteFolder(aUrl);
+            break;
+        }
+        case SID_SCRIBE_SAVEALL:
+            if (mxPanel->SaveAllDocuments() < 0)
+                SetStatusMessage(u"Not every document could be saved."_ustr);
+            break;
+        case SID_SCRIBE_RELOAD:
+            mxPanel->ReloadCurrentDocument();
+            break;
+        case SID_SCRIBE_REOPEN_ENCODING:
+        {
+            // Asked for the encoding, then handed to the tab: the document is the
+            // one that reads the file, and it tells the view and the session what
+            // it decided, so this only carries the answer.
+            const OUString aEncoding = PickReopenEncoding();
+            if (!aEncoding.isEmpty())
+                mxPanel->ReopenCurrentAs(aEncoding);
+            break;
+        }
+        case SID_SCRIBE_CLOSETAB:
+            mxPanel->CloseCurrentTab();
+            break;
+        case SID_SCRIBE_CLOSEALLTABS:
+            mxPanel->CloseAllTabs();
+            break;
+        case SID_SCRIBE_NEXTTAB:
+            mxPanel->ShowAdjacentTab(true);
+            break;
+        case SID_SCRIBE_PREVIOUS_TAB:
+            mxPanel->ShowAdjacentTab(false);
+            break;
+        case SID_SCRIBE_GOTOLINE:
+            mxPanel->DoToolCommand(ToolCommand::GoToLine);
+            break;
+        case SID_SCRIBE_DUPLICATELINE:
+            mxPanel->DoToolCommand(ToolCommand::DuplicateLine);
+            break;
+        case SID_SCRIBE_DELETELINE:
+            mxPanel->DoToolCommand(ToolCommand::DeleteLine);
+            break;
+        case SID_SCRIBE_SELECTWORD:
+            mxPanel->DoToolCommand(ToolCommand::SelectWord);
+            break;
+        case SID_SCRIBE_UPPERCASE:
+            mxPanel->DoToolCommand(ToolCommand::UpperCase);
+            break;
+        case SID_SCRIBE_LOWERCASE:
+            mxPanel->DoToolCommand(ToolCommand::LowerCase);
+            break;
+        case SID_SCRIBE_INVERTCASE:
+            mxPanel->DoToolCommand(ToolCommand::InvertCase);
+            break;
+        case SID_SCRIBE_OBSERVMODE:
+            // The item's check mark follows the view's own flag, which StateChanged
+            // below has just invalidated -- so this is the toggle and nothing else.
+            mxPanel->DoToolCommand(ToolCommand::ToggleObserveMode);
+            break;
+        case SID_SCRIBE_COPYFILEPATH:
+            mxPanel->CopyFileLocation(true);
+            break;
+        case SID_SCRIBE_COPYFILENAME:
+            mxPanel->CopyFileLocation(false);
+            break;
+        case SID_SCRIBE_OPENFILEDIR:
+            mxPanel->OpenContainingFolder();
+            break;
+        case SID_SCRIBE_RUN:
+        case SID_SCRIBE_RETRUN:
+        {
+            // Run asks; Run Again uses the command the last one used.  Both end in the
+            // same body, because the second is the same work with the answer already
+            // known -- and it has to be the same body or the two start meaning
+            // different things the first time one of them is changed.
+            const OUString aCommand = rReq.GetSlot() == SID_SCRIBE_RUN
+                                          ? PickRunCommand()
+                                          : RunManager::Get().LastCommandLine();
+            if (!aCommand.isEmpty())
+                StartRun(aCommand);
+            break;
+        }
+        case SID_SCRIBE_RUN_OUTPUT:
+            // The pane's own show/hide, asked of the view frame, which is the one that
+            // owns where a child window sits.  Nothing else to do: the printout lives in
+            // RunManager rather than in the pane, so hiding it costs nothing.
+            GetViewFrame().ToggleChildWindow(RunOutputChildWindow::GetChildWindowId());
+            GetViewFrame().GetBindings().Invalidate(SID_SCRIBE_RUN_OUTPUT);
+            break;
+        case SID_SCRIBE_MACRO_RECORD:
+        {
+            // One command for both halves, and it says which half it just did --
+            // the tick in the menu is too small a signal to trust while the user is
+            // busy doing the commands they are recording.
+            MacroManager& rMacros = MacroManager::Get();
+            if (rMacros.IsRecording())
+            {
+                const sal_Int32 nSteps = rMacros.StopRecording();
+                SetStatusMessage(nSteps == 0
+                                     ? u"Recording stopped -- nothing was asked for while it was on."_ustr
+                                     : OUString::number(nSteps)
+                                           + u" commands recorded: Ctrl+Shift+P replays them, "
+                                             "Ctrl+Shift+M keeps them."_ustr);
+            }
+            else if (rMacros.IsPlaying())
+                SetStatusMessage(
+                    u"A macro is being replayed -- there is nothing to record on top of it."_ustr);
+            else if (!rMacros.StartRecording(GetViewFrame()))
+                SetStatusMessage(u"Recording cannot start in this window."_ustr);
+            else
+                SetStatusMessage(u"Recording commands.  What you type into the text is not a "
+                                 "command and is not recorded; Ctrl+Shift+R again stops it."_ustr);
+            GetViewFrame().GetBindings().Invalidate(SID_SCRIBE_MACRO_RECORD);
+            break;
+        }
+        case SID_SCRIBE_MACRO_PLAY:
+        {
+            OUString aError;
+            const sal_Int32 nPlayed
+                = MacroManager::Get().Play(GetViewFrame(), MacroManager::Get().Last(), aError);
+            if (!aError.isEmpty())
+                SetStatusMessage(aError);
+            else if (nPlayed == 0)
+                SetStatusMessage(u"Nothing to replay yet -- record the commands first."_ustr);
+            else
+                SetStatusMessage(u"Replayed "_ustr + OUString::number(nPlayed) + u" commands."_ustr);
+            break;
+        }
+        case SID_SCRIBE_MACRO_SAVE:
+        {
+            const OUString aName
+                = PickMacroName(mxPanel ? mxPanel->DialogParent() : nullptr,
+                                sal_Int32(MacroManager::Get().Last().size()));
+            if (aName.isEmpty())
+                break;
+            MacroManager::Get().SaveMacro(aName, MacroManager::Get().Last());
+            SetStatusMessage(u"Macro ""_ustr + aName + u"" is saved -- Macros > Manage Macros runs "
+                             "it, in any session."_ustr);
+            break;
+        }
+        case SID_SCRIBE_MACRO_MANAGE:
+        {
+            const OUString aName = ManageMacros(mxPanel ? mxPanel->DialogParent() : nullptr);
+            if (aName.isEmpty())
+                break;
+            // The dialog has closed and gone by now: a command replayed while a
+            // dialog of its own is open is work the user cannot see happen.
+            const std::vector<MacroStep>* pSteps = nullptr;
+            for (const Macro& rMacro : MacroManager::Get().Macros())
+                if (rMacro.aName == aName)
+                    pSteps = &rMacro.aSteps;
+            if (!pSteps)
+                break;
+            OUString aError;
+            const sal_Int32 nPlayed = MacroManager::Get().Play(GetViewFrame(), *pSteps, aError);
+            if (!aError.isEmpty())
+                SetStatusMessage(aError);
+            else
+                SetStatusMessage(aName + u": "_ustr + OUString::number(nPlayed)
+                                 + u" commands."_ustr);
+            break;
+        }
+        case SID_COPY:
+            mxPanel->DoEditCommand(EditCommand::Copy);
+            break;
+        case SID_CUT:
+            mxPanel->DoEditCommand(EditCommand::Cut);
+            break;
+        case SID_PASTE:
+            mxPanel->DoEditCommand(EditCommand::Paste);
+            break;
+        case SID_UNDO:
+            mxPanel->DoEditCommand(EditCommand::Undo);
+            break;
+        case SID_REDO:
+            mxPanel->DoEditCommand(EditCommand::Redo);
+            break;
+        case SID_SELECTALL:
+            mxPanel->DoEditCommand(EditCommand::SelectAll);
+            break;
+        default:
+            SAL_WARN("scribe", "unhandled command: " << rReq.GetSlot());
+            break;
+    }
+
+    rReq.Done();
+
+    // Wherever the command left the tabs, that is what the status bar and the
+    // session have to follow.
+    StateChanged();
+}
+
+void Shell::GetState(SfxItemSet& rSet)
+{
+    const sal_Int32 nTabs = mxPanel ? mxPanel->TabCount() : 0;
+    const OUString aUrl = mxPanel ? mxPanel->CurrentUrl() : OUString();
+
+    // Everything that works on the tab that is showing needs a tab; Reload also
+    // needs that tab to have a file of its own.
+    static const sal_uInt16 aNeedTab[]
+        = { SID_SAVEDOC, SID_SCRIBE_SAVEAS,      SID_SCRIBE_RELOAD,      SID_SCRIBE_CLOSETAB,
+            SID_SCRIBE_CLOSEALLTABS, SID_SCRIBE_NEXTTAB, SID_SCRIBE_PREVIOUS_TAB,
+            SID_SCRIBE_REOPEN_ENCODING,      SID_SCRIBE_GOTOLINE,
+            SID_SCRIBE_DUPLICATELINE,        SID_SCRIBE_DELETELINE,
+            SID_SCRIBE_SELECTWORD,           SID_SCRIBE_UPPERCASE,
+            SID_SCRIBE_LOWERCASE,            SID_SCRIBE_INVERTCASE,
+            SID_SCRIBE_OBSERVMODE,           SID_SCRIBE_COPYFILEPATH,
+            SID_SCRIBE_COPYFILENAME,         SID_SCRIBE_OPENFILEDIR };
+    for (sal_uInt16 nSlot : aNeedTab)
+        if (rSet.GetItemState(nSlot, false) != SfxItemState::UNKNOWN && nTabs == 0)
+            rSet.DisableItem(nSlot);
+    // Reading the file again -- as it is, or as another encoding -- needs a tab
+    // that has a file of its own; a new document has only the bytes Scribe writes.
+    static const sal_uInt16 aNeedFile[] = { SID_SCRIBE_RELOAD, SID_SCRIBE_REOPEN_ENCODING,
+                                            SID_SCRIBE_COPYFILEPATH, SID_SCRIBE_COPYFILENAME,
+                                            SID_SCRIBE_OPENFILEDIR };
+    for (sal_uInt16 nSlot : aNeedFile)
+        if (rSet.GetItemState(nSlot, false) != SfxItemState::UNKNOWN
+            && (nTabs == 0 || IsUntitledUrl(aUrl)))
+            rSet.DisableItem(nSlot);
+    // In observe mode the text cannot change, and a command that would change it is
+    // greyed rather than left to refuse when clicked: the greyed item and the
+    // "cannot type here" of the status bar have to agree, or the user cannot tell a
+    // disabled command from a broken editor.
+    const bool bObserving = nTabs != 0 && mxPanel->IsObserveMode();
+    static const sal_uInt16 aNeedEditing[] = { SID_SAVEDOC,  SID_SCRIBE_SAVEAS,
+                                               SID_SCRIBE_SAVEALL, SID_SCRIBE_DUPLICATELINE,
+                                               SID_SCRIBE_DELETELINE, SID_SCRIBE_UPPERCASE,
+                                               SID_SCRIBE_LOWERCASE, SID_SCRIBE_INVERTCASE };
+    for (sal_uInt16 nSlot : aNeedEditing)
+        if (bObserving && rSet.GetItemState(nSlot, false) != SfxItemState::UNKNOWN)
+            rSet.DisableItem(nSlot);
+    // The tick is the only way to see, before clicking, that the tab is being
+    // observed; the status bar says it too, in the same word, after the language
+    // (EditorPanel::LanguageText).
+    if (rSet.GetItemState(SID_SCRIBE_OBSERVMODE, false) != SfxItemState::UNKNOWN)
+        rSet.Put(SfxBoolItem(SID_SCRIBE_OBSERVMODE, bObserving));
+    if (rSet.GetItemState(SID_SCRIBE_NEXTTAB, false) != SfxItemState::UNKNOWN
+        || rSet.GetItemState(SID_SCRIBE_PREVIOUS_TAB, false) != SfxItemState::UNKNOWN)
+    {
+        if (nTabs < 2)
+        {
+            rSet.DisableItem(SID_SCRIBE_NEXTTAB);
+            rSet.DisableItem(SID_SCRIBE_PREVIOUS_TAB);
+        }
+    }
+    // Save All has something to write only when a tab has a file behind it; the
+    // untitled ones still need the user to name them, which is what the command
+    // says when it runs.
+    if (rSet.GetItemState(SID_SCRIBE_SAVEALL, false) != SfxItemState::UNKNOWN)
+    {
+        bool bSaveable = false;
+        for (const TabState& rTab : mxPanel->TabStates())
+            if (!rTab.bUntitled)
+                bSaveable = true;
+        if (!bSaveable)
+            rSet.DisableItem(SID_SCRIBE_SAVEALL);
+    }
+
+    // Run Again has nothing to do again until something has been run.  Run itself needs
+    // no tab -- a command does not require a document to exist -- and so is never
+    // greyed out for the reasons the list above greys things for.
+    if (rSet.GetItemState(SID_SCRIBE_RETRUN, false) != SfxItemState::UNKNOWN
+        && RunManager::Get().LastCommandLine().isEmpty())
+        rSet.DisableItem(SID_SCRIBE_RETRUN);
+    // The tick on Run > Output is the pane's own state, and the view frame is the one
+    // that knows where its child windows are (starmath answers its command window's
+    // state the same way).
+    if (rSet.GetItemState(SID_SCRIBE_RUN_OUTPUT, false) != SfxItemState::UNKNOWN)
+    {
+        bool bVisible = false;
+        if (SfxChildWindow* pPane
+            = GetViewFrame().GetChildWindow(RunOutputChildWindow::GetChildWindowId()))
+            bVisible = pPane->IsVisible();
+        rSet.Put(SfxBoolItem(SID_SCRIBE_RUN_OUTPUT, bVisible));
+    }
+
+    // Macros.  None of them needs a tab: the recorder catches commands wherever
+    // they land, and a macro is a list of commands rather than work on one document.
+    // The tick is what tells a user whether a recording is running while they are
+    // busy doing it, and the two items that work on the last recording have nothing
+    // to work on until there is one -- greyed, rather than answering "nothing to
+    // replay" only after being clicked.
+    if (rSet.GetItemState(SID_SCRIBE_MACRO_RECORD, false) != SfxItemState::UNKNOWN)
+        rSet.Put(SfxBoolItem(SID_SCRIBE_MACRO_RECORD, MacroManager::Get().IsRecording()));
+    const bool bHaveRecording = !MacroManager::Get().Last().empty();
+    if (!bHaveRecording)
+    {
+        if (rSet.GetItemState(SID_SCRIBE_MACRO_PLAY, false) != SfxItemState::UNKNOWN)
+            rSet.DisableItem(SID_SCRIBE_MACRO_PLAY);
+        if (rSet.GetItemState(SID_SCRIBE_MACRO_SAVE, false) != SfxItemState::UNKNOWN)
+            rSet.DisableItem(SID_SCRIBE_MACRO_SAVE);
+    }
+
+    // The five fields, left to right, the way the original fills its own.  The
+    // first says what the text is read as, or -- while it stands -- the last
+    // thing this window had to say about a command: the original's language
+    // field is the bar's free room, which is what makes it the place a sentence
+    // can stand without pushing the rest of them along.
+    if (rSet.GetItemState(SID_SCRIBE_STATUS_LANGUAGE, false) != SfxItemState::UNKNOWN)
+        rSet.Put(SfxStringItem(SID_SCRIBE_STATUS_LANGUAGE,
+                               msMessage.isEmpty() ? mxPanel->LanguageText() : msMessage));
+    if (rSet.GetItemState(SID_SCRIBE_STATUS_SIZE, false) != SfxItemState::UNKNOWN)
+        rSet.Put(SfxStringItem(SID_SCRIBE_STATUS_SIZE, mxPanel->SizeText()));
+    if (rSet.GetItemState(SID_SCRIBE_STATUS_POSITION, false) != SfxItemState::UNKNOWN)
+        rSet.Put(SfxStringItem(SID_SCRIBE_STATUS_POSITION, mxPanel->PositionText()));
+    if (rSet.GetItemState(SID_SCRIBE_STATUS_LINEENDING, false) != SfxItemState::UNKNOWN)
+        rSet.Put(SfxStringItem(SID_SCRIBE_STATUS_LINEENDING, mxPanel->LineEndingText()));
+    if (rSet.GetItemState(SID_SCRIBE_STATUS_ENCODING, false) != SfxItemState::UNKNOWN)
+        rSet.Put(SfxStringItem(SID_SCRIBE_STATUS_ENCODING, mxPanel->CurrentEncoding()));
+}
+
+} // namespace scribe
+
+/* vim:set shiftwidth=4 softtabstop=4 expandtab cinoptions=b1,g0,N-s cinkeys+=0=break: */

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ * This file is part of the LibreStudio project.
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/.
+-->
+<interface domain="scribe">
+  <requires lib="gtk+" version="3.24"/>
+  <!-- GtkInstanceMDI/QtInstanceMDI (vcl/unx/gtk3/gtkinst.cxx,
+       vcl/qt5/QtInstanceMDI.cxx) build the tab strip and the page containers in
+       C++; this notebook only has to exist for Builder::CreateInterimBuilder()
+       to load and for weld_mdi() to have an id to look up.  It is the same
+       relation code/uiconfig/code/ui/editormdi.ui has to its own content, which
+       Scribe keeps to itself: the tabs here are files, not project documents. -->
+  <object class="GtkNotebook" id="EditorMDI">
+    <property name="visible">True</property>
+    <property name="can-focus">True</property>
+    <property name="hexpand">True</property>
+    <property name="vexpand">True</property>
+  </object>
+</interface>

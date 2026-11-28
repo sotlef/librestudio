@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ * This file is part of the LibreStudio project.
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/.
+-->
+<!DOCTYPE statusbar:statusbar PUBLIC "-//OpenOffice.org//DTD OfficeDocument 1.0//EN" "statusbar.dtd">
+<statusbar:statusbar xmlns:statusbar="http://openoffice.org/2001/statusbar" xmlns:xlink="http://www.w3.org/1999/xlink">
+ <!-- The five fields a tabbed text editor has along the bottom of its window, in
+      that order and at the widths it gives them: the language takes what is left
+      over at the left, and the app's say about a command while it stands; then the
+      length and line count, the caret, the line endings and the encoding.  All five
+      are plain SfxStringItem states answered by scribe::Shell::GetState out of the
+      tab's own answers, and all five are left-aligned inside their field. -->
+ <!-- The widths were taken from the bar this one is modelled on, for the record:
+      LibreOffice does not hand a status item the width it is asked for but sizes it
+      from what it has to show and shares what is left over
+      (vcl/source/window/status.cxx:291-300), so these four came out 180, 194, 181
+      and 200 wide in a 900 pixel window while asking for 220, 260, 110 and 120;
+      asking for 400 for the encoding shrunk it to 69, all measured 2026-11-28.  The
+      order, the words and the wide left field are the copied ones; the pixels are
+      LibreOffice's.  The first field asks for almost nothing because it is the
+      autosize one, which is where the leftover goes; asking it for 200 as well
+      squeezed the rest. -->
+ <statusbar:statusbaritem xlink:href=".uno:ScribeStatusLanguage" statusbar:align="left" statusbar:autosize="true" statusbar:width="20"/>
+ <statusbar:statusbaritem xlink:href=".uno:ScribeStatusSize" statusbar:align="left" statusbar:style="flat" statusbar:width="220"/>
+ <statusbar:statusbaritem xlink:href=".uno:ScribeStatusPosition" statusbar:align="left" statusbar:style="flat" statusbar:width="260"/>
+ <statusbar:statusbaritem xlink:href=".uno:ScribeStatusLineEnding" statusbar:align="left" statusbar:style="flat" statusbar:width="110"/>
+ <statusbar:statusbaritem xlink:href=".uno:ScribeStatusEncoding" statusbar:align="left" statusbar:style="flat" statusbar:width="120"/>
+</statusbar:statusbar>

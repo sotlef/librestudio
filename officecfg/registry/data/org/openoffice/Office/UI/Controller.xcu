@@ -119,6 +119,32 @@
           <value>com.sun.star.comp.code.RecentProjectsMenuController</value>
         </prop>
       </node>
+      <!-- Scribe's Syntax and Encoding sub-menus: the language table and the
+           encoding table are what is in them, so they are built when they open
+           (scribe/source/menuctrollers.cxx).  No module, like the two above:
+           these commands belong to one application anyway. -->
+      <node oor:name="ScribeLanguageMenu" oor:op="replace">
+        <prop oor:name="Command">
+          <value>.uno:ScribeLanguageMenu</value>
+        </prop>
+        <prop oor:name="Module">
+          <value/>
+        </prop>
+        <prop oor:name="Controller">
+          <value>com.sun.star.comp.scribe.LanguageMenuController</value>
+        </prop>
+      </node>
+      <node oor:name="ScribeEncodingMenu" oor:op="replace">
+        <prop oor:name="Command">
+          <value>.uno:ScribeEncodingMenu</value>
+        </prop>
+        <prop oor:name="Module">
+          <value/>
+        </prop>
+        <prop oor:name="Controller">
+          <value>com.sun.star.comp.scribe.EncodingMenuController</value>
+        </prop>
+      </node>
       <node oor:name="c10" oor:op="replace">
         <prop oor:name="Command">
           <value>.uno:RecentFileList</value>

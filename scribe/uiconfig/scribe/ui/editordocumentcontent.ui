@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ * This file is part of the LibreStudio project.
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/.
+-->
+<interface domain="scribe">
+  <requires lib="gtk+" version="3.24"/>
+  <!-- One of these per open tab, as the content of a weld::MDI page
+       (scribe/source/editpanel.cxx).  What the similar file of "Code" has and
+       this one does not is the pair of bars around the editor: its
+       project/scope/function dropdowns and its line-ending and indentation
+       buttons are wired by code/source/editor/editorbars.cxx, which Scribe does
+       not have; an unwired bar would just sit there saying "LF" and "Ln: 1".
+       Line, column, language and line endings go in the status bar instead. -->
+  <object class="GtkAdjustment" id="hscrolladj">
+    <property name="upper">100</property>
+    <property name="step-increment">1</property>
+    <property name="page-increment">10</property>
+  </object>
+  <object class="GtkBox" id="EditorDocumentRoot">
+    <property name="visible">True</property>
+    <property name="can-focus">False</property>
+    <property name="hexpand">True</property>
+    <property name="vexpand">True</property>
+    <property name="orientation">vertical</property>
+    <child>
+      <object class="GtkScrolledWindow" id="EditorDocumentContent">
+        <property name="visible">True</property>
+        <property name="can-focus">True</property>
+        <property name="hexpand">True</property>
+        <property name="vexpand">True</property>
+        <property name="shadow-type">in</property>
+        <child>
+          <object class="GtkViewport">
+            <property name="visible">True</property>
+            <property name="can-focus">False</property>
+            <child>
+              <object class="GtkDrawingArea" id="editview">
+                <property name="visible">True</property>
+                <property name="can-focus">True</property>
+                <property name="events">GDK_BUTTON_MOTION_MASK | GDK_BUTTON_PRESS_MASK | GDK_BUTTON_RELEASE_MASK | GDK_KEY_PRESS_MASK | GDK_KEY_RELEASE_MASK | GDK_FOCUS_CHANGE_MASK | GDK_STRUCTURE_MASK | GDK_SCROLL_MASK</property>
+              </object>
+            </child>
+          </object>
+        </child>
+      </object>
+      <packing>
+        <property name="expand">True</property>
+        <property name="fill">True</property>
+      </packing>
+    </child>
+    <child>
+      <!-- code::CodeEditView scrolls the drawing area itself and drives this bar
+           through the scrolled window's horizontal adjustment; with it absent the
+           widget falls back to the scrolled window's own bar. -->
+      <object class="GtkScrollbar" id="hscroll">
+        <property name="visible">True</property>
+        <property name="can-focus">False</property>
+        <property name="hexpand">True</property>
+        <property name="orientation">horizontal</property>
+        <property name="adjustment">hscrolladj</property>
+      </object>
+      <packing>
+        <property name="expand">False</property>
+        <property name="fill">True</property>
+      </packing>
+    </child>
+  </object>
+</interface>

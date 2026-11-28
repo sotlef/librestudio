@@ -1,0 +1,408 @@
+/* -*- Mode: C++; tab-width: 4; indent-tabs-mode: nil; c-basic-offset: 4 -*- */
+/*
+ * This file is part of the LibreStudio project.
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/.
+ */
+
+/*
+ * =======================================================================
+ * LibreStudio Scribe -- a text editor with tabs, in this tree's own
+ * technology: the editor widget, the document manager and the semantic-token
+ * service of "Code" (code/), around a shell of its own instead of an IDE's.
+ *
+ * The skeleton is code/source/codeapp.cxx's, and for the same reasons: the
+ * sfx2/framework machinery is real here, so an SfxObjectShell/SfxViewShell pair
+ * is built by hand and handed to the standard office FrameLoader with an
+ * already-built model -- the pattern basctl's SID_BASICIDE_APPEAR uses
+ * (sfx2/source/appl/appserv.cxx) -- rather than through the generic
+ * private:factory/sscribe -> UNO-service resolution, which would make the
+ * shells dlopen()able components.  So "scribe" is a plain executable with no
+ * .component file, exactly like "code".
+ *
+ * What "Code" does around that and Scribe does not: a start window, projects,
+ * the sidebar, the Output dock, the workbench front-end the build and debug
+ * services reach the user through.  What it has instead is one thing, and it is
+ * the reason this application exists: scribe/source/session.cxx, which is why
+ * closing Scribe never asks about unsaved files and never loses them either.
+ * =======================================================================
+ */
+
+#include <cstdio>
+#include <cstdlib>
+#include <exception>
+#include <stdexcept>
+#include <typeinfo>
+#include <vector>
+
+#ifndef _WIN32
+#include <execinfo.h>
+#endif
+
+#include <com/sun/star/awt/XWindow2.hpp>
+#include <com/sun/star/code/semantic/theSemanticTokenController.hpp>
+#include <com/sun/star/frame/Frame.hpp>
+#include <com/sun/star/frame/XFrame2.hpp>
+#include <com/sun/star/frame/XModel3.hpp>
+#include <com/sun/star/frame/XSynchronousFrameLoader.hpp>
+#include <com/sun/star/lang/XMultiComponentFactory.hpp>
+#include <com/sun/star/lang/XMultiServiceFactory.hpp>
+#include <comphelper/configuration.hxx>
+#include <comphelper/namedvaluecollection.hxx>
+#include <comphelper/processfactory.hxx>
+#include <cppuhelper/bootstrap.hxx>
+#include <officecfg/Office/Common.hxx>
+#include <officecfg/Setup.hxx>
+#include <osl/file.hxx>
+#include <osl/thread.h>
+#include <rtl/process.h>
+#include <rtl/ustring.hxx>
+#include <sal/log.hxx>
+#include <sfx2/app.hxx>
+#include <sfx2/viewfrm.hxx>
+#include <toolkit/helper/vclunohelper.hxx>
+#include <unotools/bootstrap.hxx>
+#include <unotools/configmgr.hxx>
+#include <unotools/resmgr.hxx>
+#include <vcl/svapp.hxx>
+#include <vcl/timer.hxx>
+#include <vcl/vclmain.hxx>
+#include <vcl/wrkwin.hxx>
+
+#include "editpanel.hxx"
+#include "ifaceids.hxx"
+#include "languages.hxx"
+#include "runoutputwindow.hxx" // so that the Output pane can be registered below
+#include "scribedocshell.hxx"
+#include "scribeviewshell.hxx"
+#include "session.hxx"
+#include "settings.hxx"
+
+using namespace com::sun::star;
+
+// Plain "code::" would be ambiguous with this using-declaration in scope, which
+// is why the com::sun::star::code names below go through css:: -- the same split
+// code/source/codeviewshell.cxx makes.
+namespace css = com::sun::star;
+
+namespace
+{
+// See CodeApplication in code/source/codeapp.cxx: without a handler of our own
+// an uncaught UNO exception escaping VCL's event dispatch ends as a bare
+// "terminate called after throwing an instance of 'X'", with no message.
+void ScribeTerminateHandler()
+{
+    fprintf(stderr, "\n=== LibreStudio Scribe: unhandled exception, terminating ===\n");
+    if (std::exception_ptr eptr = std::current_exception())
+    {
+        try
+        {
+            std::rethrow_exception(eptr);
+        }
+        catch (const uno::Exception& e)
+        {
+            fprintf(stderr, "type: %s\nmessage: %s\n", typeid(e).name(),
+                    OUStringToOString(e.Message, osl_getThreadTextEncoding()).getStr());
+        }
+        catch (const std::exception& e)
+        {
+            fprintf(stderr, "type: %s\nmessage: %s\n", typeid(e).name(), e.what());
+        }
+        catch (...)
+        {
+            fprintf(stderr, "type: <unknown, neither css::uno::Exception nor std::exception>\n");
+        }
+    }
+    else
+    {
+        fprintf(stderr, "(std::terminate called with no active exception)\n");
+    }
+
+#ifndef _WIN32
+    void* aFrames[64];
+    const int nFrames = backtrace(aFrames, sizeof(aFrames) / sizeof(aFrames[0]));
+    fprintf(stderr, "--- backtrace (%d frames) ---\n", nFrames);
+    backtrace_symbols_fd(aFrames, nFrames, fileno(stderr));
+    fflush(stderr);
+#endif
+
+    std::abort();
+}
+
+// %PRODUCTNAME% and friends in .ui files stay literal unless something installs
+// a Translate hook; desktop::Desktop does that for soffice.bin, which this
+// process does not link.  Same substitution as code/source/codeapp.cxx's.
+OUString ScribeReplaceStringHookProc(const OUString& rStr)
+{
+    const static OUString sBuildId(utl::Bootstrap::getBuildIdData(u"development"_ustr)),
+        sBrandName(utl::ConfigManager::getProductName()),
+        sVersion(utl::ConfigManager::getProductVersion()),
+        sAboutBoxVersion(utl::ConfigManager::getAboutBoxProductVersion()),
+        sAboutBoxVersionSuffix(utl::ConfigManager::getAboutBoxProductVersionSuffix()),
+        sExtension(utl::ConfigManager::getProductExtension());
+
+    OUString sRet(rStr);
+    if (sRet.indexOf("%PRODUCT") != -1 || sRet.indexOf("%ABOUTBOX") != -1)
+    {
+        sRet = sRet.replaceAll("%PRODUCTNAME", sBrandName);
+        sRet = sRet.replaceAll("%PRODUCTVERSION", sVersion);
+        sRet = sRet.replaceAll("%BUILDID", sBuildId);
+        sRet = sRet.replaceAll("%ABOUTBOXPRODUCTVERSIONSUFFIX", sAboutBoxVersionSuffix);
+        sRet = sRet.replaceAll("%ABOUTBOXPRODUCTVERSION", sAboutBoxVersion);
+        sRet = sRet.replaceAll("%PRODUCTEXTENSION", sExtension);
+    }
+    if (sRet.indexOf("%OOOVENDOR") != -1)
+    {
+        const static OUString sOOOVendor = utl::ConfigManager::getVendor();
+        sRet = sRet.replaceAll("%OOOVENDOR", sOOOVendor);
+    }
+    return sRet;
+}
+
+/// The files named on the command line, as URLs.  Scribe opens what it is
+/// given -- "scribe notes.txt todo.md" -- and a path that cannot be read is left
+/// for the shell to report, not quietly dropped here.
+std::vector<OUString> CommandLineFiles()
+{
+    std::vector<OUString> aFiles;
+    // Index 0 is the first argument after the program name, not the program
+    // itself: osl_getCommandArg hands out m_ppArgs[nArg + 1] and
+    // osl_getCommandArgCount hands back m_nCount - 1 (sal/osl/unx/
+    // process_impl.cxx), and rtl/rtl/cmdargs.cxx has already dropped the -env:
+    // switches from that list. Starting at 1 here lost the first file name.
+    const sal_uInt32 nCount = rtl_getAppCommandArgCount();
+    for (sal_uInt32 i = 0; i < nCount; ++i)
+    {
+        rtl_uString* pArg = nullptr;
+        if (rtl_getAppCommandArg(i, &pArg) != osl_Process_E_None || !pArg)
+        {
+            if (pArg)
+                rtl_uString_release(pArg);
+            continue;
+        }
+        const OUString aArg(pArg); // takes over the reference
+        if (aArg.isEmpty() || aArg[0] == u'-')
+            continue; // a switch, ours or the toolkit's -- not a file
+        OUString aUrl;
+        if (aArg.indexOf(u"://"_ustr) != -1)
+            aUrl = aArg; // already a URL (a file manager passes one)
+        else if (osl::FileBase::getFileURLFromSystemPath(aArg, aUrl)
+                 != osl::FileBase::E_None)
+            aUrl.clear();
+        if (!aUrl.isEmpty())
+            aFiles.push_back(aUrl);
+    }
+    return aFiles;
+}
+
+class ScribeApplication : public Application
+{
+public:
+    virtual void Init() override;
+    virtual int Main() override;
+
+private:
+    // Opening the tabs waits for the main loop.  SessionKeeper::Restore() can ask
+    // the user which of two texts is theirs, and a dialog run before Execute()
+    // starts never gets a window on screen: the application sits in its own
+    // event loop behind a grey window and looks hung (which is what it did here
+    // until this was deferred -- the same reason code/source/codeapp.cxx
+    // dispatches its own startup commands with SfxCallMode::ASYNCHRON).
+    DECL_LINK(StartupHdl, Timer*, void);
+
+    Timer m_aStartupTimer{ "scribe::ScribeApplication" };
+    int mnExitCode = EXIT_SUCCESS;
+};
+}
+
+void ScribeApplication::Init()
+{
+    std::set_terminate(&ScribeTerminateHandler);
+    Translate::SetReadStringHook(&ScribeReplaceStringHookProc);
+
+    // vclplug_qt6 keeps native welding of InterimItemWindow content behind this
+    // variable, and without it weld::MDI -- the tab strip the whole window is
+    // built out of -- is a stub and the editor area is empty under Qt.  See
+    // code/source/codeapp.cxx's comment for the details and for why 0 (do not
+    // overwrite what the user set) is the right flag.
+#ifndef _WIN32
+    setenv("SAL_VCL_QT_USE_WELDED_WIDGETS", "1", 0);
+#endif
+
+    uno::Reference<uno::XComponentContext> xContext
+        = cppu::defaultBootstrap_InitialComponentContext();
+    uno::Reference<lang::XMultiComponentFactory> xFactory = xContext->getServiceManager();
+    uno::Reference<lang::XMultiServiceFactory> xSFactory(xFactory, uno::UNO_QUERY_THROW);
+    comphelper::setProcessServiceFactory(xSFactory);
+}
+
+int ScribeApplication::Main()
+{
+    VclPtr<WorkWindow> xMainWindow;
+
+    try
+    {
+        SfxApplication::GetOrCreate();
+
+        // Both of these are only about not being bothered: SfxViewFrame shows a
+        // "Welcome to %PRODUCTNAME%!" wizard when the profile has no previous
+        // version marker, which on a profile this app may never have written
+        // before means every run.  Same two settings, same reasoning as
+        // code/source/codeapp.cxx.
+        {
+            auto xBatch = comphelper::ConfigurationChanges::create();
+            officecfg::Office::Common::Misc::ShowTipOfTheDay::set(false, xBatch);
+            officecfg::Setup::Product::WhatsNew::set(false, xBatch);
+            xBatch->commit();
+        }
+
+        // The registrations code/source/codeapp.cxx explains at length: the two
+        // shells' interfaces, the view factory the FrameLoader instantiates, and
+        // the service name the model reports -- framework's
+        // ModuleManager::identify() matches that against the officecfg Setup.xcu
+        // node, which is also what picks Scribe's own uiconfig menus and command
+        // labels.
+        scribe::DocShell::RegisterInterface();
+        scribe::Shell::RegisterFactory(SCRIBE_INTERFACE_VIEWSH);
+        scribe::Shell::RegisterInterface();
+        scribe::DocShell::Factory().SetDocumentServiceName(
+            u"com.sun.star.scribe.TextDocument"_ustr);
+
+        // Makes the Output pane known to the application, alongside the view shell's own
+        // RegisterChildWindow of it (scribeviewshell.cxx), which is what lets a view of
+        // this shell have one.  bVisible=false rather than "Code"'s true: a text editor
+        // that opens with a printout pane taking a fifth of the window has answered a
+        // question nobody asked -- the pane appears when a command is run, and Run >
+        // Output shows and hides it from then on.
+        scribe::RunOutputChildWindow::RegisterChildWindow(false, nullptr);
+
+        // The highlighting.  "Code" gets its tokens from a plugin per MIME type
+        // (libclang for C and C++); Scribe has one provider of its own, in this
+        // process, that reads a language out of the file's extension and
+        // recognises the words of it (scribe/source/languages.cxx).  The
+        // controller is the service the editor already asks, so nothing in the
+        // editor has to know the difference.
+        try
+        {
+            const uno::Reference<uno::XComponentContext> xContext
+                = comphelper::getProcessComponentContext();
+            css::code::semantic::theSemanticTokenController::get(xContext)
+                ->registerProvider(scribe::createLexicalTokenProvider());
+        }
+        catch (const uno::Exception& rException)
+        {
+            // Without it the editor still works, in one colour.
+            SAL_WARN("scribe", "no highlighting: " << rException.Message);
+        }
+
+        xMainWindow = VclPtr<WorkWindow>::Create(nullptr,
+            WB_APP | WB_STDWORK | WB_SIZEABLE | WB_CLOSEABLE | WB_CLIPCHILDREN);
+        xMainWindow->SetText(u"LibreStudio Scribe"_ustr);
+        xMainWindow->SetSizePixel(Size(900, 640));
+        ::code::Settings::RestoreMainWindow(*xMainWindow, u"main"_ustr);
+
+        // Visible before Frame::initListeners() latches m_bParentWindowVisible,
+        // or the LayoutManager silently builds no menu, toolbar or status bar at
+        // all -- code/source/codeapp.cxx has the trace of why.
+        xMainWindow->Show();
+
+        uno::Reference<awt::XWindow2> xWin(
+            VCLUnoHelper::GetInterface(xMainWindow.get()), uno::UNO_QUERY_THROW);
+        uno::Reference<uno::XComponentContext> xContext(
+            comphelper::getProcessComponentContext());
+
+        uno::Reference<frame::XFrame2> xFrame(frame::Frame::create(xContext));
+        xFrame->initialize(xWin);
+
+        rtl::Reference<SfxObjectShell> xDocShell = new scribe::DocShell();
+        xDocShell->DoInitNew();
+        xDocShell->SetModified(false);
+
+        uno::Reference<frame::XSynchronousFrameLoader> xLoader(
+            xContext->getServiceManager()->createInstanceWithContext(
+                u"com.sun.star.comp.office.FrameLoader"_ustr, xContext),
+            uno::UNO_QUERY_THROW);
+
+        comphelper::NamedValueCollection aLoadArgs;
+        aLoadArgs.put(u"Model"_ustr, xDocShell->GetModel());
+        aLoadArgs.put(u"URL"_ustr, u"private:factory/sscribe"_ustr);
+
+        uno::Reference<frame::XFrame> xFrameBase(xFrame, uno::UNO_QUERY_THROW);
+        xLoader->load(aLoadArgs.getPropertyValues(), xFrameBase);
+
+        // AppearWithUpdate(), not Appear(): the menu bar and the rest are made
+        // inside SfxDispatcher::Update_Impl(), which the activation cascade a
+        // Desktop-mediated load runs never happens for a hand-built Frame.
+        SfxViewFrame* pViewFrame = SfxViewFrame::GetFirst(xDocShell.get(), false);
+        if (pViewFrame)
+            pViewFrame->GetFrame().AppearWithUpdate();
+
+        scribe::Shell* pShell = scribe::Shell::Current();
+        if (!pShell)
+            throw std::runtime_error("the editor window was not built");
+
+        // What the last run left and what this one was asked for is opened by
+        // StartupHdl, once Execute() is dispatching; see its comment.
+        m_aStartupTimer.SetInvokeHandler(LINK(this, ScribeApplication, StartupHdl));
+        m_aStartupTimer.SetTimeout(10);
+        m_aStartupTimer.Start();
+
+        Execute();
+
+        // The session is written by the shell that owns it, in its own
+        // destructor: by the time Execute() returns the view shell may already
+        // be gone with the frame, and the tabs it reads are in it.
+        ::code::Settings::SaveMainWindow(*xMainWindow, u"main"_ustr);
+
+        xDocShell->DoClose();
+        xMainWindow.disposeAndClear();
+    }
+    catch (const uno::Exception& e)
+    {
+        fprintf(stderr, "fatal error [%s]: %s\n", typeid(e).name(),
+                OUStringToOString(e.Message, osl_getThreadTextEncoding()).getStr());
+        mnExitCode = EXIT_FAILURE;
+    }
+    catch (const std::exception& e)
+    {
+        fprintf(stderr, "fatal error: %s\n", e.what());
+        mnExitCode = EXIT_FAILURE;
+    }
+
+    return mnExitCode;
+}
+
+IMPL_LINK_NOARG(ScribeApplication, StartupHdl, Timer*, void)
+{
+    // The window can already be gone when this fires (a quit keystroke that
+    // beats the timer); there is then nothing to put tabs into.
+    scribe::Shell* pShell = scribe::Shell::Current();
+    if (!pShell)
+        return;
+
+    // What the last run left, then what this one was asked for: a tabbed editor
+    // restores its session and opens the command-line files on top of it,
+    // rather than one instead of the other.
+    const bool bRestored = pShell->Session().Restore();
+    const std::vector<OUString> aFiles = CommandLineFiles();
+    if (!aFiles.empty())
+    {
+        if (const sal_Int32 nFailed = pShell->ShowFiles(aFiles))
+            SAL_WARN("scribe", nFailed << " of the files named on the command line cannot be opened");
+    }
+    if (bRestored)
+        pShell->Panel().FocusEditor();
+    else if (pShell->Panel().TabCount() == 0 && aFiles.empty())
+        // The first thing a user of a tabbed editor does is press Ctrl+N and start
+        // typing; that has to work from the first run, with nothing to restore.
+        pShell->Panel().NewUntitled();
+}
+
+void vclmain::createApplication()
+{
+    static ScribeApplication aApp;
+}
+
+/* vim:set shiftwidth=4 softtabstop=4 expandtab: */

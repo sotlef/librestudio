@@ -1,0 +1,281 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ * This file is part of the LibreStudio project.
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/.
+-->
+<!DOCTYPE oor:component-data SYSTEM "../../../../../component-update.dtd">
+<oor:component-data xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" oor:name="ScribeCommands" oor:package="org.openoffice.Office.UI">
+  <node oor:name="UserInterface">
+    <node oor:name="Commands">
+      <!-- The commands of our own; the office's (Save, Cut, Quit...) keep the
+           names every application gives them and are not listed here.  The
+           three status-bar items are not either: they are never shown as a
+           command name (MenuConfig = FALSE in scribe/sdi/scribe.sdi). -->
+      <node oor:name=".uno:ScribeNewFile" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">~New</value>
+        </prop>
+        <prop oor:name="Properties" oor:type="xs:int">
+          <value>1</value>
+        </prop>
+      </node>
+      <node oor:name=".uno:ScribeOpenFile" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">~Open...</value>
+        </prop>
+        <prop oor:name="Properties" oor:type="xs:int">
+          <value>1</value>
+        </prop>
+      </node>
+      <node oor:name=".uno:ScribeSaveAs" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">Save ~As...</value>
+        </prop>
+        <prop oor:name="Properties" oor:type="xs:int">
+          <value>1</value>
+        </prop>
+      </node>
+      <node oor:name=".uno:ScribeSaveAll" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">Save A~ll</value>
+        </prop>
+        <prop oor:name="Properties" oor:type="xs:int">
+          <value>1</value>
+        </prop>
+      </node>
+      <node oor:name=".uno:ScribeReload" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">~Reload</value>
+        </prop>
+        <prop oor:name="Properties" oor:type="xs:int">
+          <value>1</value>
+        </prop>
+      </node>
+      <node oor:name=".uno:ScribeCloseTab" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">C~lose Tab</value>
+        </prop>
+        <prop oor:name="Properties" oor:type="xs:int">
+          <value>1</value>
+        </prop>
+      </node>
+      <node oor:name=".uno:ScribeCloseAllTabs" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">Close ~All Tabs</value>
+        </prop>
+        <prop oor:name="Properties" oor:type="xs:int">
+          <value>1</value>
+        </prop>
+      </node>
+      <node oor:name=".uno:ScribeNextTab" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">Ne~xt Tab</value>
+        </prop>
+        <prop oor:name="Properties" oor:type="xs:int">
+          <value>1</value>
+        </prop>
+      </node>
+      <node oor:name=".uno:ScribePreviousTab" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">Pre~vious Tab</value>
+        </prop>
+        <prop oor:name="Properties" oor:type="xs:int">
+          <value>1</value>
+        </prop>
+      </node>
+      <node oor:name=".uno:ScribeRecentFiles" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">~Recent Files</value>
+        </prop>
+        <prop oor:name="Properties" oor:type="xs:int">
+          <value>1</value>
+        </prop>
+      </node>
+      <!-- Syntax and Encoding are the titles of two sub-menus a controller
+           fills; only these two lines of text are ever seen of them, the items
+           inside are named by the controller itself. -->
+      <node oor:name=".uno:ScribeLanguageMenu" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">~Syntax</value>
+        </prop>
+        <prop oor:name="Properties" oor:type="xs:int">
+          <value>1</value>
+        </prop>
+      </node>
+      <node oor:name=".uno:ScribeEncodingMenu" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">~Encoding</value>
+        </prop>
+        <prop oor:name="Properties" oor:type="xs:int">
+          <value>1</value>
+        </prop>
+      </node>
+      <node oor:name=".uno:ScribeReopenEncoding" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">Reopen with Encoding...</value>
+        </prop>
+        <prop oor:name="Properties" oor:type="xs:int">
+          <value>1</value>
+        </prop>
+      </node>
+      <!-- Tools.  No Properties on these, on purpose: that bit is what makes an
+           image be looked for at all (vcl/source/image/ImplImageTree.cxx), and a
+           command that lives only in a menu has no icon to find.  On a toolbar it
+           would be different, because a command the theme knows nothing about is
+           drawn there as its own command name, which is why every toolbar command
+           of this module has the bit and a link in icon-themes/*/links.txt. -->
+      <node oor:name=".uno:ScribeGoToLine" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">Go To Line...</value>
+        </prop>
+      </node>
+      <node oor:name=".uno:ScribeDuplicateLine" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">Duplicate Line</value>
+        </prop>
+      </node>
+      <node oor:name=".uno:ScribeDeleteLine" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">Delete Line</value>
+        </prop>
+      </node>
+      <node oor:name=".uno:ScribeSelectWord" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">Select Word</value>
+        </prop>
+      </node>
+      <node oor:name=".uno:ScribeUpperCase" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">UPPER CASE</value>
+        </prop>
+      </node>
+      <node oor:name=".uno:ScribeLowerCase" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">lower case</value>
+        </prop>
+      </node>
+      <node oor:name=".uno:ScribeInvertCase" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">Invert Case</value>
+        </prop>
+      </node>
+      <node oor:name=".uno:ScribeObserveMode" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">Observe Mode</value>
+        </prop>
+        <prop oor:name="TooltipLabel" oor:type="xs:string">
+          <value xml:lang="en-US">Read the file without being able to change it</value>
+        </prop>
+      </node>
+      <node oor:name=".uno:ScribeCopyFilePath" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">Copy File Path</value>
+        </prop>
+      </node>
+      <node oor:name=".uno:ScribeCopyFileName" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">Copy File Name</value>
+        </prop>
+      </node>
+      <node oor:name=".uno:ScribeOpenFileDir" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">Open Containing Folder</value>
+        </prop>
+      </node>
+      <!-- Run.  A tabbed text editor is asked for a way to run the file it is
+           showing, and the key its users reach for is F5, so this command opens
+           a box for a command line and shows what it printed.  A command of its
+           own rather than a re-use of Code's debugging work: what answers the
+           DebugManager's request is Code's sidebar panel, and Scribe has no
+           sidebar to answer with. -->
+      <node oor:name=".uno:ScribeRun" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">Run...</value>
+        </prop>
+        <prop oor:name="TooltipLabel" oor:type="xs:string">
+          <value xml:lang="en-US">Run a command from the folder of this file and show what it prints</value>
+        </prop>
+      </node>
+      <node oor:name=".uno:ScribeReRun" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">Run Again</value>
+        </prop>
+        <prop oor:name="TooltipLabel" oor:type="xs:string">
+          <value xml:lang="en-US">Run the command that was run last time</value>
+        </prop>
+      </node>
+      <!-- The item that shows and hides the pane the printing goes to.  No
+           Properties: like the Tools items it only ever appears in a menu, so there
+           is no image for the theme to be asked about. -->
+      <node oor:name=".uno:ScribeRunOutput" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">~Output</value>
+        </prop>
+        <prop oor:name="TooltipLabel" oor:type="xs:string">
+          <value xml:lang="en-US">Show or hide the pane that holds what the command printed</value>
+        </prop>
+      </node>
+      <!-- The title of the menu the two commands above sit in.  Properties=1 like
+           the two other menu titles of this module (Syntax, Encoding): the office
+           will not ask the theme for an image for a command without that bit, and a
+           top-level menu with no image at all looks different from its neighbours. -->
+      <node oor:name=".uno:ScribeRunMenu" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">~Run</value>
+        </prop>
+        <prop oor:name="Properties" oor:type="xs:int">
+          <value>1</value>
+        </prop>
+      </node>
+      <!-- Macros.  The four commands below live in this menu only, so (like the Run
+           items above) they carry no Properties bit: the office does not ask a theme
+           for an image for a command without it, and there is no toolbar button of
+           theirs that would want one. -->
+      <node oor:name=".uno:ScribeMacroRecord" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">~Record / Stop Recording</value>
+        </prop>
+        <prop oor:name="TooltipLabel" oor:type="xs:string">
+          <value xml:lang="en-US">Write down the commands asked for until this is pressed again (Ctrl+Shift+R)</value>
+        </prop>
+      </node>
+      <node oor:name=".uno:ScribeMacroPlay" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">~Replay Recording</value>
+        </prop>
+        <prop oor:name="TooltipLabel" oor:type="xs:string">
+          <value xml:lang="en-US">Ask for the commands of the last recording again, in the same order (Ctrl+Shift+P)</value>
+        </prop>
+      </node>
+      <node oor:name=".uno:ScribeMacroSave" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">~Save Recording...</value>
+        </prop>
+        <prop oor:name="TooltipLabel" oor:type="xs:string">
+          <value xml:lang="en-US">Keep the last recording under a name, so that it survives this session (Ctrl+Shift+M)</value>
+        </prop>
+      </node>
+      <node oor:name=".uno:ScribeMacroManage" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">~Manage Macros...</value>
+        </prop>
+        <prop oor:name="TooltipLabel" oor:type="xs:string">
+          <value xml:lang="en-US">Run a saved macro, or remove one</value>
+        </prop>
+      </node>
+      <!-- The title of the menu those four sit in.  Properties=1 like the other menu
+           titles of this module, for the reason spelled out above. -->
+      <node oor:name=".uno:ScribeMacroMenu" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">~Macros</value>
+        </prop>
+        <prop oor:name="Properties" oor:type="xs:int">
+          <value>1</value>
+        </prop>
+      </node>
+    </node>
+  </node>
+</oor:component-data>

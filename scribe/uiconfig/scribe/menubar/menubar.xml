@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ * This file is part of the LibreStudio project.
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/.
+-->
+<menu:menubar xmlns:menu="http://openoffice.org/2001/menu" menu:id="menubar">
+    <!-- The names of these items come from
+         officecfg/registry/data/org/openoffice/Office/UI/ScribeCommands.xcu;
+         the ones the office already has (Save, Quit, Cut...) keep the names
+         every application gives them. -->
+    <menu:menu menu:id=".uno:PickList">
+        <menu:menupopup>
+            <menu:menuitem menu:id=".uno:ScribeNewFile"/>
+            <menu:menuitem menu:id=".uno:ScribeOpenFile"/>
+            <menu:menuseparator/>
+            <menu:menuitem menu:id=".uno:Save"/>
+            <menu:menuitem menu:id=".uno:ScribeSaveAs"/>
+            <menu:menuitem menu:id=".uno:ScribeSaveAll"/>
+            <menu:menuseparator/>
+            <menu:menuitem menu:id=".uno:ScribeReload"/>
+            <menu:menuseparator/>
+            <menu:menuitem menu:id=".uno:ScribeCloseTab"/>
+            <menu:menuitem menu:id=".uno:ScribeCloseAllTabs"/>
+            <menu:menuseparator/>
+            <menu:menuitem menu:id=".uno:Quit"/>
+        </menu:menupopup>
+    </menu:menu>
+    <menu:menu menu:id=".uno:EditMenu">
+        <menu:menupopup>
+            <menu:menuitem menu:id=".uno:Undo"/>
+            <menu:menuitem menu:id=".uno:Redo"/>
+            <menu:menuseparator/>
+            <menu:menuitem menu:id=".uno:Cut"/>
+            <menu:menuitem menu:id=".uno:Copy"/>
+            <menu:menuitem menu:id=".uno:Paste"/>
+            <menu:menuitem menu:id=".uno:SelectAll"/>
+        </menu:menupopup>
+    </menu:menu>
+    <!-- The two menus that make a text editor a text editor rather than a bare
+         text window, in the order the users of such an editor expect (Encoding
+         before Language/Syntax).  Neither has any items written here: what is in
+         them is the language table and the encoding table, so they are filled
+         when they open by scribe/source/menuctrollers.cxx, the way "Code" fills
+         its Recent Projects.  The titles come from ScribeCommands.xcu. -->
+    <menu:menu menu:id=".uno:ScribeEncodingMenu">
+        <menu:menupopup/>
+    </menu:menu>
+    <menu:menu menu:id=".uno:ScribeLanguageMenu">
+        <menu:menupopup/>
+    </menu:menu>
+    <!-- Tools: the commands the editor already answers with keys, written out
+         here so that a user who does not know the key can find the work.  A plain
+         list rather than a controller-filled menu, because these items are twelve
+         fixed pieces of work rather than a table that can grow, and every one of
+         them says for itself whether there is a tab to do it to. -->
+    <menu:menu menu:id=".uno:ToolsMenu">
+        <menu:menupopup>
+            <menu:menuitem menu:id=".uno:ScribeGoToLine"/>
+            <menu:menuitem menu:id=".uno:ScribeSelectWord"/>
+            <menu:menuseparator/>
+            <menu:menuitem menu:id=".uno:ScribeDuplicateLine"/>
+            <menu:menuitem menu:id=".uno:ScribeDeleteLine"/>
+            <menu:menuseparator/>
+            <menu:menuitem menu:id=".uno:ScribeUpperCase"/>
+            <menu:menuitem menu:id=".uno:ScribeLowerCase"/>
+            <menu:menuitem menu:id=".uno:ScribeInvertCase"/>
+            <menu:menuseparator/>
+            <menu:menuitem menu:id=".uno:ScribeObserveMode"/>
+            <menu:menuseparator/>
+            <menu:menuitem menu:id=".uno:ScribeCopyFilePath"/>
+            <menu:menuitem menu:id=".uno:ScribeCopyFileName"/>
+            <menu:menuitem menu:id=".uno:ScribeOpenFileDir"/>
+        </menu:menupopup>
+    </menu:menu>
+    <!-- Run, a menu of its own rather than two items lost in Tools: what the
+         user comes here for is "run this and show me what it printed", and the
+         product this one is modelled on keeps that under a menu of its own for
+         that reason rather than buried in a long list.  Written out
+         rather than filled by a controller, because these three are fixed rather than
+         a table that can grow; the title comes from ScribeCommands.xcu like every
+         other name here.  The third item is the pane the printing goes to, so that a
+         user who hid it has a named way to get it back. -->
+    <menu:menu menu:id=".uno:ScribeRunMenu">
+        <menu:menupopup>
+            <menu:menuitem menu:id=".uno:ScribeRun"/>
+            <menu:menuitem menu:id=".uno:ScribeReRun"/>
+            <menu:menuseparator/>
+            <menu:menuitem menu:id=".uno:ScribeRunOutput"/>
+        </menu:menupopup>
+    </menu:menu>
+    <!-- Macros, the fourth of the menus that the users of a tabbed text editor
+         ask an editor for by name.  Written out like Run rather than filled from
+         a table: four items, fixed.  Recording and replaying are one command
+         each with their keys; the last two are where a recording becomes
+         something kept and where what is kept can be run or thrown away
+         (scribe/source/macromanager.cxx, source/macrodialogs.cxx). -->
+    <menu:menu menu:id=".uno:ScribeMacroMenu">
+        <menu:menupopup>
+            <menu:menuitem menu:id=".uno:ScribeMacroRecord"/>
+            <menu:menuitem menu:id=".uno:ScribeMacroPlay"/>
+            <menu:menuseparator/>
+            <menu:menuitem menu:id=".uno:ScribeMacroSave"/>
+            <menu:menuitem menu:id=".uno:ScribeMacroManage"/>
+        </menu:menupopup>
+    </menu:menu>
+    <!-- The keys that step through the tabs, which is what this menu is for
+         while there is nothing else in it.  WindowList is the id every module's
+         Window menu carries; nothing fills it here (no window-list controller),
+         so what is written below is what the user sees. -->
+    <menu:menu menu:id=".uno:WindowList">
+        <menu:menupopup>
+            <menu:menuitem menu:id=".uno:ScribeNextTab"/>
+            <menu:menuitem menu:id=".uno:ScribePreviousTab"/>
+        </menu:menupopup>
+    </menu:menu>
+</menu:menubar>
