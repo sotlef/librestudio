@@ -321,7 +321,10 @@ SfxStringItem ScribeStatusLineEnding SID_SCRIBE_STATUS_LINEENDING
 
 // The encoding the file's bytes were read as: "UTF-8", "windows-1251", ...
 // Empty for a file that has never been read, since there were no bytes of it to
-// name then.
+// name then.  Clicking the field asks for the menu of encodings (see the shell
+// below), which is what the office's own language field does and what the
+// encoding field of the editor this one is modelled on does; the other four
+// fields have nothing to choose.
 SfxStringItem ScribeStatusEncoding SID_SCRIBE_STATUS_ENCODING
 [
     AutoUpdate = FALSE,
@@ -984,8 +987,14 @@ shell scribe_Shell
         StateMethod = GetState;
     ]
 
+    // The encoding field of the bar.  The one field of the five the user can
+    // click: framework's default status-bar controller dispatches a clicked
+    // item's own command (svt::StatusbarController::click), so the ExecMethod is
+    // what turns the click into the menu of encodings -- the field keeps showing
+    // what it showed, which is what the StateMethod below answers.
     SID_SCRIBE_STATUS_ENCODING
     [
+        ExecMethod = Execute;
         StateMethod = GetState;
     ]
 

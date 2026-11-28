@@ -79,6 +79,12 @@ private:
     /// Encoding > Reopen with Encoding...: the encoding to read the file over as;
     /// empty when the user backs out.
     OUString PickReopenEncoding();
+    /// The bar's encoding field, clicked: the menu a field like that shows -- the
+    /// handful of encodings it lists, first what the text will be written in, then,
+    /// below a line, what the same bytes will be read as.  Made here rather than by
+    /// a controller of its own because the two things it asks of a tab (which
+    /// encoding it has, which one to read it as) are the shell's to reach.
+    void ShowEncodingMenu();
     /// Remembers the folder of a file the user just opened or wrote, so that the
     /// next dialog starts where they last were instead of at the beginning.
     void NoteFolder(const OUString& rUrl);

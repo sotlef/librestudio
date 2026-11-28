@@ -121,6 +121,13 @@ public:
     /// wrong.  What was typed since the file was opened is lost, which is what
     /// the dialog says before it lets you.  False when the file cannot be read.
     bool ReopenCurrentAs(const OUString& rEncoding);
+    /// Gives the tab's text rEncoding to be written in: the Encoding menu and the
+    /// click on the bar's encoding field, for a file that should go on disk in
+    /// another encoding.  Nothing on the screen changes -- only what the next save
+    /// writes -- which is what separates this from ReopenCurrentAs, and why an
+    /// untitled tab takes it too (it has no bytes read yet, but it will be written
+    /// in what it is given).
+    bool ConvertCurrentTo(const OUString& rEncoding);
 
     /// Window > Next Tab / Previous Tab; false with one tab or none.
     bool ShowAdjacentTab(bool bForward);

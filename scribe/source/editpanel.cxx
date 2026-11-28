@@ -592,6 +592,31 @@ bool EditorPanel::ReopenCurrentAs(const OUString& rEncoding)
     }
 }
 
+bool EditorPanel::ConvertCurrentTo(const OUString& rEncoding)
+{
+    DocumentContent* pContent = CurrentContent();
+    if (!pContent)
+        return false;
+    const auto xDocument = DocumentOf(pContent->msUrl);
+    if (!xDocument.is())
+        return false;
+    try
+    {
+        // The document keeps the text and remembers what to write it in; it is the
+        // one that tells the bar and the session, exactly as it does when the
+        // Encoding menu asks the same thing of the same document.
+        xDocument->setEncoding(rEncoding);
+        Tell(u"Converted to "_ustr + rEncoding);
+        return true;
+    }
+    catch (const uno::Exception& rException)
+    {
+        Tell(u"Cannot write "_ustr + DisplayName(pContent->msUrl)
+             + u" in another encoding: " + rException.Message);
+        return false;
+    }
+}
+
 bool EditorPanel::CloseTabOf(int nDocId, bool bAsk)
 {
     if (!mxMDI)

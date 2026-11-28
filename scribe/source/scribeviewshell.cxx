@@ -45,6 +45,7 @@
 #include <sfx2/viewfrm.hxx>
 #include <svl/eitem.hxx>
 #include <svl/stritem.hxx>
+#include <vcl/menu.hxx>
 #include <vcl/svapp.hxx>
 #include <vcl/weld/Builder.hxx>
 #include <vcl/weld/ComboBox.hxx>
@@ -52,6 +53,9 @@
 #include <vcl/weld/Label.hxx>
 #include <vcl/weld/Widget.hxx>
 #include <vcl/weld/Window.hxx>
+#include <vcl/window.hxx>
+
+#include <vector>
 
 #include <scribeids.hxx>
 
@@ -408,6 +412,101 @@ OUString Shell::PickSaveAsName()
     return OUString();
 }
 
+void Shell::ShowEncodingMenu()
+{
+    // The handful worth a row on the bar's field, in the short words -- the ones
+    // that field itself prints, so that the row and the field do not call one
+    // encoding two names.  Named rather than taken as the first rows of the table,
+    // so that a table that loses or renames one of them shows up as an item this
+    // menu stops offering rather than as a menu quietly offering something
+    // else in its place.  The encoding of the machine is not among them: where the
+    // locale is UTF-8 it is a second way of saying UTF-8, and the one word it goes
+    // by asks the user to know what their locale is.  It stays where it is an
+    // answer rather than a choice -- the Encoding menu and the reopen dialog.
+    struct Quick
+    {
+        const char* pName;
+        const char* pShown;
+    };
+    static constexpr Quick aQuick[] = { { "UTF-8", "UTF-8" },
+                                        { "UTF-8-BOM", "UTF-8 with BOM" },
+                                        { "UTF-16LE", "UTF-16LE" },
+                                        { "UTF-16BE", "UTF-16BE" } };
+
+    vcl::Window* pParent = GetWindow();
+    if (!pParent || mxPanel->TabCount() == 0)
+        // Nothing is open, so nothing has an encoding to be written in or to be
+        // read over as -- and an empty menu is the worse answer, since a popup
+        // hides what it greys out rather than showing it greyed.
+        return;
+
+    const OUString aCurrent = mxPanel->CurrentEncoding();
+    VclPtr<PopupMenu> xMenu(VclPtr<PopupMenu>::Create());
+    // What each item asks of the tab, in the order the items stand: the popup
+    // answers with a menu id, and the ids run over both blocks from 1.
+    std::vector<OUString> aAsked;
+    sal_uInt16 nId = 1;
+    const auto addBlock = [&xMenu, &aAsked, &nId, &aCurrent](const OUString& rPrefix) {
+        for (const Quick& rQuick : aQuick)
+        {
+            const OUString aName = OUString::createFromAscii(rQuick.pName);
+            if (!codeservices::IsTextEncodingName(aName))
+                continue;
+            // The asked-for encoding after the prefix, and marked the way the
+            // Encoding menu marks the encoding in use.
+            xMenu->InsertItem(nId, rPrefix + OUString::createFromAscii(rQuick.pShown),
+                              MenuItemBits::RADIOCHECK);
+            xMenu->CheckItem(nId, aName == aCurrent);
+            aAsked.push_back(aName);
+            ++nId;
+        }
+        xMenu->InsertSeparator();
+    };
+
+    // The order of the two blocks, conversion first: what the text will be written
+    // in, which is the Encoding menu's own business and changes nothing on the
+    // screen; then, below the line, the bytes on disk read again as something
+    // else.  The second block keeps the words the bar itself uses for that act
+    // ("Read as UTF-8", which the tab says once it is done) rather than the
+    // original's "Encode in", which reads too much like the first block.
+    addBlock(u"Convert to "_ustr);
+    const sal_uInt16 nReadFirst = static_cast<sal_uInt16>(aAsked.size() + 1);
+    addBlock(u"Read as "_ustr);
+
+    const sal_uInt16 nReopenId = nId;
+    xMenu->InsertItem(nReopenId, u"Reopen with Encoding..."_ustr);
+
+    // The field stands at the bottom of the window, so the menu goes up from the
+    // click rather than down off the screen -- which is how the office's own
+    // language field does it, for the same reason (framework/source/uielement/
+    // langselectionstatusbarcontroller.cxx).  The click's own position, in the
+    // content window's output coordinates: the bar is below that window, so a
+    // pointer over the field stands under its bottom edge and the menu lands
+    // above the bar.
+    const Point aAt = pParent->GetPointerState().maPos;
+    const sal_uInt16 nChosen
+        = xMenu->Execute(pParent, tools::Rectangle(aAt, aAt),
+                         PopupMenuFlags::ExecuteUp | PopupMenuFlags::NoMouseUpClose);
+    if (nChosen == 0)
+        return; // Escape, or a second click that took the menu away
+
+    if (nChosen == nReopenId)
+    {
+        // Asked the way the menu bar asks it: the dialog wants a window, which is
+        // this shell's to give, and the command already carries the rest.
+        GetViewFrame().GetDispatcher()->Execute(SID_SCRIBE_REOPEN_ENCODING);
+        return;
+    }
+    if (nChosen > aAsked.size())
+        return;
+
+    const OUString& rEncoding = aAsked[nChosen - 1];
+    if (nChosen < nReadFirst)
+        mxPanel->ConvertCurrentTo(rEncoding);
+    else
+        mxPanel->ReopenCurrentAs(rEncoding);
+}
+
 void Shell::Execute(SfxRequest& rReq)
 {
     switch (rReq.GetSlot())
@@ -454,6 +553,13 @@ void Shell::Execute(SfxRequest& rReq)
                 mxPanel->ReopenCurrentAs(aEncoding);
             break;
         }
+        case SID_SCRIBE_STATUS_ENCODING:
+            // The bar's encoding field, clicked.  The field goes on answering with
+            // the encoding the tab has (GetState below), which is what makes the
+            // mark in the menu the click opens the same answer rather than a second
+            // one to keep in step.
+            ShowEncodingMenu();
+            break;
         case SID_SCRIBE_CLOSETAB:
             mxPanel->CloseCurrentTab();
             break;
