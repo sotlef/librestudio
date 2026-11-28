@@ -177,6 +177,9 @@ void Shell::InitPanels()
 void Shell::SetStatusMessage(const OUString& rMessage)
 {
     msMessage = rMessage;
+    // The sentence is about the tab that is showing -- a Save As says it after the
+    // document has moved to its new file, so this is the tab the user is looking at.
+    msMessageUrl = mxPanel ? mxPanel->CurrentUrl() : OUString();
     GetViewFrame().GetBindings().Invalidate(SID_SCRIBE_STATUS_LANGUAGE);
 }
 
@@ -185,7 +188,14 @@ void Shell::StateChanged()
     // For the Syntax and Encoding sub-menus, which are filled by components that
     // cannot reach this window: they ask the document of the tab that is showing,
     // and this is where "showing" is decided.
-    SetCurrentTabUrl(mxPanel ? mxPanel->CurrentUrl() : OUString());
+    const OUString aShown = mxPanel ? mxPanel->CurrentUrl() : OUString();
+    SetCurrentTabUrl(aShown);
+
+    // A tab the message was not said about is showing: this window has nothing to
+    // say about it, and the sentence is dropped here rather than only hidden, so
+    // that it does not come back on the way back to the tab it was about.
+    if (aShown != msMessageUrl)
+        msMessage.clear();
 
     auto& rBindings = GetViewFrame().GetBindings();
     rBindings.Invalidate(SID_SCRIBE_STATUS_LANGUAGE);
@@ -855,13 +865,15 @@ void Shell::GetState(SfxItemSet& rSet)
     }
 
     // The five fields, left to right, the way the original fills its own.  The
-    // first says what the text is read as, or -- while it stands -- the last
-    // thing this window had to say about a command: the original's language
-    // field is the bar's free room, which is what makes it the place a sentence
-    // can stand without pushing the rest of them along.
+    // first says what the text is read as, or -- while it stands over this very
+    // tab -- the last thing this window had to say about a command: the original's
+    // language field is the bar's free room, which is what makes it the place a
+    // sentence can stand without pushing the rest of them along.
     if (rSet.GetItemState(SID_SCRIBE_STATUS_LANGUAGE, false) != SfxItemState::UNKNOWN)
         rSet.Put(SfxStringItem(SID_SCRIBE_STATUS_LANGUAGE,
-                               msMessage.isEmpty() ? mxPanel->LanguageText() : msMessage));
+                               msMessage.isEmpty() || msMessageUrl != aUrl
+                                   ? mxPanel->LanguageText()
+                                   : msMessage));
     if (rSet.GetItemState(SID_SCRIBE_STATUS_SIZE, false) != SfxItemState::UNKNOWN)
         rSet.Put(SfxStringItem(SID_SCRIBE_STATUS_SIZE, mxPanel->SizeText()));
     if (rSet.GetItemState(SID_SCRIBE_STATUS_POSITION, false) != SfxItemState::UNKNOWN)

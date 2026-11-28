@@ -104,6 +104,11 @@ private:
     VclPtr<EditorPanel> mxPanel;
     std::unique_ptr<SessionKeeper> mxSession;
     OUString msMessage;
+    /// The tab msMessage was said about.  The bar shows the sentence only while
+    /// that tab is the one that stands: a new document, a switched-to tab or a
+    /// closed one takes the language back, instead of leaving a word about a tab
+    /// the user is no longer looking at (or one that is gone).
+    OUString msMessageUrl;
     OUString msLastFolder;
     static Shell* spInstance;
 };
