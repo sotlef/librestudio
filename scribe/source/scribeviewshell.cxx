@@ -483,8 +483,14 @@ void Shell::ShowEncodingMenu()
     const sal_uInt16 nReadFirst = static_cast<sal_uInt16>(aAsked.size() + 1);
     addBlock(u"Read as "_ustr);
 
-    const sal_uInt16 nReopenId = nId;
-    xMenu->InsertItem(nReopenId, u"Reopen with Encoding..."_ustr);
+    // Reading the bytes over again needs bytes: the command is greyed in the menu
+    // bar for a tab with no file of its own, and a popup that offered the row
+    // anyway would answer its click with the frame's silence -- it hides a greyed
+    // row rather than showing it greyed, so greying it here is not an option
+    // either.  The row is simply not there for such a tab.
+    const sal_uInt16 nReopenId = mxPanel->IsUntitled(mxPanel->CurrentUrl()) ? 0 : nId;
+    if (nReopenId != 0)
+        xMenu->InsertItem(nReopenId, u"Reopen with Encoding..."_ustr);
 
     // The field stands at the bottom of the window, so the menu goes up from the
     // click rather than down off the screen -- which is how the office's own
