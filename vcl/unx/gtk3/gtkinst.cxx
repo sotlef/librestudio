@@ -9733,6 +9733,17 @@ private:
 
     static constexpr const char* DOC_ID_KEY = "code-mdi-doc-id";
 
+    // A tab's icon is drawn 22px wide with 12px between it and the file name --
+    // the numbers Qt's own tab bar lands on here (it asks the style for
+    // PM_TabBarIconSize, which Breeze answers with 22; measured off a screenshot
+    // of the same tabs on both backends). gtk3's own defaults for this widget are
+    // the 16px MENU icon size and nothing but the tab box's 2px spacing next to
+    // the icon, which read cramped against a label of the same height.
+    static constexpr int TAB_ICON_SIZE = 22;
+    // On top of the tab box's own 2px spacing, which lands between every pair of
+    // children and is left alone here, so the icon-to-label distance is 12px.
+    static constexpr int TAB_ICON_LABEL_SPACING = 10;
+
     static int get_doc_id(GtkWidget* pPage)
     {
         return GPOINTER_TO_INT(g_object_get_data(G_OBJECT(pPage), DOC_ID_KEY));
@@ -9841,19 +9852,23 @@ public:
                 if (system_theme_has_icon(aSystemIcon.getStr()))
                 {
 #if !GTK_CHECK_VERSION(4, 0, 0)
-                    // MENU rather than BUTTON: a mime icon ships at several
-                    // sizes, and this one says which to take from the tab.
                     pImage = gtk_image_new_from_icon_name(aSystemIcon.getStr(),
                                                           GTK_ICON_SIZE_MENU);
 #else
                     pImage = gtk_image_new_from_icon_name(aSystemIcon.getStr());
-                    gtk_widget_set_size_request(pImage, 16, 16);
 #endif
                 }
             }
         }
         if (pImage)
         {
+            // A named icon draws at this pixel size rather than at the size the
+            // icon-size enum names (a mime icon ships at several sizes, and this
+            // is what says which to take). An image that already holds a picture
+            // -- vcl's own image tree reads one off disk -- keeps its native size,
+            // which is the size it was drawn for.
+            gtk_image_set_pixel_size(GTK_IMAGE(pImage), TAB_ICON_SIZE);
+            gtk_widget_set_margin_end(pImage, TAB_ICON_LABEL_SPACING);
 #if !GTK_CHECK_VERSION(4, 0, 0)
             gtk_box_pack_start(GTK_BOX(pTabBox), pImage, false, true, 0);
 #else
