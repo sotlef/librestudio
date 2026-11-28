@@ -42,6 +42,12 @@ add_executable(scribe
     # a macro is the list of commands, replayed through the frame's dispatcher.
     "${CMAKE_SOURCE_DIR}/scribe/source/macromanager.cxx"
     "${CMAKE_SOURCE_DIR}/scribe/source/macrodialogs.cxx"
+    # Options...: the dialog of code/source, compiled here as well as into "code"
+    # because both applications open their own tree of pages through it; and
+    # Scribe's pages, which are what that tree holds here (tabs and indentation,
+    # the font and the caret, what an unsaved tab looks like).
+    "${CMAKE_SOURCE_DIR}/code/source/optionsdialog.cxx"
+    "${CMAKE_SOURCE_DIR}/scribe/source/optionspages.cxx"
     "${CMAKE_SOURCE_DIR}/scribe/source/session.cxx"
     "${CMAKE_SOURCE_DIR}/scribe/source/store.cxx")
 
@@ -191,7 +197,14 @@ set(SCRIBE_UI_FILES
     # Macros > Save Recording (the name a recording is kept under) and Macros >
     # Manage Macros (the saved ones, to run or remove).
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/scribe/ui/macrosavedialog.ui"
-    "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/scribe/ui/macromanagedialog.ui")
+    "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/scribe/ui/macromanagedialog.ui"
+    # The pages of the Options dialog.  The dialog itself is
+    # code/uiconfig/code/ui/optionsdialog.ui, which code_uiconfig (a dependency of
+    # this target) already puts in the build tree for the same reason the editor's
+    # Go To Line dialog is there.
+    "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/scribe/ui/optionspage_editorgeneral.ui"
+    "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/scribe/ui/optionspage_appearance.ui"
+    "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/scribe/ui/optionspage_tabs.ui")
 
 install(FILES ${SCRIBE_UICONFIG_MENUBAR_FILES}
     DESTINATION share/config/soffice.cfg/modules/Scribe/menubar)

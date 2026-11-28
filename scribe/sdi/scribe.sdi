@@ -794,6 +794,55 @@ SfxVoidItem ScribeMacroMenu SID_SCRIBE_MACRO_MENU
     GroupId = SfxGroupId::Macro;
 ]
 
+// --- Options: the menu between Syntax and Tools ---------------------------------
+//
+// The menu's title and the one command in it.  The settings themselves are pages of
+// a dialog now rather than ticks in a menu, so there is nothing here to answer a
+// state for; scribe/source/optionspages.cxx says what the pages hold and
+// code/source/optionsdialog.cxx draws them.
+//
+// Neither command is recorded (NoRecord) -- see the reason on ScribeRun above.  It
+// matters more here than for a dialog: a macro that opened a settings window or
+// flipped a choice would leave the editor in a different place every time it was
+// replayed, and the user would be the one to find out, later, in the text they were
+// typing into.
+SfxVoidItem ScribeOptionsMenu SID_SCRIBE_OPTIONS_MENU
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = FALSE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
+// Options > Options...: the dialog the choices live in.  The command has no state to
+// answer for: it is enabled whenever there is a shell to open the window from, which
+// is what its presence in the shell below gives it.
+SfxVoidItem ScribeOptions SID_SCRIBE_OPTIONS
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    NoRecord;
+
+    AccelConfig = TRUE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
 // What connects the commands above to the shell that answers them: without an
 // entry here a slot exists, is named, can be put in a menu, and does nothing --
 // the dispatcher only calls ExecMethod/StateMethod of the slots the shell's own
@@ -1074,5 +1123,19 @@ shell scribe_Shell
     SID_SCRIBE_MACRO_MENU
     [
         StateMethod = GetState;
+    ]
+
+    // Options: the title has only a state, like the other menu titles here.  The
+    // item needs no StateMethod -- nothing about a document decides whether the
+    // settings window can be opened -- but it has to be named for the dispatcher to
+    // call Execute at all, and an unbound command is greyed out.
+    SID_SCRIBE_OPTIONS_MENU
+    [
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_OPTIONS
+    [
+        ExecMethod = Execute;
     ]
 }

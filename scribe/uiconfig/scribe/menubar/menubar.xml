@@ -51,6 +51,21 @@
     <menu:menu menu:id=".uno:ScribeLanguageMenu">
         <menu:menupopup/>
     </menu:menu>
+    <!-- Options, sitting after the two tables and before the work: settings are
+         looked at before anything is done to the text, not in the middle of it,
+         which is why an editor of this kind keeps its Settings menu in this
+         same place.  It holds one item, which opens the window the choices
+         themselves live in: a tick in a menu can say yes or no about one setting and
+         nothing about the ones beside it, so the settings are grouped in a dialog
+         instead (scribe/source/optionspages.cxx), the way "Code" does it under Tools.
+         Nothing about a document is in here; that is what Encoding and Syntax are.
+         This menu is only how the editor behaves and looks, which is why it is one
+         menu rather than items scattered through Edit and Tools. -->
+    <menu:menu menu:id=".uno:ScribeOptionsMenu">
+        <menu:menupopup>
+            <menu:menuitem menu:id=".uno:ScribeOptions"/>
+        </menu:menupopup>
+    </menu:menu>
     <!-- Tools: the commands the editor already answers with keys, written out
          here so that a user who does not know the key can find the work.  A plain
          list rather than a controller-filled menu, because these items are twelve

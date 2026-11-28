@@ -185,4 +185,27 @@
 // Macros > Manage Macros: the saved ones listed, to run or to throw away.
 #define SID_SCRIBE_MACRO_MANAGE (SID_SCRIBE_START + 37)
 
+// --- Options (the menu between Syntax and Tools) --------------------------------
+//
+// The title of the menu and the one command that stands in it.  The choices
+// themselves are not menu items any more: they are in the settings dialog "Code"
+// has, which this command opens.  A tick in a menu can say yes or no about one
+// setting and nothing about the others next to it, and the user has to hold the
+// whole picture in their head; the dialog shows a group of the choices at once, so
+// the width of a tab is seen beside whether the Tab key types spaces, and the
+// family beside the size.  What is unchanged is where each choice lives: the same
+// settings.json and visual-<toolkit>.json the editor reads at startup (see
+// code/source/settings.hxx), so the dialog and a hand edit of those files are one
+// thing asked in two ways.
+//
+// The tree of pages is scribe/source/optionspages.cxx; the dialog that shows it is
+// the one code/source/optionsdialog.cxx holds for both applications.
+#define SID_SCRIBE_OPTIONS_MENU (SID_SCRIBE_START + 40)
+
+// Options > Options...: the dialog named for the work it does.  Nothing to answer
+// for a tick and nothing to record -- a macro that opened a settings window would
+// leave the user looking at it, which is why this one is not Toggle and is
+// NoRecord, same as the settings it replaced.
+#define SID_SCRIBE_OPTIONS (SID_SCRIBE_START + 41)
+
 /* vim:set shiftwidth=4 softtabstop=4 expandtab: */

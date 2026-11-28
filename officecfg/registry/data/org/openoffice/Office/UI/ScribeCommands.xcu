@@ -276,6 +276,27 @@
           <value>1</value>
         </prop>
       </node>
+      <!-- Options: the menu between Syntax and Tools, and the one item in it.  The
+           item opens the window the choices live in, so the TooltipLabel says what
+           that window holds rather than what one click would do.  No Properties on
+           the item: it has no toolbar button, so the icon theme is never asked for
+           one (the menu title carries it like the other menu titles here). -->
+      <node oor:name=".uno:ScribeOptionsMenu" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">~Options</value>
+        </prop>
+        <prop oor:name="Properties" oor:type="xs:int">
+          <value>1</value>
+        </prop>
+      </node>
+      <node oor:name=".uno:ScribeOptions" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">~Options...</value>
+        </prop>
+        <prop oor:name="TooltipLabel" oor:type="xs:string">
+          <value xml:lang="en-US">How the editor behaves and looks: tabs and indentation, the font and the caret, what an unsaved tab looks like</value>
+        </prop>
+      </node>
     </node>
   </node>
 </oor:component-data>

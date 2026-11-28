@@ -13,6 +13,11 @@
 #include "editpanel.hxx"
 #include "macrodialogs.hxx" // the Save Recording and Manage Macros dialogs
 #include "macromanager.hxx" // the commands a macro is made of
+// Options...: the dialog "Code" wrote and both applications open, and Scribe's
+// pages in it (source/optionspages.cxx, which is where the choices live now
+// rather than in menu items)
+#include "optionsdialog.hxx"
+#include "optionspages.hxx"
 #include "runmanager.hxx"
 #include "runoutputwindow.hxx" // the Output pane the commands' printout goes to
 #include "scribedocshell.hxx" // the model this view registers itself with
@@ -63,6 +68,13 @@ extern SFX2_DLLPUBLIC constinit const SfxType0 aSfxVoidItem_Impl;
 
 namespace css = com::sun::star;
 using namespace css;
+
+// Which is why anything of Code's below is always spelled "::code::": the generated
+// codeapi headers hold a com::sun::star::code too, and this directive puts that name
+// in reach of the plain spelling, so "code::" names two namespaces here and neither
+// wins.  scribe/source/scribeapp.cxx qualifies for the same reason;
+// scribe/source/optionspages.cxx does not need the qualification because it never
+// asks this directive for names.
 
 namespace scribe
 {
@@ -583,6 +595,27 @@ void Shell::Execute(SfxRequest& rReq)
                                  + u" commands."_ustr);
             break;
         }
+        // --- Options -------------------------------------------------------
+        //
+        // The one command of the menu: the window the choices live in.  Scribe's pages
+        // are scribe/source/optionspages.cxx, and the dialog that shows them is the one
+        // "Code" wrote -- including its .ui, which is how the editor's dialogs already
+        // work here (code::CodeEditView loads code/ui/gotolinedialog.ui, and Scribe
+        // depends on code_uiconfig for that).
+        //
+        // The dialog writes the settings files itself when it closes with OK, so all
+        // that is left here is to tell the tabs that the editor's rules and the tab
+        // strip's marks may have changed -- the same thing "Code" does with the answer
+        // (code/source/codeviewshell.cxx).
+        case SID_SCRIBE_OPTIONS:
+            if (::code::RunOptionsDialog(GetViewFrame().GetFrameWeld(), GetOptionsPages(),
+                                         u"code/ui/optionsdialog.ui"_ustr)
+                && mxPanel)
+            {
+                mxPanel->SettingsChanged();
+                SetStatusMessage(u"Options saved."_ustr);
+            }
+            break;
         case SID_COPY:
             mxPanel->DoEditCommand(EditCommand::Copy);
             break;
