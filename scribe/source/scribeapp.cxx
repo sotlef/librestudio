@@ -339,6 +339,19 @@ int ScribeApplication::Main()
         if (pViewFrame)
             pViewFrame->GetFrame().AppearWithUpdate();
 
+        // The icon of the application, which the window manager draws in the title
+        // bar and the task bar.  It is asked for after the load and not next to the
+        // SetText() above, because framework puts one of its own there first:
+        // XFrameImpl::setController() ends with implts_setIconOnWindow(), which asks
+        // the controller for an IconId property and the loaded model for its module,
+        // and hands WorkWindow::SetIcon() a 0 -- the start centre's icon -- when
+        // neither answers, as neither does here (the ooSetupFactoryIcon that
+        // property stands for is read by TitleBarUpdate, which framework installs
+        // only inside TaskCreatorService::implts_establishTitleBarUpdate).  This
+        // window keeps one controller for its whole life -- its tabs are pages of
+        // the panel, not views of the frame -- so nothing resets it again later.
+        xMainWindow->SetIcon(ICON_TEXT_EDITOR);
+
         scribe::Shell* pShell = scribe::Shell::Current();
         if (!pShell)
             throw std::runtime_error("the editor window was not built");

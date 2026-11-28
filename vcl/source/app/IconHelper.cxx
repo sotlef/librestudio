@@ -28,6 +28,11 @@ OUString IconHelper::GetAppIconName(sal_uInt16 nIcon)
             return u"libreoffice-base"_ustr;
         case SV_ICON_ID_FORMULA:
             return u"libreoffice-math"_ustr;
+        // The name of Scribe, this fork's own text editor.  GTK looks the name up
+        // in the desktop's icon themes, not in images_<theme>.zip, so the art has
+        // to be installed in one (its source is sysui/desktop/icons/hicolor).
+        case SV_ICON_ID_TEXT_EDITOR:
+            return u"librestudio-scribe"_ustr;
         default:
             return u"libreoffice-startcenter"_ustr;
     }

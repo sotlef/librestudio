@@ -45,6 +45,7 @@ namespace com::sun::star::frame { class XFrame; }
 #define ICON_DATABASE_DOCUMENT          12
 #define ICON_MATH_DOCUMENT              13
 #define ICON_MACROLIBRARY               1
+#define ICON_TEXT_EDITOR                14
 
 enum class MenuBarMode
 {
