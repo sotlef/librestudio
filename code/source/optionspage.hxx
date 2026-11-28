@@ -22,15 +22,21 @@ class Container;
 
 namespace code
 {
-/// One page of Tools > Options.  A page owns the widgets of its .ui file
+/// One page of an options dialog.  A page owns the widgets of its .ui file
 /// (built into the dialog's page area), reads its settings from the settings files when
 /// it is made and writes them to the settings files (settings.hxx) when the
 /// dialog is closed with OK.
+///
+/// The dialog that hosts these (optionsdialog.hxx) is shared by "Code" and
+/// "Scribe", which differ only in the list of pages they hand it and in where
+/// their .ui files live -- hence the directory below.
 class OptionsPage
 {
 public:
-    /// rUiFile is below code/ui/; rRootId is the id of the .ui's root widget.
-    OptionsPage(weld::Container* pHost, const OUString& rUiFile, const OUString& rRootId);
+    /// rUiFile is below rUiDir, which is code/ui/ for Code's own pages and
+    /// scribe/ui/ for Scribe's; rRootId is the id of the .ui's root widget.
+    OptionsPage(weld::Container* pHost, const OUString& rUiFile, const OUString& rRootId,
+                const OUString& rUiDir = u"code/ui/"_ustr);
     virtual ~OptionsPage();
 
     void Show(bool bShow);
@@ -53,7 +59,8 @@ private:
 /// A node of the options tree.  A node without a page is only a heading: the
 /// first of its children is shown when it is chosen.  To add a settings page:
 /// write its .ui and its OptionsPage subclass in optionspages.cxx, and add one
-/// line to GetOptionsPages().
+/// line to GetOptionsPages().  Another module's list is its own
+/// (scribe/source/optionspages.cxx), passed to the dialog by RunOptionsDialog.
 struct OptionsPageInfo
 {
     /// unique, and what the dialog remembers the last chosen page by

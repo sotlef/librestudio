@@ -9,51 +9,21 @@
 
 #include "optionspage.hxx"
 
+#include "optionsdialog.hxx"
 #include "settings.hxx"
 
-#include <rtl/ustrbuf.hxx>
-#include <vcl/svapp.hxx>
 #include <vcl/weld/Builder.hxx>
 #include <vcl/weld/CheckButton.hxx>
 #include <vcl/weld/ComboBox.hxx>
 #include <vcl/weld/Container.hxx>
 #include <vcl/weld/Entry.hxx>
-#include <vcl/weld/Label.hxx>
 #include <vcl/weld/SpinButton.hxx>
 
 namespace code
 {
-OptionsPage::OptionsPage(weld::Container* pHost, const OUString& rUiFile, const OUString& rRootId)
-    : m_xBuilder(Application::CreateBuilder(pHost, u"code/ui/"_ustr + rUiFile))
-    , m_xRoot(m_xBuilder->weld_container(rRootId))
-{
-    m_xRoot->hide();
-}
-
-OptionsPage::~OptionsPage() = default;
-
-void OptionsPage::Show(bool bShow)
-{
-    if (bShow)
-        m_xRoot->show();
-    else
-        m_xRoot->hide();
-}
-
-OUString OptionsPage::GetStrings(std::initializer_list<OUString> aLabels,
-                                 std::initializer_list<OUString> aCheckButtons)
-{
-    OUStringBuffer aAll;
-    for (const OUString& rId : aLabels)
-        if (auto xLabel = m_xBuilder->weld_label(rId))
-            aAll.append(xLabel->get_label() + " ");
-    for (const OUString& rId : aCheckButtons)
-        if (auto xCheck = m_xBuilder->weld_check_button(rId))
-            aAll.append(xCheck->get_label() + " ");
-    // the mnemonic marks are not part of the words
-    return aAll.makeStringAndClear().replaceAll("_", "");
-}
-
+// The OptionsPage base and the dialog that hosts the pages are in
+// optionsdialog.cxx, which "Scribe" compiles too: the two applications differ
+// only in the list below and in whose .ui files the pages name.
 namespace
 {
 class EditorFontPage final : public OptionsPage
@@ -306,6 +276,12 @@ const OptionsPageInfo aPages[] = {
 }
 
 std::span<const OptionsPageInfo> GetOptionsPages() { return aPages; }
+
+// What Code's Tools > Options opens: this tree, in code/ui/optionsdialog.ui.
+bool RunOptionsDialog(weld::Window* pParent)
+{
+    return RunOptionsDialog(pParent, GetOptionsPages(), u"code/ui/optionsdialog.ui"_ustr);
+}
 }
 
 /* vim:set shiftwidth=4 softtabstop=4 expandtab: */

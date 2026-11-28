@@ -11,12 +11,15 @@
 #include "optionspage.hxx"
 #include "settings.hxx"
 
+#include <rtl/ustrbuf.hxx>
 #include <vcl/svapp.hxx>
 #include <vcl/vclenum.hxx>
 #include <vcl/weld/Builder.hxx>
+#include <vcl/weld/CheckButton.hxx>
 #include <vcl/weld/Container.hxx>
 #include <vcl/weld/Dialog.hxx>
 #include <vcl/weld/Entry.hxx>
+#include <vcl/weld/Label.hxx>
 #include <vcl/weld/TreeView.hxx>
 
 #include <com/sun/star/util/SearchAlgorithms2.hpp>
@@ -30,20 +33,58 @@
 
 namespace code
 {
+OptionsPage::OptionsPage(weld::Container* pHost, const OUString& rUiFile, const OUString& rRootId,
+                         const OUString& rUiDir)
+    : m_xBuilder(Application::CreateBuilder(pHost, rUiDir + rUiFile))
+    , m_xRoot(m_xBuilder->weld_container(rRootId))
+{
+    // hidden until the tree chooses it: the pages all live in the dialog's page
+    // area, and only one of them is shown
+    m_xRoot->hide();
+}
+
+OptionsPage::~OptionsPage() = default;
+
+void OptionsPage::Show(bool bShow)
+{
+    if (bShow)
+        m_xRoot->show();
+    else
+        m_xRoot->hide();
+}
+
+OUString OptionsPage::GetStrings(std::initializer_list<OUString> aLabels,
+                                 std::initializer_list<OUString> aCheckButtons)
+{
+    OUStringBuffer aAll;
+    for (const OUString& rId : aLabels)
+        if (auto xLabel = m_xBuilder->weld_label(rId))
+            aAll.append(xLabel->get_label() + " ");
+    for (const OUString& rId : aCheckButtons)
+        if (auto xCheck = m_xBuilder->weld_check_button(rId))
+            aAll.append(xCheck->get_label() + " ");
+    // the mnemonic marks are not part of the words
+    return aAll.makeStringAndClear().replaceAll("_", "");
+}
+
 namespace
 {
-/// the id of the page chosen last, for the next time the dialog opens
+/// the id of the page chosen last, for the next time the dialog opens.  "Code" and
+/// "Scribe" share this class but are separate processes, each with one list of
+/// pages, so one name here is all the dialog needs to remember
 OUString LastPage;
 
 class OptionsDialog
 {
 public:
-    explicit OptionsDialog(weld::Window* pParent)
-        : m_xBuilder(Application::CreateBuilder(pParent, u"code/ui/optionsdialog.ui"_ustr))
+    OptionsDialog(weld::Window* pParent, std::span<const OptionsPageInfo> aPages,
+                  const OUString& rDialogUiFile)
+        : m_xBuilder(Application::CreateBuilder(pParent, rDialogUiFile))
         , m_xDialog(m_xBuilder->weld_dialog(u"OptionsDialog"_ustr))
         , m_xSearch(m_xBuilder->weld_entry(u"searchEntry"_ustr))
         , m_xTree(m_xBuilder->weld_tree_view(u"pages"_ustr))
         , m_xHost(m_xBuilder->weld_container(u"pagehost"_ustr))
+        , m_aInfo(aPages)
     {
         m_xSearch->set_placeholder_text(u"Type to search"_ustr);
         m_aSearchTimer.SetInvokeHandler(LINK(this, OptionsDialog, SearchTimerHdl));
@@ -107,7 +148,7 @@ private:
         }
 
         std::vector<bool> aShown;
-        for (const OptionsPageInfo& rInfo : GetOptionsPages())
+        for (const OptionsPageInfo& rInfo : m_aInfo)
         {
             bool bMatch = rInfo.pCreate != nullptr;
             if (bMatch && xSearch)
@@ -120,7 +161,7 @@ private:
             aShown.push_back(bMatch);
         }
         // a heading stays for the pages below it
-        const auto aPages = GetOptionsPages();
+        const auto aPages = m_aInfo;
         for (size_t i = 0; i < aPages.size(); ++i)
             if (aShown[i])
                 for (const OptionsPageInfo* p = FindInfo(OUString::createFromAscii(aPages[i].pParentId)); p;
@@ -169,12 +210,12 @@ private:
             m_xTree->select(*m_aIters[rId]);
         else
             m_xTree->select(0);
-        Show(pInfo ? rId : OUString::createFromAscii(GetOptionsPages()[0].pId));
+        Show(pInfo ? rId : OUString::createFromAscii(m_aInfo[0].pId));
     }
 
-    static const OptionsPageInfo* FindInfo(const OUString& rId)
+    const OptionsPageInfo* FindInfo(const OUString& rId) const
     {
-        for (const OptionsPageInfo& rInfo : GetOptionsPages())
+        for (const OptionsPageInfo& rInfo : m_aInfo)
             if (rId.equalsAscii(rInfo.pId))
                 return &rInfo;
         return nullptr;
@@ -196,7 +237,7 @@ private:
         while (pInfo && !pInfo->pCreate)
         {
             const OptionsPageInfo* pChild = nullptr;
-            for (const OptionsPageInfo& rInfo : GetOptionsPages())
+            for (const OptionsPageInfo& rInfo : m_aInfo)
                 if (aId.equalsAscii(rInfo.pParentId))
                 {
                     pChild = &rInfo;
@@ -218,6 +259,8 @@ private:
     std::unique_ptr<weld::Dialog> m_xDialog;
     std::unique_ptr<weld::Entry> m_xSearch;
     std::unique_ptr<weld::TreeView> m_xTree;
+    /// this application's pages, in the order they are listed
+    const std::span<const OptionsPageInfo> m_aInfo;
     OUString m_aCurrent;
     bool m_bPopulating = false;
     Timer m_aSearchTimer{ "code::OptionsDialog search" };
@@ -242,7 +285,11 @@ IMPL_LINK_NOARG(OptionsDialog, SearchHdl, weld::TextWidget&, void) { m_aSearchTi
 IMPL_LINK_NOARG(OptionsDialog, SearchTimerHdl, Timer*, void) { Populate(m_xSearch->get_text()); }
 }
 
-bool RunOptionsDialog(weld::Window* pParent) { return OptionsDialog(pParent).Run(); }
+bool RunOptionsDialog(weld::Window* pParent, std::span<const OptionsPageInfo> aPages,
+                      const OUString& rDialogUiFile)
+{
+    return OptionsDialog(pParent, aPages, rDialogUiFile).Run();
+}
 }
 
 /* vim:set shiftwidth=4 softtabstop=4 expandtab: */
