@@ -8,16 +8,38 @@
 -->
 <!DOCTYPE toolbar:toolbar PUBLIC "-//OpenOffice.org//DTD OfficeDocument 1.0//EN" "toolbar.dtd">
 <toolbar:toolbar xmlns:toolbar="http://openoffice.org/2001/toolbar" xmlns:xlink="http://www.w3.org/1999/xlink">
- <!-- The commands of our own borrow their pictures from the theme's existing
-      ones through the "# scribe" block of icon-themes/*/links.txt; nobody has
-      drawn a Scribe-specific icon yet, the same way "Code" borrows backward.png
-      and forward.png for its navigation buttons. -->
+ <!-- The order is the one a tabbed text editor's standard toolbar has, keeping only
+      the buttons whose command Scribe already has: Print, Find, Replace, Word wrap,
+      Synchronize Scrolling and the side panel buttons are left off for having
+      nothing to call yet.  Go To Line is not a button on that bar; it is here
+      because jumping to a line is the thing the status bar field and -n on a
+      command line are both about.  The commands of our own borrow their pictures
+      from the theme's existing ones through the "# scribe" block of
+      icon-themes/*/links.txt; nobody has drawn a Scribe-specific icon yet, the same
+      way "Code" borrows backward.png and forward.png for its navigation buttons. -->
  <toolbar:toolbaritem xlink:href=".uno:ScribeNewFile"/>
  <toolbar:toolbaritem xlink:href=".uno:ScribeOpenFile"/>
  <toolbar:toolbaritem xlink:href=".uno:Save"/>
  <toolbar:toolbaritem xlink:href=".uno:ScribeSaveAs"/>
+ <toolbar:toolbaritem xlink:href=".uno:ScribeSaveAll"/>
+ <toolbar:toolbaritem xlink:href=".uno:ScribeCloseTab"/>
+ <toolbar:toolbaritem xlink:href=".uno:ScribeCloseAllTabs"/>
  <toolbar:toolbarseparator/>
  <toolbar:toolbaritem xlink:href=".uno:Cut"/>
  <toolbar:toolbaritem xlink:href=".uno:Copy"/>
  <toolbar:toolbaritem xlink:href=".uno:Paste"/>
+ <toolbar:toolbarseparator/>
+ <toolbar:toolbaritem xlink:href=".uno:Undo"/>
+ <toolbar:toolbaritem xlink:href=".uno:Redo"/>
+ <toolbar:toolbarseparator/>
+ <toolbar:toolbaritem xlink:href=".uno:ScribeGoToLine"/>
+ <toolbar:toolbarseparator/>
+ <toolbar:toolbaritem xlink:href=".uno:ScribeZoomIn"/>
+ <toolbar:toolbaritem xlink:href=".uno:ScribeZoomOut"/>
+ <toolbar:toolbaritem xlink:href=".uno:ScribeZoomReset"/>
+ <toolbar:toolbarseparator/>
+ <toolbar:toolbaritem xlink:href=".uno:ScribeObserveMode"/>
+ <toolbar:toolbarseparator/>
+ <toolbar:toolbaritem xlink:href=".uno:ScribeMacroRecord"/>
+ <toolbar:toolbaritem xlink:href=".uno:ScribeMacroPlay"/>
 </toolbar:toolbar>

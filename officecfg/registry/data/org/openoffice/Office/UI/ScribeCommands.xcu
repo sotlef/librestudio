@@ -180,6 +180,9 @@
         <prop oor:name="Label" oor:type="xs:string">
           <value xml:lang="en-US">Go To Line...</value>
         </prop>
+        <prop oor:name="Properties" oor:type="xs:int">
+          <value>1</value>
+        </prop>
       </node>
       <node oor:name=".uno:ScribeDuplicateLine" oor:op="replace">
         <prop oor:name="Label" oor:type="xs:string">
@@ -273,10 +276,16 @@
         <prop oor:name="Label" oor:type="xs:string">
           <value xml:lang="en-US">Zoom In</value>
         </prop>
+        <prop oor:name="Properties" oor:type="xs:int">
+          <value>1</value>
+        </prop>
       </node>
       <node oor:name=".uno:ScribeZoomOut" oor:op="replace">
         <prop oor:name="Label" oor:type="xs:string">
           <value xml:lang="en-US">Zoom Out</value>
+        </prop>
+        <prop oor:name="Properties" oor:type="xs:int">
+          <value>1</value>
         </prop>
       </node>
       <node oor:name=".uno:ScribeZoomReset" oor:op="replace">
@@ -286,6 +295,9 @@
         <prop oor:name="TooltipLabel" oor:type="xs:string">
           <value xml:lang="en-US">Show the text at its own size again</value>
         </prop>
+        <prop oor:name="Properties" oor:type="xs:int">
+          <value>1</value>
+        </prop>
       </node>
       <node oor:name=".uno:ScribeObserveMode" oor:op="replace">
         <prop oor:name="Label" oor:type="xs:string">
@@ -293,6 +305,9 @@
         </prop>
         <prop oor:name="TooltipLabel" oor:type="xs:string">
           <value xml:lang="en-US">Read the file without being able to change it</value>
+        </prop>
+        <prop oor:name="Properties" oor:type="xs:int">
+          <value>1</value>
         </prop>
       </node>
       <node oor:name=".uno:ScribeCopyFilePath" oor:op="replace">
@@ -366,6 +381,9 @@
         <prop oor:name="TooltipLabel" oor:type="xs:string">
           <value xml:lang="en-US">Write down the commands asked for until this is pressed again (Ctrl+Shift+R)</value>
         </prop>
+        <prop oor:name="Properties" oor:type="xs:int">
+          <value>1</value>
+        </prop>
       </node>
       <node oor:name=".uno:ScribeMacroPlay" oor:op="replace">
         <prop oor:name="Label" oor:type="xs:string">
@@ -373,6 +391,9 @@
         </prop>
         <prop oor:name="TooltipLabel" oor:type="xs:string">
           <value xml:lang="en-US">Ask for the commands of the last recording again, in the same order (Ctrl+Shift+P)</value>
+        </prop>
+        <prop oor:name="Properties" oor:type="xs:int">
+          <value>1</value>
         </prop>
       </node>
       <node oor:name=".uno:ScribeMacroSave" oor:op="replace">
