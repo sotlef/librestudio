@@ -214,6 +214,12 @@ void Shell::StateChanged()
     rBindings.Invalidate(SID_SCRIBE_RELOAD);
     rBindings.Invalidate(SID_SCRIBE_CLOSETAB);
     rBindings.Invalidate(SID_SCRIBE_CLOSEALLTABS);
+    // Both of these depend on which tabs are there and on whether they hold
+    // something unwritten, which is what just changed.
+    rBindings.Invalidate(SID_SCRIBE_CLOSEALLBUT);
+    rBindings.Invalidate(SID_SCRIBE_CLOSEALLSAVED);
+    rBindings.Invalidate(SID_SCRIBE_RENAMEFILE);
+    rBindings.Invalidate(SID_SCRIBE_DELETEFILE);
     rBindings.Invalidate(SID_SCRIBE_NEXTTAB);
     rBindings.Invalidate(SID_SCRIBE_PREVIOUS_TAB);
     rBindings.Invalidate(SID_SCRIBE_WINDOWS);
@@ -387,7 +393,7 @@ std::vector<OUString> Shell::PickOpenFiles()
     return aFiles;
 }
 
-OUString Shell::PickSaveAsName()
+OUString Shell::PickSaveAsName(const OUString& rTitle)
 {
     const OUString aCurrent = mxPanel->CurrentUrl();
     const bool bUntitled = aCurrent.isEmpty() || IsUntitledUrl(aCurrent);
@@ -396,7 +402,7 @@ OUString Shell::PickSaveAsName()
         auto xPicker = ui::dialogs::FilePicker::createWithMode(
             comphelper::getProcessComponentContext(),
             ui::dialogs::TemplateDescription::FILESAVE_SIMPLE);
-        xPicker->setTitle(u"Save As"_ustr);
+        xPicker->setTitle(rTitle);
         // The name the tab shows is the name to start from, "New 1" and all -- a
         // Save As that opened with an empty name field would make the user type
         // again what the tab already says.
@@ -693,6 +699,21 @@ void Shell::Execute(SfxRequest& rReq)
                 NoteFolder(aUrl);
             break;
         }
+        // Rename asks for the name through the same picker Save As uses -- starting
+        // from the tab's own name in the tab's own folder -- and then does the one
+        // thing Save As must not do: writes nothing.  The reason the panel says (an
+        // untitled tab has no file of the user's, the name is taken) reaches the bar
+        // through the panel's message handler, so nothing is said here.
+        case SID_SCRIBE_RENAMEFILE:
+        {
+            const OUString aUrl = PickSaveAsName(u"Rename"_ustr);
+            if (!aUrl.isEmpty() && mxPanel->RenameCurrentDocument(aUrl))
+                NoteFolder(aUrl);
+            break;
+        }
+        case SID_SCRIBE_DELETEFILE:
+            mxPanel->DeleteCurrentDocument();
+            break;
         case SID_SCRIBE_SAVEALL:
             if (mxPanel->SaveAllDocuments() < 0)
                 SetStatusMessage(u"Not every document could be saved."_ustr);
@@ -742,6 +763,20 @@ void Shell::Execute(SfxRequest& rReq)
             break;
         case SID_SCRIBE_CLOSEALLTABS:
             mxPanel->CloseAllTabs();
+            break;
+        // Said out loud when it stopped early: a command that closed four of seven
+        // tabs and then met "Cancel" looks like a command that did not work, and the
+        // one sentence that tells the two apart is what the bar is for.
+        case SID_SCRIBE_CLOSEALLBUT:
+        {
+            const sal_Int32 nLeft = mxPanel->CloseAllButCurrent();
+            if (nLeft > 1)
+                SetStatusMessage(OUString::number(nLeft - 1)
+                                 + u" other tabs are still open - one was not closed");
+            break;
+        }
+        case SID_SCRIBE_CLOSEALLSAVED:
+            mxPanel->CloseAllSaved();
             break;
         case SID_SCRIBE_NEXTTAB:
             mxPanel->ShowAdjacentTab(true);
@@ -987,7 +1022,8 @@ void Shell::GetState(SfxItemSet& rSet)
             SID_SCRIBE_SPACETOTAB,           SID_SCRIBE_ZOOMIN,
             SID_SCRIBE_ZOOMOUT,              SID_SCRIBE_ZOOMRESET,
             SID_SCRIBE_OBSERVMODE,           SID_SCRIBE_COPYFILEPATH,
-            SID_SCRIBE_COPYFILENAME,         SID_SCRIBE_OPENFILEDIR };
+            SID_SCRIBE_COPYFILENAME,         SID_SCRIBE_OPENFILEDIR,
+            SID_SCRIBE_RENAMEFILE,           SID_SCRIBE_DELETEFILE };
     for (sal_uInt16 nSlot : aNeedTab)
         if (rSet.GetItemState(nSlot, false) != SfxItemState::UNKNOWN && nTabs == 0)
             rSet.DisableItem(nSlot);
@@ -995,7 +1031,8 @@ void Shell::GetState(SfxItemSet& rSet)
     // that has a file of its own; a new document has only the bytes Scribe writes.
     static const sal_uInt16 aNeedFile[] = { SID_SCRIBE_RELOAD, SID_SCRIBE_REOPEN_ENCODING,
                                             SID_SCRIBE_COPYFILEPATH, SID_SCRIBE_COPYFILENAME,
-                                            SID_SCRIBE_OPENFILEDIR };
+                                            SID_SCRIBE_OPENFILEDIR,  SID_SCRIBE_RENAMEFILE,
+                                            SID_SCRIBE_DELETEFILE };
     for (sal_uInt16 nSlot : aNeedFile)
         if (rSet.GetItemState(nSlot, false) != SfxItemState::UNKNOWN
             && (nTabs == 0 || IsUntitledUrl(aUrl)))
@@ -1030,6 +1067,16 @@ void Shell::GetState(SfxItemSet& rSet)
             rSet.DisableItem(SID_SCRIBE_PREVIOUS_TAB);
         }
     }
+    // The two partial ways of closing each have a rule of their own rather than
+    // aNeedTab: "all but this one" needs a second tab to close, and "all saved" needs
+    // something saved to close.  Both are greyed by their own answer, so neither row is
+    // ever clicked into nothing -- which for Close All Saved is the whole point: the
+    // tabs it leaves open are exactly the ones the user has not been asked about.
+    if (rSet.GetItemState(SID_SCRIBE_CLOSEALLBUT, false) != SfxItemState::UNKNOWN && nTabs < 2)
+        rSet.DisableItem(SID_SCRIBE_CLOSEALLBUT);
+    if (rSet.GetItemState(SID_SCRIBE_CLOSEALLSAVED, false) != SfxItemState::UNKNOWN
+        && mxPanel && mxPanel->SavedTabCount() == 0)
+        rSet.DisableItem(SID_SCRIBE_CLOSEALLSAVED);
     // Save All has something to write only when a tab has a file behind it; the
     // untitled ones still need the user to name them, which is what the command
     // says when it runs.

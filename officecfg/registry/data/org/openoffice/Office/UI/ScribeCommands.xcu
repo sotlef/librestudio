@@ -54,6 +54,25 @@
           <value>1</value>
         </prop>
       </node>
+      <!--  The two things a user does to a file that are not writing it.  Rename keeps
+            the file's bytes and the tab's unsaved changes, so its tip says so: a user
+            who expects Save As behaviour here would be surprised the other way round. -->
+      <node oor:name=".uno:ScribeRenameFile" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">Rena~me...</value>
+        </prop>
+        <prop oor:name="TooltipLabel" oor:type="xs:string">
+          <value xml:lang="en-US">Give the file another name without writing to it; what you have not saved stays unsaved in the tab</value>
+        </prop>
+      </node>
+      <node oor:name=".uno:ScribeDeleteFile" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">~Delete File...</value>
+        </prop>
+        <prop oor:name="TooltipLabel" oor:type="xs:string">
+          <value xml:lang="en-US">Take the file off the disk and close the tab; nothing in Scribe puts a deleted file back</value>
+        </prop>
+      </node>
       <node oor:name=".uno:ScribeCloseTab" oor:op="replace">
         <prop oor:name="Label" oor:type="xs:string">
           <value xml:lang="en-US">C~lose Tab</value>
@@ -68,6 +87,26 @@
         </prop>
         <prop oor:name="Properties" oor:type="xs:int">
           <value>1</value>
+        </prop>
+      </node>
+      <!--  The two ways of closing that are neither "this tab" nor "every tab".
+            The letters the menu keys itself with are m, D, t and v here, none of them
+            used by New, Open, Save, Save As, Save All, Reload, Close Tab, Close All
+            Tabs. -->
+      <node oor:name=".uno:ScribeCloseAllBut" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">Close All Bu~t Active</value>
+        </prop>
+        <prop oor:name="TooltipLabel" oor:type="xs:string">
+          <value xml:lang="en-US">Close every other tab, asking about any that holds something not written down</value>
+        </prop>
+      </node>
+      <node oor:name=".uno:ScribeCloseAllSaved" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">Close All Sa~ved</value>
+        </prop>
+        <prop oor:name="TooltipLabel" oor:type="xs:string">
+          <value xml:lang="en-US">Close every tab that holds nothing unwritten and ask nothing; the tabs that do hold something are left open</value>
         </prop>
       </node>
       <node oor:name=".uno:ScribeNextTab" oor:op="replace">

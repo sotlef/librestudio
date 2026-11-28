@@ -265,6 +265,19 @@ void RemoveFile(const OUString& rUrl)
         osl::File::remove(rUrl);
 }
 
+bool RenameFile(const OUString& rFrom, const OUString& rTo)
+{
+    if (rFrom.isEmpty() || rTo.isEmpty() || rFrom == rTo)
+        return false;
+    // Asked before the move rather than left to it: on POSIX the move is a rename(2),
+    // which replaces whatever stands at the destination, and overwriting a file the
+    // user never named is not what giving a tab a new name means.
+    osl::DirectoryItem aTaken;
+    if (osl::DirectoryItem::get(rTo, aTaken) == osl::FileBase::E_None)
+        return false;
+    return osl::File::move(rFrom, rTo) == osl::File::E_None;
+}
+
 sal_uInt64 ModifiedOf(const OUString& rUrl)
 {
     osl::DirectoryItem aItem;

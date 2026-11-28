@@ -21,8 +21,12 @@
             <menu:menuitem menu:id=".uno:ScribeSaveAll"/>
             <menu:menuseparator/>
             <menu:menuitem menu:id=".uno:ScribeReload"/>
+            <menu:menuitem menu:id=".uno:ScribeRenameFile"/>
+            <menu:menuitem menu:id=".uno:ScribeDeleteFile"/>
             <menu:menuseparator/>
             <menu:menuitem menu:id=".uno:ScribeCloseTab"/>
+            <menu:menuitem menu:id=".uno:ScribeCloseAllBut"/>
+            <menu:menuitem menu:id=".uno:ScribeCloseAllSaved"/>
             <menu:menuitem menu:id=".uno:ScribeCloseAllTabs"/>
             <menu:menuseparator/>
             <menu:menuitem menu:id=".uno:Quit"/>

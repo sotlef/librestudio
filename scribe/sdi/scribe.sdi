@@ -133,6 +133,45 @@ SfxVoidItem ScribeReload SID_SCRIBE_RELOAD
     GroupId = SfxGroupId::Application;
 ]
 
+// The two things a user does to a file that are not writing it.  NoRecord, like Save
+// As: what a recording would replay is a rename or a delete of whatever file happens
+// to be current the next time, which is the one thing a recording must not do.  Both
+// are greyed over a tab that has no file of its own -- an untitled note has nothing
+// to rename and nothing to delete -- which Shell::GetState says with aNeedFile.
+SfxVoidItem ScribeRenameFile SID_SCRIBE_RENAMEFILE
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    NoRecord;
+
+    AccelConfig = TRUE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::Application;
+]
+
+SfxVoidItem ScribeDeleteFile SID_SCRIBE_DELETEFILE
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    NoRecord;
+
+    AccelConfig = TRUE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::Application;
+]
+
 // File > Close Tab / Close All Tabs.
 SfxVoidItem ScribeCloseTab SID_SCRIBE_CLOSETAB
 ()
@@ -152,6 +191,44 @@ SfxVoidItem ScribeCloseTab SID_SCRIBE_CLOSETAB
 ]
 
 SfxVoidItem ScribeCloseAllTabs SID_SCRIBE_CLOSEALLTABS
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = TRUE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::Application;
+]
+
+// The two ways of closing that are neither "this tab" nor "every tab".  Close All
+// But Active keeps the tab showing and asks about the others one by one; Close All
+// Saved closes only what cannot lose anything and therefore asks nothing -- see
+// scribe/inc/scribeids.hxx for why neither has a key of its own.
+SfxVoidItem ScribeCloseAllBut SID_SCRIBE_CLOSEALLBUT
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = TRUE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::Application;
+]
+
+SfxVoidItem ScribeCloseAllSaved SID_SCRIBE_CLOSEALLSAVED
 ()
 [
     AutoUpdate = FALSE,
@@ -1098,6 +1175,21 @@ shell scribe_Shell
         StateMethod = GetState;
     ]
 
+    // Rename and Delete, which need a tab that has a file of its own -- the state is
+    // answered from aNeedFile in Shell::GetState, so an untitled tab shows them greyed
+    // instead of refusing after the click.
+    SID_SCRIBE_RENAMEFILE
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_DELETEFILE
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
     SID_SCRIBE_CLOSETAB
     [
         ExecMethod = Execute;
@@ -1105,6 +1197,21 @@ shell scribe_Shell
     ]
 
     SID_SCRIBE_CLOSEALLTABS
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    // Close All But Active is greyed with one tab (there is nothing else to close) and
+    // Close All Saved with nothing saved to close, both answered in Shell::GetState --
+    // a row that would do nothing is not offered.
+    SID_SCRIBE_CLOSEALLBUT
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_CLOSEALLSAVED
     [
         ExecMethod = Execute;
         StateMethod = GetState;

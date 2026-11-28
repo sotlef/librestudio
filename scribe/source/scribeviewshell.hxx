@@ -74,8 +74,11 @@ private:
     /// File > Open...: the picker, in the folder of the tab that is showing.
     std::vector<OUString> PickOpenFiles();
     /// File > Save As...: the picker with the tab's name in it; empty when the
-    /// user backs out.
-    OUString PickSaveAsName();
+    /// user backs out.  rTitle is what the picker says on its title bar, because
+    /// File > Rename asks for a name in exactly this picker -- starting from the
+    /// tab's own name in the tab's own folder -- and the user should be able to see
+    /// which of the two commands is asking.
+    OUString PickSaveAsName(const OUString& rTitle = u"Save As"_ustr);
     /// Encoding > Reopen with Encoding...: the encoding to read the file over as;
     /// empty when the user backs out.
     OUString PickReopenEncoding();

@@ -125,6 +125,18 @@ public:
     /// question Scribe asks -- that is what the snapshots are for -- and the
     /// session restore uses this to put a half-restored set of tabs away.
     void CloseAllTabs();
+    /// File > Close All But Active: every other tab, each one asked about if it
+    /// holds something not written down.  Stops where the user says Cancel and
+    /// returns how many tabs are left, because a command that closed four of seven
+    /// and then met a refusal has to be able to say so.
+    sal_Int32 CloseAllButCurrent();
+    /// File > Close All Saved: every tab that can go without a question, the one
+    /// showing included -- what is left is then exactly what the user has not been
+    /// asked about.  Returns how many went.
+    sal_Int32 CloseAllSaved();
+    /// How many tabs Close All Saved could close without asking.  A row that would
+    /// close nothing is greyed rather than clicked into nothing (Shell::GetState).
+    sal_Int32 SavedTabCount() const;
 
     /// File > Save.  An untitled tab has no file to save to, so it becomes
     /// File > Save As and the caller gets false when the user backs out.
@@ -143,6 +155,20 @@ public:
     /// is showing: what the Windows dialog's Save does to the rows the user
     /// chose.  An untitled tab is asked for a name first, as File > Save asks it.
     bool SaveDocument(const OUString& rUrl);
+    /// File > Rename...: gives the tab's file rNewUrl and moves the tab onto it, in
+    /// the same place in the strip, with the caret, the zoom, the encoding and the
+    /// language it had.  Nothing is written: the file goes on holding the bytes it
+    /// held, so a tab with something not written down still has it and still says so
+    /// -- which is the whole difference from SaveCurrentDocumentAs, and the reason
+    /// this is not SaveAs called with the new name.  False, with the reason said,
+    /// when the name is taken, the move fails, or the tab is untitled and so has no
+    /// file of the user's to rename (File > Save As is the command that names one).
+    bool RenameCurrentDocument(const OUString& rNewUrl);
+    /// File > Delete File...: takes the tab's file off the disk and closes the tab.
+    /// One question covers both the file and whatever the tab has not written down,
+    /// so nothing is asked afterwards.  False when the user backed out or the file
+    /// would not go.
+    bool DeleteCurrentDocument();
     /// Throws the tab's changes away and reads its file again.
     bool ReloadCurrentDocument();
     /// Reads the tab's file again as rEncoding, whatever its bytes look like:
@@ -312,6 +338,9 @@ private:
     void UpdateTabMark(int nDocId, const DocumentContent& rContent);
     /// the question a tab with unsaved changes asks; RET_YES, RET_NO, RET_CANCEL
     sal_Int32 AskAboutChanges(const OUString& rLabel, bool bUntitled);
+    /// the question File > Delete File asks, whose default answer is Cancel: a
+    /// delete is the one thing in this menu no snapshot can put back.
+    sal_Int32 AskAboutDelete(const OUString& rLabel, const OUString& rUrl);
     bool CloseTabOf(int nDocId, bool bAsk);
     /// makes a tab for a document, opening it if the manager does not have it
     bool OpenTabFor(const OUString& rUrl, const OUString& rLabel, sal_Int32 nPos,

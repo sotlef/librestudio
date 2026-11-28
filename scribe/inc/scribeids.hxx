@@ -252,4 +252,28 @@
 #define SID_SCRIBE_ZOOMOUT (SID_SCRIBE_START + 51)
 #define SID_SCRIBE_ZOOMRESET (SID_SCRIBE_START + 52)
 
+// --- File: the two ways of closing that are neither "this tab" nor "every tab" ----
+//
+// Neither is a combination of the two that exist: Close All But Active keeps the
+// tab the user is working in while it clears the ones that were opened on the way
+// there, and Close All Saved closes the ones that cannot lose anything and leaves
+// the ones that can -- which is the answer to "I want the screen quieter" without
+// the price of Close All, a question per dirty tab.
+// Close All But Active asks per tab, the way closing one dirty tab asks; Close All
+// Saved asks nothing at all, since by its own definition there is nothing to ask
+// about.  Neither is bound to a key: Ctrl+W and the tab's own button already close,
+// and a key that closes several windows at once is not one to leave unlabelled.
+#define SID_SCRIBE_CLOSEALLBUT (SID_SCRIBE_START + 53)
+#define SID_SCRIBE_CLOSEALLSAVED (SID_SCRIBE_START + 54)
+
+// File > Rename... and File > Delete File..., the two things a user does to a file
+// that are not writing it.  Rename leaves the file's bytes alone and carries the tab
+// across (EditorPanel::RenameCurrentDocument says why that is not Save As); Delete
+// takes the file off the disk, which nothing in Scribe can put back -- no trash
+// folder and no snapshot of a file the user threw away -- so it asks one question
+// whose default answer is Cancel.  Both need a tab that has a file of its own, which
+// is what greys them over an untitled one rather than refusing after the click.
+#define SID_SCRIBE_RENAMEFILE (SID_SCRIBE_START + 55)
+#define SID_SCRIBE_DELETEFILE (SID_SCRIBE_START + 56)
+
 /* vim:set shiftwidth=4 softtabstop=4 expandtab: */

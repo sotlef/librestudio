@@ -102,6 +102,12 @@ bool WriteTextFile(const OUString& rUrl, const OUString& rText, const OUString& 
 bool ReadTextFile(const OUString& rUrl, OUString& rText);
 bool ReadTextFile(const OUString& rUrl, OUString& rText, const OUString& rEncoding);
 void RemoveFile(const OUString& rUrl);
+/// Gives a file a new name, its bytes left exactly as they are -- what File >
+/// Rename asks and WriteTextFile+RemoveFile would not do, since that pair writes
+/// the tab's text over the file and so quietly saves what the user has not asked
+/// to save.  False when rTo already holds a file or the move fails; the name being
+/// taken is not a reason to overwrite somebody else's file.
+bool RenameFile(const OUString& rFrom, const OUString& rTo);
 
 /// the file's modification time as one number, 0 when there is no such file
 /// (same shape as the compile-commands provider's, code/source/services/

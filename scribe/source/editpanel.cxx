@@ -288,6 +288,24 @@ sal_Int32 EditorPanel::AskAboutChanges(const OUString& rLabel, bool bUntitled)
     return xBox->run();
 }
 
+sal_Int32 EditorPanel::AskAboutDelete(const OUString& rLabel, const OUString& rUrl)
+{
+    std::unique_ptr<weld::MessageDialog> xBox(Application::CreateMessageDialog(
+        DialogParent(), VclMessageType::Warning, VclButtonsType::NONE,
+        "Delete " + rLabel + " from the disk?"));
+    // Said plainly because it is what happens: nothing in Scribe takes a deleted file
+    // back -- the snapshots hold what was typed, not what was thrown away.
+    xBox->set_secondary_text(rUrl
+                             + u"\nThe file is gone rather than moved to a trash folder, "
+                               "and what you typed into the tab goes with it.");
+    xBox->add_button(u"Delete"_ustr, RET_YES);
+    xBox->add_button(u"Cancel"_ustr, RET_CANCEL);
+    // Cancel is the answer to press by accident-proof default: Enter means "leave it
+    // alone", which is the only choice here that cannot lose anything.
+    xBox->set_default_response(RET_CANCEL);
+    return xBox->run();
+}
+
 bool EditorPanel::OpenTabFor(const OUString& rUrl, const OUString& rLabel, sal_Int32 nPos,
                              bool bUntitled, bool bShow)
 {
@@ -850,6 +868,201 @@ void EditorPanel::CloseAllTabs()
     // is asked about, which is why the snapshots exist
     for (int nDocId : aIds)
         CloseTabOf(nDocId, false);
+}
+
+sal_Int32 EditorPanel::CloseAllButCurrent()
+{
+    if (!mxMDI)
+        return 0;
+    const int nCurrent = mxMDI->get_current_document();
+    // The ids are taken first because closing a tab takes it out of the map the loop
+    // would otherwise be walking.
+    std::vector<int> aIds;
+    for (const auto& [nDocId, rContent] : maContents)
+        if (nDocId != nCurrent)
+            aIds.push_back(nDocId);
+    for (int nDocId : aIds)
+    {
+        if (!CloseTabOf(nDocId, true))
+            break; // the user would not leave that tab: the rest of them are left too
+    }
+    return TabCount();
+}
+
+sal_Int32 EditorPanel::CloseAllSaved()
+{
+    if (!mxMDI)
+        return 0;
+    std::vector<int> aIds;
+    for (const auto& [nDocId, rContent] : maContents)
+        if (!IsDirty(rContent))
+            aIds.push_back(nDocId);
+    sal_Int32 nClosed = 0;
+    for (int nDocId : aIds)
+        if (CloseTabOf(nDocId, false))
+            ++nClosed;
+    return nClosed;
+}
+
+sal_Int32 EditorPanel::SavedTabCount() const
+{
+    sal_Int32 nCount = 0;
+    for (const auto& [nDocId, rContent] : maContents)
+        if (!IsDirty(rContent))
+            ++nCount;
+    return nCount;
+}
+
+bool EditorPanel::RenameCurrentDocument(const OUString& rNewUrl)
+{
+    if (!mxMDI || rNewUrl.isEmpty())
+        return false;
+    const auto it = maContents.find(mxMDI->get_current_document());
+    if (it == maContents.end())
+        return false;
+
+    const OUString aOldUrl = it->second.msUrl;
+    if (it->second.bUntitled || aOldUrl.isEmpty())
+    {
+        // A note has no file of the user's to give a new name to; File > Save As is
+        // the command that gives it a file at all, and it says so on its own face.
+        Tell(u"An untitled tab has no file to rename - save it first"_ustr);
+        return false;
+    }
+    if (aOldUrl == rNewUrl)
+        return false; // the user left the name the picker opened with
+    if (TabOf(rNewUrl) != -1)
+    {
+        Tell(u"That file is already open in another tab."_ustr);
+        return false;
+    }
+
+    // What the tab is, asked while its document is still open -- the same three
+    // things SaveAsFor carries over, for the same reason: the reopened document reads
+    // its bytes again and judges its language by the name it now has, and the name the
+    // user just chose is no evidence about either.
+    OUString aEncoding;
+    OUString aMimeType;
+    if (const auto xOld = DocumentOf(aOldUrl))
+    {
+        try
+        {
+            aEncoding = xOld->getEncoding();
+            aMimeType = xOld->getForcedMimeType();
+        }
+        catch (const uno::Exception& rException)
+        {
+            SAL_WARN("scribe", "cannot ask what " << aOldUrl << " is: " << rException.Message);
+        }
+    }
+
+    // Unlike Save As, nothing is written.  The file keeps the bytes it had, so the one
+    // thing that has to be carried by hand is what the user has not written down --
+    // read now, while the tab is still here, and put back with the document's own text
+    // setter, which is also what marks a tab as having unsaved changes (the session
+    // puts a snapshot back through exactly this call, scribe/source/session.cxx).
+    const bool bUnsaved = IsDirty(it->second);
+    const OUString aText = bUnsaved ? TextOf(it->first) : OUString();
+    const code::CodeEditView::ViewState aState
+        = it->second.mxView ? it->second.mxView->GetViewState() : code::CodeEditView::ViewState();
+    const int nZoom = it->second.mxView ? it->second.mxView->GetZoom() : 100;
+    const sal_Int32 nPosition = PositionOf(it->first);
+
+    if (!RenameFile(aOldUrl, rNewUrl))
+    {
+        Tell(u"Cannot rename " + DisplayName(aOldUrl));
+        return false;
+    }
+
+    const int nOldDocId = it->first;
+    maContents.erase(it);
+    mxMDI->close_document(nOldDocId);
+
+    auto xManager = Manager();
+    if (!xManager.is())
+        return false;
+    // The old document is dropped without being asked, and it is not a loss: its bytes
+    // are on the disk under the new name, and what was not written goes back in below.
+    xManager->closeDocument(aOldUrl, true);
+
+    // The document first, its text second, the tab third -- the order the session
+    // restores in, so that the editor reads a document that already holds what the
+    // user left and the caret of the moved tab lands where it belongs first time.
+    if (bUnsaved)
+    {
+        uno::Reference<css::code::document::XTextDocument> xNew;
+        try
+        {
+            xNew = uno::Reference<css::code::document::XTextDocument>(
+                xManager->openDocument(rNewUrl), uno::UNO_QUERY);
+        }
+        catch (const uno::Exception& rException)
+        {
+            SAL_WARN("scribe", "the renamed file cannot be opened: "
+                                   << rNewUrl << ": " << rException.Message);
+        }
+        if (!xNew.is())
+        {
+            // The file did change its name; what is lost is the editing that had not
+            // been written.  Saying that out loud beats a tab that quietly looks saved.
+            Tell(u"Renamed, but the file cannot be opened and what was not written is lost"_ustr);
+            return false;
+        }
+        try
+        {
+            xNew->setText(aText);
+        }
+        catch (const uno::Exception& rException)
+        {
+            Tell(u"Renamed, but what was not written could not go back: " + rException.Message);
+        }
+    }
+
+    if (!OpenTabFor(rNewUrl, DisplayName(rNewUrl), nPosition, false, true))
+    {
+        Tell(u"Cannot go back to the renamed file: " + DisplayName(rNewUrl));
+        return false;
+    }
+    ApplyIdentity(rNewUrl, aEncoding, aMimeType);
+    if (DocumentContent* pNew = ContentOf(TabOf(rNewUrl)); pNew && pNew->mxView)
+    {
+        pNew->mxView->SetViewState(aState);
+        pNew->mxView->SetZoom(nZoom);
+    }
+    Tell(u"Renamed to " + DisplayName(rNewUrl));
+    return true;
+}
+
+bool EditorPanel::DeleteCurrentDocument()
+{
+    if (!mxMDI)
+        return false;
+    const int nDocId = mxMDI->get_current_document();
+    const auto it = maContents.find(nDocId);
+    if (it == maContents.end())
+        return false;
+    const OUString aUrl = it->second.msUrl;
+    if (it->second.bUntitled || aUrl.isEmpty())
+    {
+        // Closing an untitled tab already throws its scratch note away; there is no
+        // file of the user's here to delete, and a menu row that deleted a scratch
+        // file would say "Delete File" about something the user never named.
+        Tell(u"An untitled tab has no file to delete - closing it throws the note away"_ustr);
+        return false;
+    }
+    if (AskAboutDelete(it->second.msLabel, aUrl) != RET_YES)
+        return false;
+    // Nothing is asked on the way out: the question above covers the file and the text
+    // together, and asking twice about one decision is how a user stops reading them.
+    if (!CloseTabOf(nDocId, false))
+        return false;
+    if (osl::File::remove(aUrl) != osl::File::E_None)
+    {
+        Tell(u"Cannot delete " + DisplayName(aUrl));
+        return false;
+    }
+    Tell(u"Deleted " + DisplayName(aUrl));
+    return true;
 }
 
 bool EditorPanel::ShowAdjacentTab(bool bForward)
