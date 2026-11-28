@@ -1488,12 +1488,14 @@ void CodeEditView::InsertNewLine()
            && (rLine[nIndent] == ' ' || rLine[nIndent] == '\t'))
         ++nIndent;
     OUString aText = u"\n"_ustr + rLine.copy(0, nIndent);
-    // after an opening brace the next line goes one level in
+    // after an opening brace the next line goes one level in -- one level of the
+    // unit the file is indented with, which is what IndentLines puts in and not
+    // four spaces of somebody else's setting
     sal_Int32 nBefore = nColumn;
     while (nBefore > 0 && (rLine[nBefore - 1] == ' ' || rLine[nBefore - 1] == '\t'))
         --nBefore;
     if (AutoIndent && IndentAfterBrace && nBefore > 0 && rLine[nBefore - 1] == '{')
-        aText += u"    "_ustr;
+        aText += InsertSpaces ? u"                "_ustr.copy(0, TabWidth) : u"\t"_ustr;
     InsertText(aText, false);
 }
 
@@ -2301,7 +2303,30 @@ void CodeEditView::ChangeCase(CaseKind eKind)
 {
     CloseCompletion();
     if (m_bRect)
-        return; // a block selection is not a range the document can be asked about
+    {
+        // A block is no one range the document can be asked about, but the case of
+        // every line's piece of it is, which is what a block selection in an editor
+        // is for: the same columns of every line, worked on one line at a time.  A
+        // line that stops short of the block has nothing of it and is left alone.
+        const sal_Int32 nLeft = RectLeft();
+        const sal_Int32 nRight = RectRight();
+        if (nLeft == nRight)
+            return; // nothing between the edges: no piece to work on
+        std::vector<OUString> aParts;
+        for (sal_Int32 nLine = RectFirstLine(); nLine <= RectLastLine(); ++nLine)
+        {
+            const OUString& rLine = m_aLines[nLine];
+            const sal_Int32 nStart = ColumnOfVisual(rLine, nLeft);
+            const sal_Int32 nEnd = ColumnOfVisual(rLine, nRight);
+            const OUString aOld = rLine.copy(nStart, nEnd - nStart);
+            aParts.push_back(eKind == CaseKind::Invert
+                                 ? InvertCaseOf(aOld)
+                                 : CaseOf(aOld, eKind == CaseKind::Upper));
+        }
+        // RectReplace undoes the lines as one step and leaves the block selected.
+        RectReplace(nLeft, nRight, aParts, nRight);
+        return;
+    }
 
     // Nothing selected means the word the caret stands in, which is what users of a
     // tabbed editor expect the command to work on, and what makes it usable without
