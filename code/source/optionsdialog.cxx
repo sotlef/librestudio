@@ -91,8 +91,13 @@ public:
         m_aSearchTimer.SetTimeout(500);
         m_xSearch->connect_changed(LINK(this, OptionsDialog, SearchHdl));
         m_xTree->connect_selection_changed(LINK(this, OptionsDialog, SelectHdl));
+        // read before Populate: that shows a page to leave something in the page
+        // area, and showing a page is how the dialog notes what was chosen, so by
+        // the time Populate is done LastPage names the page it just showed rather
+        // than the one this window is meant to come back to
+        const OUString aLastPage = LastPage;
         Populate(OUString());
-        Select(LastPage);
+        Select(aLastPage);
     }
 
     bool Run()
