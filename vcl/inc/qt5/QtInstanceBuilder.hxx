@@ -64,6 +64,7 @@ public:
     weld_scrolled_window(const OUString& rId, bool bUserManagedScrolling = false) override;
     virtual std::unique_ptr<weld::Notebook> weld_notebook(const OUString& rId) override;
     virtual std::unique_ptr<weld::MDI> weld_mdi(const OUString& rId) override;
+    virtual OUString get_file_type_icon_name(const OUString& rFileName) override;
     virtual std::unique_ptr<weld::Button> weld_button(const OUString& rId) override;
     virtual std::unique_ptr<weld::MenuButton> weld_menu_button(const OUString& rId) override;
     virtual std::unique_ptr<weld::LinkButton> weld_link_button(const OUString& rId) override;

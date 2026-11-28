@@ -54,6 +54,14 @@ protected:
 
 public:
     // Returns the new document's id. nPos of -1 appends.
+    //
+    // pIconName is resolved through the desktop's own icon theme, so a
+    // freedesktop name -- the kind weld::Builder::get_file_type_icon_name()
+    // answers with -- draws. The gtk3 implementation also tries vcl's own image
+    // tree first, so a LibreOffice command icon name works there; Qt does not,
+    // because its one lookup of that tree asserts on a name it has not (see the
+    // comment in QtInstanceMDI::insert_document). A name the desktop cannot draw
+    // leaves the tab with no icon rather than a broken one.
     virtual int insert_document(int nPos, const OUString& rLabel, const OUString* pIconName = nullptr)
         = 0;
     virtual void close_document(int nDocId) = 0;

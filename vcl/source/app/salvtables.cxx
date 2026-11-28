@@ -6661,6 +6661,14 @@ std::unique_ptr<weld::MDI> SalInstanceBuilder::weld_mdi(const OUString&)
     return nullptr;
 }
 
+OUString SalInstanceBuilder::get_file_type_icon_name(const OUString&)
+{
+    // Nothing to ask: this backend has no desktop MIME database and no icon
+    // theme beyond vcl's own bundled ImageTree. A caller gets an empty name
+    // and falls back to whatever it would have shown without a desktop.
+    return OUString();
+}
+
 std::unique_ptr<weld::Button> SalInstanceBuilder::weld_button(const OUString& id)
 {
     Button* pButton = m_xBuilder->get<Button>(id);

@@ -124,6 +124,10 @@ public:
     // gtk3 and Qt backends so far (see TODO.md in the repo root).
     virtual std::unique_ptr<weld::MDI> weld_mdi(const OUString& id) override;
 
+    // Nothing to ask here: the generic backend has neither a desktop's MIME
+    // database nor an icon theme beyond vcl's own bundled one.
+    virtual OUString get_file_type_icon_name(const OUString& rFileName) override;
+
     virtual std::unique_ptr<weld::Button> weld_button(const OUString& id) override;
 
     virtual std::unique_ptr<weld::MenuButton> weld_menu_button(const OUString& id) override;

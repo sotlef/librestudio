@@ -49,6 +49,9 @@
 #include <QtInstanceTreeView.hxx>
 
 #include <QtWidgets/QToolButton>
+#include <QtCore/QMimeDatabase>
+#include <QtCore/QMimeType>
+#include <QtGui/QIcon>
 #include <frozen/bits/elsa_std.h>
 #include <frozen/unordered_set.h>
 
@@ -637,6 +640,12 @@ constexpr auto SUPPORTED_WITH_QT_PARENT = frozen::make_unordered_set<std::u16str
     u"modules/swriter/ui/toxentrywidget.ui",
     u"modules/swriter/ui/viewoptionspage.ui",
     u"modules/swriter/ui/wrappage.ui",
+    // scribe::EditorPanel (scribe/source/editpanel.cxx) -- the same reason
+    // code's weld::MDI consumer above has to be listed: without these two,
+    // CreateInterimBuilder() falls back to the generic builder, whose weld_mdi()
+    // returns nullptr, and Scribe starts with an empty window and no error.
+    u"scribe/ui/editordocumentcontent.ui",
+    u"scribe/ui/editormdi.ui",
     u"sfx/ui/custominfopage.ui",
     u"sfx/ui/descriptioninfopage.ui",
     u"sfx/ui/documentfontspage.ui",
@@ -848,6 +857,36 @@ std::unique_ptr<weld::MDI> QtInstanceBuilder::weld_mdi(const OUString& rId)
             xRet = std::make_unique<QtInstanceMDI>(pTabWidget);
     });
     return xRet;
+}
+
+OUString QtInstanceBuilder::get_file_type_icon_name(const OUString& rFileName)
+{
+    SolarMutexGuard g;
+
+    OUString aIconName;
+    GetQtInstance().RunInMainThread([&] {
+        // MatchExtension: a tab's icon is decided by the name the user sees,
+        // not by what the file holds, and not by whether it exists yet -- Save
+        // As names a file that has not been written.
+        QMimeDatabase aDatabase;
+        const QMimeType aType
+            = aDatabase.mimeTypeForFile(toQString(rFileName), QMimeDatabase::MatchExtension);
+        if (!aType.isValid())
+            return;
+        // the type's own icon, then the more general one it inherits from, and
+        // only one the desktop's icon theme really ships: fromTheme of a name
+        // it has not gives a null icon, which is a blank tab to the user.
+        const QString aNames[2] = { aType.iconName(), aType.genericIconName() };
+        for (const QString& rName : aNames)
+        {
+            if (!rName.isEmpty() && QIcon::hasThemeIcon(rName))
+            {
+                aIconName = toOUString(rName);
+                return;
+            }
+        }
+    });
+    return aIconName;
 }
 
 std::unique_ptr<weld::Button> QtInstanceBuilder::weld_button(const OUString& rId)

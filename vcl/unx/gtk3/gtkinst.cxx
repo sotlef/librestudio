@@ -15,6 +15,8 @@
 #include <string.h>
 #include <string_view>
 
+#include <gio/gio.h>
+
 #include <ClipboardBase.hxx>
 #include <dndhelper.hxx>
 #include <tools/date.hxx>
@@ -4905,6 +4907,26 @@ namespace
             pixbuf = load_icon_by_name(rIconName);
         }
         return pixbuf;
+    }
+
+    // Whether GTK's own native icon-theme resolution (the desktop's theme, e.g.
+    // Breeze or Adwaita -- the same one SetSystemThemeIcon below draws from, and
+    // not vcl's bundled ImageTree) has a drawing for a freedesktop icon name.
+    // Asking first is what lets a caller hand a theme a name it may not ship
+    // without the widget ending up with GTK's "broken image" placeholder.
+    bool system_theme_has_icon(const char* pIconName)
+    {
+#if !GTK_CHECK_VERSION(4, 0, 0)
+        return gtk_icon_theme_has_icon(gtk_icon_theme_get_default(), pIconName);
+#else
+        GtkIconPaintable* pIcon = gtk_icon_theme_lookup_icon(
+            gtk_icon_theme_get_for_display(gdk_display_get_default()), pIconName, nullptr, 16, 1,
+            GTK_TEXT_DIR_NONE, static_cast<GtkIconLookupFlags>(0));
+        if (!pIcon)
+            return false;
+        g_object_unref(pIcon);
+        return true;
+#endif
     }
 }
 
@@ -9803,9 +9825,35 @@ public:
 
         GtkWidget* pTabBox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
 
-        if (pIconName)
+        // vcl's own image tree first, so a LibreOffice command icon name works
+        // as it always did; the desktop's theme second, so a freedesktop name
+        // (e.g. the one weld::Builder::get_file_type_icon_name() answers with)
+        // works too. Nothing at all when neither has it: image_new_from_icon_name()
+        // replies with a null widget for a name the LO tree has not, and packing
+        // that asked GTK to draw a widget which does not exist.
+        GtkWidget* pImage = nullptr;
+        if (pIconName && !pIconName->isEmpty())
         {
-            GtkWidget* pImage = image_new_from_icon_name(*pIconName);
+            pImage = image_new_from_icon_name(*pIconName);
+            if (!pImage)
+            {
+                const OString aSystemIcon = OUStringToOString(*pIconName, RTL_TEXTENCODING_UTF8);
+                if (system_theme_has_icon(aSystemIcon.getStr()))
+                {
+#if !GTK_CHECK_VERSION(4, 0, 0)
+                    // MENU rather than BUTTON: a mime icon ships at several
+                    // sizes, and this one says which to take from the tab.
+                    pImage = gtk_image_new_from_icon_name(aSystemIcon.getStr(),
+                                                          GTK_ICON_SIZE_MENU);
+#else
+                    pImage = gtk_image_new_from_icon_name(aSystemIcon.getStr());
+                    gtk_widget_set_size_request(pImage, 16, 16);
+#endif
+                }
+            }
+        }
+        if (pImage)
+        {
 #if !GTK_CHECK_VERSION(4, 0, 0)
             gtk_box_pack_start(GTK_BOX(pTabBox), pImage, false, true, 0);
 #else
@@ -24319,6 +24367,43 @@ public:
             return nullptr;
         auto_add_parentless_widgets_to_container(GTK_WIDGET(pNotebook));
         return std::make_unique<GtkInstanceMDI>(pNotebook, this, false);
+    }
+
+    // GLib's own freedesktop lookup: shared-mime-info's globs decide the type
+    // from the name, g_content_type_get_icon gives the themed icon for that
+    // type, and a themed icon carries the names GLib considers for it -- the
+    // type's own first, then its parents in the order the desktop itself
+    // follows. The first of those the system's icon theme can draw is the
+    // answer, so a caller never has to guess which of the chain is shipped.
+    virtual OUString get_file_type_icon_name(const OUString& rFileName) override
+    {
+        const OString aFileName = OUStringToOString(rFileName, RTL_TEXTENCODING_UTF8);
+        // no data, no size: guessing from the name only, which is what a tab
+        // icon has to be -- the file need not exist (Save As names one that
+        // does not yet) and must not have to be read
+        gchar* pContentType = g_content_type_guess(aFileName.getStr(), nullptr, 0, nullptr);
+        if (!pContentType)
+            return OUString();
+        GIcon* pIcon = g_content_type_get_icon(pContentType);
+        g_free(pContentType);
+        if (!pIcon)
+            return OUString();
+
+        OUString aIconName;
+        if (G_IS_THEMED_ICON(pIcon))
+        {
+            const char* const* pNames = g_themed_icon_get_names(G_THEMED_ICON(pIcon));
+            for (int i = 0; pNames && pNames[i]; ++i)
+            {
+                if (system_theme_has_icon(pNames[i]))
+                {
+                    aIconName = OUString::fromUtf8(pNames[i]);
+                    break;
+                }
+            }
+        }
+        g_object_unref(pIcon);
+        return aIconName;
     }
 
     virtual std::unique_ptr<weld::Button> weld_button(const OUString &id) override

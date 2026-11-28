@@ -133,6 +133,20 @@ public:
        inserted into it
     */
     virtual std::unique_ptr<Window> create_screenshot_window() = 0;
+
+    /// The icon name the desktop itself uses for this file's type ("plot.py" ->
+    /// "text-x-python"), asked of the system's own MIME database and kept only
+    /// if the desktop's icon theme can actually draw it (the type's more general
+    /// fallbacks are tried in the freedesktop order first). Returns empty when
+    /// the desktop has nothing for the file.
+    ///
+    /// Deliberately the desktop's answer and not vcl's bundled ImageTree: that
+    /// tree holds LibreOffice's own cmd/lc_* art and none of the freedesktop
+    /// names, so an icon name from here is meant for a toolkit-native lookup
+    /// (see the comments on GtkInstanceMDI::SetSystemThemeIcon and
+    /// QtInstanceMDI::updatePinIcon, which resolve the same kind of names).
+    virtual OUString get_file_type_icon_name(const OUString& rFileName) = 0;
+
     virtual ~Builder() {}
 };
 }

@@ -116,7 +116,20 @@ int QtInstanceMDI::insert_document(int nPos, const OUString& rLabel, const OUStr
 
         int nIndex = m_pTabWidget->insertTab(nPos, pPage, vclToQtStringWithAccelerator(rLabel));
         if (pIconName && !pIconName->isEmpty())
-            m_pTabWidget->setTabIcon(nIndex, loadQPixmapIcon(*pIconName));
+        {
+            // Qt's native system icon-theme resolution, and only that: a tab's
+            // icon name comes from the desktop (QtInstanceBuilder::
+            // get_file_type_icon_name), and the desktop may simply not ship it.
+            // loadQPixmapIcon() -- which is what weld's other tab icons go
+            // through, and which would consult vcl's image tree first -- is not
+            // usable for that: after its own fromTheme() miss it asserts
+            // (vcl/qt/QtUtils.hxx:94), so a name nothing has would abort a debug
+            // build where an iconless tab is the honest answer. Same call the
+            // pin button already makes (see updatePinIcon).
+            const QIcon aIcon = QIcon::fromTheme(toQString(*pIconName));
+            if (!aIcon.isNull())
+                m_pTabWidget->setTabIcon(nIndex, aIcon);
+        }
 
         QToolButton* pPinButton = new QToolButton;
         pPinButton->setAutoRaise(true);
