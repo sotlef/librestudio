@@ -28,6 +28,10 @@
 // with, so that the dialog cannot offer an encoding nothing can write.
 #include "encoding.hxx"
 
+// The language table, for the bar's language field: the rows and the order of the
+// Syntax menu, so that the two cannot offer different lists of the same thing.
+#include "languages.hxx"
+
 #include <com/sun/star/ui/dialogs/ExecutableDialogResults.hpp>
 #include <com/sun/star/ui/dialogs/FilePicker.hpp>
 #include <com/sun/star/ui/dialogs/TemplateDescription.hpp>
@@ -422,6 +426,32 @@ OUString Shell::PickSaveAsName()
     return OUString();
 }
 
+namespace
+{
+/// Opens one of the status-bar field's menus over the click that asked for it.
+/// The field stands at the bottom of the window, so the menu goes up from the
+/// click rather than down off the screen -- which is how the office's own language
+/// field does it, for the same reason (framework/source/uielement/
+/// langselectionstatusbarcontroller.cxx).  The click's own position, in the content
+/// window's output coordinates: the bar is below that window, so a pointer over the
+/// field stands under its bottom edge and the menu lands above the bar.  Answers 0
+/// for Escape, or for a second click that took the menu away.
+sal_uInt16 ExecuteBarMenu(vcl::Window* pParent, PopupMenu& rMenu)
+{
+    const Point aAt = pParent->GetPointerState().maPos;
+    return rMenu.Execute(pParent, tools::Rectangle(aAt, aAt),
+                         PopupMenuFlags::ExecuteUp | PopupMenuFlags::NoMouseUpClose);
+}
+} // namespace
+
+vcl::Window* Shell::FieldMenuParent() const
+{
+    vcl::Window* pParent = GetWindow();
+    if (!pParent || !mxPanel || mxPanel->TabCount() == 0)
+        return nullptr;
+    return pParent;
+}
+
 void Shell::ShowEncodingMenu()
 {
     // The handful worth a row on the bar's field, in the short words -- the ones
@@ -443,12 +473,9 @@ void Shell::ShowEncodingMenu()
                                         { "UTF-16LE", "UTF-16LE" },
                                         { "UTF-16BE", "UTF-16BE" } };
 
-    vcl::Window* pParent = GetWindow();
-    if (!pParent || mxPanel->TabCount() == 0)
-        // Nothing is open, so nothing has an encoding to be written in or to be
-        // read over as -- and an empty menu is the worse answer, since a popup
-        // hides what it greys out rather than showing it greyed.
-        return;
+    vcl::Window* pParent = FieldMenuParent();
+    if (!pParent)
+        return; // nothing open: no encoding to write in or to read over as
 
     const OUString aCurrent = mxPanel->CurrentEncoding();
     VclPtr<PopupMenu> xMenu(VclPtr<PopupMenu>::Create());
@@ -492,17 +519,7 @@ void Shell::ShowEncodingMenu()
     if (nReopenId != 0)
         xMenu->InsertItem(nReopenId, u"Reopen with Encoding..."_ustr);
 
-    // The field stands at the bottom of the window, so the menu goes up from the
-    // click rather than down off the screen -- which is how the office's own
-    // language field does it, for the same reason (framework/source/uielement/
-    // langselectionstatusbarcontroller.cxx).  The click's own position, in the
-    // content window's output coordinates: the bar is below that window, so a
-    // pointer over the field stands under its bottom edge and the menu lands
-    // above the bar.
-    const Point aAt = pParent->GetPointerState().maPos;
-    const sal_uInt16 nChosen
-        = xMenu->Execute(pParent, tools::Rectangle(aAt, aAt),
-                         PopupMenuFlags::ExecuteUp | PopupMenuFlags::NoMouseUpClose);
+    const sal_uInt16 nChosen = ExecuteBarMenu(pParent, *xMenu);
     if (nChosen == 0)
         return; // Escape, or a second click that took the menu away
 
@@ -521,6 +538,128 @@ void Shell::ShowEncodingMenu()
         mxPanel->ConvertCurrentTo(rEncoding);
     else
         mxPanel->ReopenCurrentAs(rEncoding);
+}
+
+void Shell::ShowLanguageMenu()
+{
+    vcl::Window* pParent = FieldMenuParent();
+    if (!pParent)
+        return; // nothing open: no language named, none to choose
+
+    // The Syntax menu's own rows, in its order and with its mark: the bar's field
+    // prints the language the tab is read as, so a click on it has to offer what
+    // the menu bar offers, or the two name one tab two ways.  The first row chooses
+    // nothing of ours, which gives the file's name its say back -- the row is the
+    // menu's, in its words, because the two mark one state.
+    const OUString aMarked = mxPanel->CurrentLanguageChoice();
+    VclPtr<PopupMenu> xMenu(VclPtr<PopupMenu>::Create());
+    // One entry per row, in id order, empty for the row that chooses nothing; a
+    // separator takes neither an id nor an entry, which is why the two are kept
+    // apart, as in the encoding menu above.
+    std::vector<OUString> aMimeTypes;
+    xMenu->InsertItem(1, u"Auto Detect (from the file name)"_ustr, MenuItemBits::RADIOCHECK);
+    aMimeTypes.push_back(OUString());
+    xMenu->InsertSeparator();
+    sal_uInt16 nId = 2;
+    for (const LanguageInfo& rInfo : KnownLanguages())
+    {
+        xMenu->InsertItem(nId, rInfo.aName, MenuItemBits::RADIOCHECK);
+        aMimeTypes.push_back(rInfo.aMimeType);
+        ++nId;
+    }
+    for (size_t i = 0; i < aMimeTypes.size(); ++i)
+        xMenu->CheckItem(static_cast<sal_uInt16>(i + 1), aMimeTypes[i] == aMarked);
+
+    const sal_uInt16 nChosen = ExecuteBarMenu(pParent, *xMenu);
+    if (nChosen == 0 || nChosen > aMimeTypes.size())
+        return;
+    mxPanel->SetCurrentLanguage(aMimeTypes[nChosen - 1]);
+}
+
+void Shell::ShowLineEndingMenu()
+{
+    vcl::Window* pParent = FieldMenuParent();
+    if (!pParent)
+        return; // nothing open: no line written with any ending
+
+    // The field's own words for the three, so that the row and the field the click
+    // came from cannot name one ending two ways; the order is the one "Code"'s
+    // editor buttons use for the same three conversions.
+    struct Row
+    {
+        LineEndingKind eKind;
+        const char* pShown;
+    };
+    static constexpr Row aRows[] = { { LineEndingKind::CRLF, "Windows (CR LF)" },
+                                     { LineEndingKind::LF, "Unix (LF)" },
+                                     { LineEndingKind::CR, "Macintosh (CR)" } };
+
+    // The ending the file has gets the mark.  A file written with more than one has
+    // no row to mark: that is the truth, where any row that was marked would be
+    // wrong about half the lines.
+    const LineEndingKind eNow = mxPanel->CurrentLineEnding();
+    VclPtr<PopupMenu> xMenu(VclPtr<PopupMenu>::Create());
+    std::vector<LineEndingKind> aAsked;
+    sal_uInt16 nId = 1;
+    for (const Row& rRow : aRows)
+    {
+        xMenu->InsertItem(nId, OUString::createFromAscii(rRow.pShown), MenuItemBits::RADIOCHECK);
+        xMenu->CheckItem(nId, rRow.eKind == eNow);
+        aAsked.push_back(rRow.eKind);
+        ++nId;
+    }
+
+    const sal_uInt16 nChosen = ExecuteBarMenu(pParent, *xMenu);
+    if (nChosen == 0 || nChosen > aAsked.size())
+        return;
+    mxPanel->ConvertCurrentLineEndings(aAsked[nChosen - 1]);
+}
+
+void Shell::ShowFileMenu()
+{
+    vcl::Window* pParent = FieldMenuParent();
+    if (!pParent)
+        return; // nothing open, so no file to name or to open a folder for
+
+    // A length is nothing to choose, so the field answers with the three things
+    // there is to ask of the file whose length it prints.  The words and the order
+    // are the Tools menu's, and the rows dispatch those commands rather than doing
+    // the work: the commands carry their own answers, their own grey-out for a tab
+    // with no file of its own, and the sentence each of them says when it is done.
+    struct Row
+    {
+        sal_uInt16 nSlot;
+        const char* pShown;
+    };
+    static constexpr Row aRows[] = { { SID_SCRIBE_COPYFILEPATH, "Copy File Path" },
+                                     { SID_SCRIBE_COPYFILENAME, "Copy File Name" },
+                                     { SID_SCRIBE_OPENFILEDIR, "Open Containing Folder" } };
+
+    // A tab on a document with no file has no path to copy and no folder to open,
+    // and greying the rows is no answer here: a popup hides what it greys out and
+    // puts a row of its own, "[No selection possible]", in the place of the whole
+    // menu (measured 2026-11-28).  So the click passes for this tab the way it
+    // passes when no tab stands open at all, saying nothing: the tab's own name and
+    // the length in the field are already the whole reason there is nothing to
+    // copy, and a sentence about it would only push the fixed fields of the bar
+    // apart to repeat them.
+    if (mxPanel->IsUntitled(mxPanel->CurrentUrl()))
+        return;
+
+    VclPtr<PopupMenu> xMenu(VclPtr<PopupMenu>::Create());
+    std::vector<sal_uInt16> aAsked;
+    sal_uInt16 nId = 1;
+    for (const Row& rRow : aRows)
+    {
+        xMenu->InsertItem(nId, OUString::createFromAscii(rRow.pShown));
+        aAsked.push_back(rRow.nSlot);
+        ++nId;
+    }
+
+    const sal_uInt16 nChosen = ExecuteBarMenu(pParent, *xMenu);
+    if (nChosen == 0 || nChosen > aAsked.size())
+        return;
+    GetViewFrame().GetDispatcher()->Execute(aAsked[nChosen - 1]);
 }
 
 void Shell::Execute(SfxRequest& rReq)
@@ -569,6 +708,26 @@ void Shell::Execute(SfxRequest& rReq)
                 mxPanel->ReopenCurrentAs(aEncoding);
             break;
         }
+        case SID_SCRIBE_STATUS_LANGUAGE:
+            // The bar's four clickable fields, in the order they stand.  Each of
+            // them keeps answering with what it answered (GetState below), which is
+            // what makes the mark in the menu a click opens the same answer the
+            // field shows rather than a second one to keep in step.
+            ShowLanguageMenu();
+            break;
+        case SID_SCRIBE_STATUS_SIZE:
+            ShowFileMenu();
+            break;
+        case SID_SCRIBE_STATUS_POSITION:
+            // One action stands behind this field, so the click is that action
+            // rather than a menu holding one row -- the same reason a menu with
+            // nothing in it is refused.  The dialog puts the caret where the user
+            // asked for it and takes the focus back itself.
+            mxPanel->DoToolCommand(ToolCommand::GoToLine);
+            break;
+        case SID_SCRIBE_STATUS_LINEENDING:
+            ShowLineEndingMenu();
+            break;
         case SID_SCRIBE_STATUS_ENCODING:
             // The bar's encoding field, clicked.  The field goes on answering with
             // the encoding the tab has (GetState below), which is what makes the

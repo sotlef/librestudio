@@ -617,6 +617,122 @@ bool EditorPanel::ConvertCurrentTo(const OUString& rEncoding)
     }
 }
 
+bool EditorPanel::SetCurrentLanguage(const OUString& rMimeType)
+{
+    DocumentContent* pContent = CurrentContent();
+    if (!pContent)
+        return false;
+    const auto xDocument = DocumentOf(pContent->msUrl);
+    if (!xDocument.is())
+        return false;
+    try
+    {
+        // Nothing is said about it, because the bar's language field is the answer
+        // and the highlighting follows the same notification -- which is how the
+        // Syntax menu leaves it too.  Only a refusal needs a sentence, since a
+        // field that went on naming the old language says nothing went wrong.
+        xDocument->setForcedMimeType(rMimeType);
+        return true;
+    }
+    catch (const uno::Exception& rException)
+    {
+        Tell(u"Cannot read "_ustr + DisplayName(pContent->msUrl)
+             + u" as that language: " + rException.Message);
+        return false;
+    }
+}
+
+OUString EditorPanel::CurrentLanguageChoice() const
+{
+    const DocumentContent* pContent = Showing();
+    if (!pContent)
+        return {};
+    const auto xDocument = DocumentOf(pContent->msUrl);
+    if (!xDocument.is())
+        return {};
+
+    OUString aForced;
+    OUString aEffective;
+    try
+    {
+        aForced = xDocument->getForcedMimeType();
+        aEffective = xDocument->getMimeType(); // the chosen one, when there is one
+    }
+    catch (const uno::Exception& rException)
+    {
+        SAL_WARN("scribe", "the bar cannot ask the language: " << rException.Message);
+        return {};
+    }
+
+    if (!aForced.isEmpty())
+        return aForced;
+
+    // What the name gave, and only while it gave something the table colours: any
+    // other type is no language to mark, which leaves the mark on the row that
+    // chooses nothing.  The whole list is asked rather than the rows' own first
+    // types, so that a header file marks the same row here as in Syntax.
+    if (aEffective.isEmpty())
+        return {};
+    const std::vector<OUString> aKnown = KnownMimeTypes();
+    if (std::find(aKnown.begin(), aKnown.end(), aEffective) == aKnown.end())
+        return {};
+    return aEffective;
+}
+
+LineEndingKind EditorPanel::CurrentLineEnding() const
+{
+    const DocumentContent* pContent = Showing();
+    if (!pContent || !pContent->mxView)
+        return LineEndingKind::None;
+
+    using LineEnding = code::CodeEditView::LineEnding;
+    switch (pContent->mxView->GetStatus().eLineEnding)
+    {
+        case LineEnding::CRLF:
+            return LineEndingKind::CRLF;
+        case LineEnding::CR:
+            return LineEndingKind::CR;
+        case LineEnding::Mixed:
+            return LineEndingKind::Mixed;
+        case LineEnding::LF:
+            return LineEndingKind::LF;
+    }
+    return LineEndingKind::None;
+}
+
+bool EditorPanel::ConvertCurrentLineEndings(LineEndingKind eTo)
+{
+    DocumentContent* pContent = CurrentContent();
+    if (!pContent || !pContent->mxView)
+        return false;
+
+    using LineEnding = code::CodeEditView::LineEnding;
+    LineEnding eEditor = LineEnding::Mixed;
+    switch (eTo)
+    {
+        case LineEndingKind::LF:
+            eEditor = LineEnding::LF;
+            break;
+        case LineEndingKind::CRLF:
+            eEditor = LineEnding::CRLF;
+            break;
+        case LineEndingKind::CR:
+            eEditor = LineEnding::CR;
+            break;
+        default:
+            // None and Mixed are nothing to write; a menu row never asks for them
+            return false;
+    }
+
+    // The editor rewrites the text through the document, so the dirty mark, the bar
+    // and the session all move on their own -- the same path "Code" takes from its
+    // editor's own line-end button (code/source/editor/editorbars.cxx), including
+    // the focus back and the caret staying where the rewrite left it.
+    pContent->mxView->ConvertLineEndings(eEditor);
+    pContent->mxView->TakeFocus();
+    return true;
+}
+
 bool EditorPanel::CloseTabOf(int nDocId, bool bAsk)
 {
     if (!mxMDI)

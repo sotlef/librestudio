@@ -61,6 +61,20 @@ enum class ToolCommand
     ToggleObserveMode
 };
 
+/// The endings a file can be written with, in this window's words.  The editor's
+/// own enum is mapped at the boundary the way ToolCommand's entries are, so that
+/// this header does not have to know the editor's header.  Mixed is the answer of
+/// a file that uses more than one ending, which is nothing to convert to and
+/// nothing to mark; None is a tab that is not there.
+enum class LineEndingKind
+{
+    None,
+    LF,
+    CRLF,
+    CR,
+    Mixed
+};
+
 /// The strip of tabs and the editor under them: Scribe's whole window content,
 /// where "Code" has an editor area plus a sidebar and a bottom dock.
 ///
@@ -129,6 +143,16 @@ public:
     /// in what it is given).
     bool ConvertCurrentTo(const OUString& rEncoding);
 
+    /// Gives the tab's text rMimeType as the language it is read as: the click on
+    /// the bar's language field, asked exactly as Syntax > <language> asks it.  An
+    /// empty rMimeType gives the choice back to the file's name, which is what the
+    /// first row of that menu does.
+    bool SetCurrentLanguage(const OUString& rMimeType);
+    /// Writes the tab's text with eTo as the ending of every line: the click on the
+    /// bar's line-ending field.  The text on the screen is rewritten (which is what
+    /// separates this from ConvertCurrentTo, where only the next save changes).
+    bool ConvertCurrentLineEndings(LineEndingKind eTo);
+
     /// Window > Next Tab / Previous Tab; false with one tab or none.
     bool ShowAdjacentTab(bool bForward);
     /// Shows the tab of that document; false when no tab holds it.
@@ -140,6 +164,15 @@ public:
     /// when there is no tab to ask.  Encoding > Reopen with Encoding... starts the
     /// list there, so that the encoding in use is the one you move away from.
     OUString CurrentEncoding() const;
+    /// The language to mark in the Syntax list for the tab that is showing: what
+    /// the user chose, or, while nobody chose, what the file's name gave; empty
+    /// when neither knows, which leaves the mark on "Auto Detect".  The same answer
+    /// Syntax > <language> gives, because the two menus mark one state.
+    OUString CurrentLanguageChoice() const;
+    /// Which ending the tab showing writes its lines with; Mixed for a file that
+    /// uses more than one, None when there is no tab.  Both leave the click menu
+    /// with no row to mark.
+    LineEndingKind CurrentLineEnding() const;
     sal_Int32 TabCount() const;
     bool IsUntitled(const OUString& rUrl) const;
     /// the name a tab shows for that file (its last path segment, decoded)

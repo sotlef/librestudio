@@ -240,10 +240,12 @@ SfxStringItem ScribeArgFileUrl SID_SCRIBE_ARG_FILEURL
 ]
 
 // The status bar's five fields, in the order they stand in the bar and worded
-// as the editor this one is modelled on words the same five places.  The shell
-// answers all five from the tab's own
-// answers (EditorPanel), so the bar, the menus and the highlighting are four
-// readings of one thing rather than four opinions.
+// as the editor this one is modelled on words the same five places, since the
+// bar here is read by people who have read one of those for years.  The shell
+// answers all five from the tab's own answers (EditorPanel), so the bar, the
+// menus and the highlighting are four readings of one thing rather than four
+// opinions.  All five take a click too, which asks the tab the one thing about
+// that field that can be asked -- the ExecMethods at the bottom of this file.
 
 // "C++", "Plain Text" -- what the text is being read as -- with "Observing"
 // after it when the tab will not take typing.  While the app has something to
@@ -323,8 +325,8 @@ SfxStringItem ScribeStatusLineEnding SID_SCRIBE_STATUS_LINEENDING
 // Empty for a file that has never been read, since there were no bytes of it to
 // name then.  Clicking the field asks for the menu of encodings (see the shell
 // below), which is what the office's own language field does and what the
-// encoding field of the editor this one is modelled on does; the other four
-// fields have nothing to choose.
+// encoding field of the editor this one is modelled on does: a field that
+// answers with a name is asked to open the list that name came out of.
 SfxStringItem ScribeStatusEncoding SID_SCRIBE_STATUS_ENCODING
 [
     AutoUpdate = FALSE,
@@ -967,31 +969,38 @@ shell scribe_Shell
         ExecMethod = Execute;
     ]
 
+    // The bar's five fields.  Each answers with what the tab that is showing is,
+    // and each takes a click: framework's default status-bar controller dispatches
+    // a clicked item's own command (svt::StatusbarController::click), so the
+    // ExecMethod is what turns the click into the menu over the field -- the
+    // languages, the file's three commands, the caret's place, the three endings,
+    // the encodings.  None of it changes what the field prints: the StateMethod
+    // keeps answering out of the tab, which is what makes the mark in the menu the
+    // same answer the field shows rather than a second one to keep in step.
     SID_SCRIBE_STATUS_LANGUAGE
     [
+        ExecMethod = Execute;
         StateMethod = GetState;
     ]
 
     SID_SCRIBE_STATUS_SIZE
     [
+        ExecMethod = Execute;
         StateMethod = GetState;
     ]
 
     SID_SCRIBE_STATUS_POSITION
     [
+        ExecMethod = Execute;
         StateMethod = GetState;
     ]
 
     SID_SCRIBE_STATUS_LINEENDING
     [
+        ExecMethod = Execute;
         StateMethod = GetState;
     ]
 
-    // The encoding field of the bar.  The one field of the five the user can
-    // click: framework's default status-bar controller dispatches a clicked
-    // item's own command (svt::StatusbarController::click), so the ExecMethod is
-    // what turns the click into the menu of encodings -- the field keeps showing
-    // what it showed, which is what the StateMethod below answers.
     SID_SCRIBE_STATUS_ENCODING
     [
         ExecMethod = Execute;

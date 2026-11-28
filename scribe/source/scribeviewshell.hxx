@@ -85,6 +85,22 @@ private:
     /// a controller of its own because the two things it asks of a tab (which
     /// encoding it has, which one to read it as) are the shell's to reach.
     void ShowEncodingMenu();
+    /// The bar's language field, clicked: the languages Syntax lists, the mark on
+    /// the one the text is being read as.  The two menus mark one state, so the
+    /// rows and the mark come from the same table and the same answer.
+    void ShowLanguageMenu();
+    /// The bar's line-ending field, clicked: the three endings a file is written
+    /// with, the mark on the one it uses.  Choosing one rewrites the text.
+    void ShowLineEndingMenu();
+    /// The bar's length field, clicked.  Nothing about a length can be chosen, so
+    /// the menu holds the three things there is to ask of the file whose length is
+    /// printed there: copy its name, copy its path, open the folder holding it.
+    void ShowFileMenu();
+    /// The window a field's menu hangs on, or null when there is no tab to ask
+    /// anything of.  With nothing open a menu would have no row to mark and nothing
+    /// to change, and an empty menu is the worse answer, since a popup hides what
+    /// it greys out rather than showing it greyed.
+    vcl::Window* FieldMenuParent() const;
     /// Remembers the folder of a file the user just opened or wrote, so that the
     /// next dialog starts where they last were instead of at the beginning.
     void NoteFolder(const OUString& rUrl);
