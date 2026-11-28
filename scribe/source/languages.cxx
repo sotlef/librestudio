@@ -682,20 +682,40 @@ const std::vector<Language>& Table()
         aScript.aTypes = Merge({ &CurlyTypes() });
         aList.push_back(aScript);
 
-        Language aLoose; // the scripting and system languages, comment signs and all
-        aLoose.aName = u"Script"_ustr;
-        aLoose.aExtensions = { u"rs"_ustr, u"go"_ustr, u"rb"_ustr,  u"php"_ustr, u"lua"_ustr,
-                               u"pl"_ustr, u"pm"_ustr, u"cmake"_ustr, u"gradle"_ustr };
-        aLoose.aMimes = { u"text/rust"_ustr,     u"text/x-go"_ustr,  u"text/x-ruby"_ustr,
-                          u"text/x-php"_ustr,    u"text/x-lua"_ustr, u"text/x-perl"_ustr,
-                          u"text/x-cmake"_ustr };
-        aLoose.aLineComments = { u"//"_ustr, u"#"_ustr, u"--"_ustr };
-        aLoose.aBlockOpen = u"/*"_ustr;
-        aLoose.aBlockClose = u"*/"_ustr;
-        aLoose.aQuotes = u"\"'`"_ustr;
-        aLoose.aKeywords = Merge({ &CurlyKeywords() });
-        aLoose.aTypes = Merge({ &CurlyTypes() });
-        aList.push_back(aLoose);
+        // The scripting and system languages.  These were one entry until the
+        // comment command began asking the table what mark to write.  One entry
+        // cannot answer that: a list of marks is what the colourer recognises -- any
+        // of them begins a comment -- while the command has to write the one the
+        // language really uses, and here those differ.  So the entry is per language
+        // now; the rest of its shape is what the single entry gave every one of
+        // these extensions before.
+        auto aScriptish = [](OUString aName, std::vector<OUString> aExtensions,
+                             std::vector<OUString> aMimes, OUString aLineComment)
+        {
+            Language aLang;
+            aLang.aName = aName;
+            aLang.aExtensions = aExtensions;
+            aLang.aMimes = aMimes;
+            aLang.aLineComments = { aLineComment };
+            aLang.aBlockOpen = u"/*"_ustr;
+            aLang.aBlockClose = u"*/"_ustr;
+            aLang.aQuotes = u"\"'`"_ustr;
+            aLang.aKeywords = Merge({ &CurlyKeywords() });
+            aLang.aTypes = Merge({ &CurlyTypes() });
+            return aLang;
+        };
+        aList.push_back(aScriptish(u"Rust"_ustr, { u"rs"_ustr }, { u"text/rust"_ustr }, u"//"_ustr));
+        aList.push_back(aScriptish(u"Go"_ustr, { u"go"_ustr }, { u"text/x-go"_ustr }, u"//"_ustr));
+        aList.push_back(
+            aScriptish(u"PHP"_ustr, { u"php"_ustr }, { u"text/x-php"_ustr }, u"//"_ustr));
+        aList.push_back(aScriptish(u"Gradle"_ustr, { u"gradle"_ustr }, {}, u"//"_ustr));
+        aList.push_back(
+            aScriptish(u"Ruby"_ustr, { u"rb"_ustr }, { u"text/x-ruby"_ustr }, u"#"_ustr));
+        aList.push_back(aScriptish(u"Perl"_ustr, { u"pl"_ustr, u"pm"_ustr },
+                                   { u"text/x-perl"_ustr }, u"#"_ustr));
+        aList.push_back(
+            aScriptish(u"CMake"_ustr, { u"cmake"_ustr }, { u"text/x-cmake"_ustr }, u"#"_ustr));
+        aList.push_back(aScriptish(u"Lua"_ustr, { u"lua"_ustr }, { u"text/x-lua"_ustr }, u"--"_ustr));
 
         Language aPython;
         aPython.aName = u"Python"_ustr;
@@ -743,16 +763,29 @@ const std::vector<Language>& Table()
         aMarkdown.bMarkdown = true;
         aList.push_back(aMarkdown);
 
-        Language aIni;
-        aIni.aName = u"ini"_ustr;
-        aIni.aExtensions = { u"ini"_ustr, u"cfg"_ustr,  u"conf"_ustr, u"toml"_ustr,
-                             u"properties"_ustr, u"desktop"_ustr };
-        aIni.aMimes = { u"text/x-ini"_ustr, u"text/x-toml"_ustr, u"text/x-java-properties"_ustr };
-        aIni.aLineComments = { u";"_ustr, u"#"_ustr };
-        aIni.aQuotes = u"\"'"_ustr;
-        aIni.eKeyValue = KeyValue::WordEquals;
-        aIni.bSections = true;
-        aList.push_back(aIni);
+        // The "key = value" family, one entry for the same reason as above.  INI
+        // answers to both ";" and "#" and keeps both recognised -- its readers take
+        // either -- while TOML and Java properties write "#" and only "#" is right
+        // for them.
+        auto aKeyValue = [](OUString aName, std::vector<OUString> aExtensions,
+                            std::vector<OUString> aMimes, std::vector<OUString> aLineComments)
+        {
+            Language aLang;
+            aLang.aName = aName;
+            aLang.aExtensions = aExtensions;
+            aLang.aMimes = aMimes;
+            aLang.aLineComments = aLineComments;
+            aLang.aQuotes = u"\"'"_ustr;
+            aLang.eKeyValue = KeyValue::WordEquals;
+            aLang.bSections = true;
+            return aLang;
+        };
+        aList.push_back(aKeyValue(u"ini"_ustr, { u"ini"_ustr, u"cfg"_ustr, u"conf"_ustr },
+                                  { u"text/x-ini"_ustr }, { u";"_ustr, u"#"_ustr }));
+        aList.push_back(
+            aKeyValue(u"TOML"_ustr, { u"toml"_ustr }, { u"text/x-toml"_ustr }, { u"#"_ustr }));
+        aList.push_back(aKeyValue(u"Properties"_ustr, { u"properties"_ustr, u"desktop"_ustr },
+                                  { u"text/x-java-properties"_ustr }, { u"#"_ustr }));
 
         Language aYaml;
         aYaml.aName = u"YAML"_ustr;
@@ -972,6 +1005,16 @@ OUString LanguageNameOf(const OUString& rUrl, const OUString& rMimeType)
     if (!pLang)
         pLang = LangOfUrl(rUrl);
     return pLang ? pLang->aName : u"Plain Text"_ustr;
+}
+
+std::vector<OUString> LineCommentMarksOf(const OUString& rUrl, const OUString& rMimeType)
+{
+    const Language* pLang = LangOfMime(rMimeType);
+    if (!pLang)
+        pLang = LangOfUrl(rUrl);
+    // The editor of a language the table has nothing to say about is left with the
+    // file name to guess from, which is what it did before the table was asked.
+    return pLang ? pLang->aLineComments : std::vector<OUString>();
 }
 
 std::vector<OUString> KnownMimeTypes()

@@ -53,6 +53,14 @@ std::vector<LanguageInfo> KnownLanguages();
 /// and the name is what is left when there is no document to ask.
 OUString LanguageNameOf(const OUString& rUrl, const OUString& rMimeType);
 
+/// The strings a line comment starts with in the language, the one to write first
+/// at the front -- a language can answer to several (INI to ";" and to "#"), and
+/// comments already in the text have to be recognised as they are.  Empty for a
+/// language the table has nothing to say about, which is what leaves the editor to
+/// go by the file name.  The same two arguments and the same order of preference as
+/// LanguageNameOf.
+std::vector<OUString> LineCommentMarksOf(const OUString& rUrl, const OUString& rMimeType);
+
 /// The MIME types the table colours, for whoever asks the controller which
 /// documents this provider is the one for.
 std::vector<OUString> KnownMimeTypes();

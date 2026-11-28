@@ -25,6 +25,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <utility>
 #include <vector>
 
 class CommandEvent;
@@ -187,6 +188,14 @@ public:
     // Tools menu by calling these (scribe/source/scribeviewshell.cxx), and the keys
     // keep working in both -- one body of work, two ways to ask for it.
     void ToggleComment();
+    /// The strings that begin a line comment in the language the document is
+    /// written in, the one to put in first (Scribe knows them all:
+    /// scribe/source/languages.cxx).  Left empty, ToggleComment falls back to the
+    /// file name, which is all a host without a language table has.
+    void SetLineCommentMarks(std::vector<OUString> aMarks)
+    {
+        m_aLineCommentMarks = std::move(aMarks);
+    }
     void DuplicateLines();
     void DeleteLines();
     void MoveLines(bool bUp);
@@ -439,6 +448,9 @@ private:
     sal_Int32 m_nExecutionLine = -1; // where the program stands stopped in this file
     /// false in a host that has no breakpoints to show (SetBreakpointArea)
     bool m_bBreakpointArea = true;
+    /// what the host's language table says a line comment starts with (empty: the
+    /// file name has to answer for it)
+    std::vector<OUString> m_aLineCommentMarks;
     Timer m_aDiagnosticsTimer;
     sal_Int32 m_nDiagnosticsVersion = -2; // the version they were last asked for
     std::vector<Diagnostic> m_aDiagnostics;

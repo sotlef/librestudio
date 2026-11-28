@@ -2035,19 +2035,37 @@ void CodeEditView::ToggleComment()
 {
     sal_Int32 nFirst, nLast;
     LineSpan(nFirst, nLast);
-    // the comment mark of the language the file is in
-    OUString aUrl;
-    try
+    // The comment mark of the language the file is in.  A host with a language
+    // table says what it is (SetLineCommentMarks); where it says nothing, the file
+    // name is all there is to go by.
+    std::vector<OUString> aMarks = m_aLineCommentMarks;
+    if (aMarks.empty())
     {
-        aUrl = m_xDocument->getUrl().toAsciiLowerCase();
+        OUString aUrl;
+        try
+        {
+            aUrl = m_xDocument->getUrl().toAsciiLowerCase();
+        }
+        catch (const uno::Exception&)
+        {
+        }
+        const bool bHash = aUrl.endsWith(".py") || aUrl.endsWith(".sh")
+                           || aUrl.endsWith(".cmake") || aUrl.endsWith("cmakelists.txt")
+                           || aUrl.endsWith(".yml") || aUrl.endsWith(".yaml")
+                           || aUrl.endsWith(".toml");
+        aMarks.push_back(bHash ? u"#"_ustr : u"//"_ustr);
     }
-    catch (const uno::Exception&)
+    // The mark a line carries at nBlank, or none.  A language with more than one
+    // (INI answers to ";" and "#") takes off what the line was actually commented
+    // with, not the first mark of the list.
+    auto MarkAt = [&aMarks](const OUString& rLine, sal_Int32 nBlank) -> const OUString*
     {
-    }
-    const bool bHash = aUrl.endsWith(".py") || aUrl.endsWith(".sh") || aUrl.endsWith(".cmake")
-                       || aUrl.endsWith("cmakelists.txt") || aUrl.endsWith(".yml")
-                       || aUrl.endsWith(".yaml") || aUrl.endsWith(".toml");
-    const OUString aMark = bHash ? u"#"_ustr : u"//"_ustr;
+        for (const OUString& rMark : aMarks)
+            if (rLine.match(rMark, nBlank))
+                return &rMark;
+        return nullptr;
+    };
+    const OUString& aMark = aMarks.front();
 
     // all commented already: take the marks off; else put them in, at the
     // shallowest indent so that the block stays aligned
@@ -2062,7 +2080,7 @@ void CodeEditView::ToggleComment()
         if (nBlank == rLine.getLength())
             continue; // an empty line does not count
         nIndent = std::min(nIndent, nBlank);
-        if (!rLine.match(aMark, nBlank))
+        if (!MarkAt(rLine, nBlank))
             bAll = false;
     }
     if (nIndent == SAL_MAX_INT32)
@@ -2079,7 +2097,7 @@ void CodeEditView::ToggleComment()
             sal_Int32 nBlank = 0;
             while (aLine[nBlank] == ' ' || aLine[nBlank] == '\t')
                 ++nBlank;
-            sal_Int32 nCut = aMark.getLength();
+            sal_Int32 nCut = MarkAt(aLine, nBlank)->getLength();
             if (nBlank + nCut < aLine.getLength() && aLine[nBlank + nCut] == ' ')
                 ++nCut;
             aLine = aLine.copy(0, nBlank) + aLine.copy(nBlank + nCut);

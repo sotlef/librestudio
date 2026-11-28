@@ -346,6 +346,10 @@ bool EditorPanel::OpenTabFor(const OUString& rUrl, const OUString& rLabel, sal_I
     // spent on a list nobody here reads, so the editor draws no strip, takes no
     // click in its place and leaves F9 alone.  Code leaves the choice at its default.
     aContent.mxView->SetBreakpointArea(false);
+    // The mark that begins a line comment.  The editor has no language table of its
+    // own and would otherwise go by the file name, which knows nothing about SQL
+    // ("--") or INI (";") -- see ToggleComment in code/source/editor/codeeditview.cxx.
+    aContent.mxView->SetLineCommentMarks(LineCommentMarksOf(rUrl, OUString()));
     // Whatever moved the caret, changed the text or the zoom, the status bar asks
     // the tab again and the session takes note.
     aContent.mxView->SetStatusHandler([this] {
@@ -672,6 +676,11 @@ bool EditorPanel::SetCurrentLanguage(const OUString& rMimeType)
         // Syntax menu leaves it too.  Only a refusal needs a sentence, since a
         // field that went on naming the old language says nothing went wrong.
         xDocument->setForcedMimeType(rMimeType);
+        // A language chosen by hand changes the colouring and the status bar; the
+        // mark Ctrl+/ puts in follows the same answer, or the file chosen as SQL
+        // would go on being commented with "//".
+        pContent->mxView->SetLineCommentMarks(
+            LineCommentMarksOf(pContent->msUrl, rMimeType));
         return true;
     }
     catch (const uno::Exception& rException)
