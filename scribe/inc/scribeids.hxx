@@ -38,9 +38,9 @@
 // over the office's Ctrl+Shift+S -- see the scribe block of Accelerators.xcu).
 #define SID_SCRIBE_SAVEALL (SID_SCRIBE_START + 4)
 
-// File > Close Tab (.uno:ScribeCloseTab, Ctrl+W) and Close All Tabs
-// (.uno:ScribeCloseAllTabs, Ctrl+Shift+W).  Closing a tab asks about its
-// unsaved changes; leaving the application never does -- that is what
+// File > Close Tab (.uno:ScribeCloseTab, Ctrl+W, and Ctrl+F4) and Close All Tabs
+// (.uno:ScribeCloseAllTabs, Ctrl+Alt+W).  Closing a tab asks about its unsaved
+// changes; leaving the application never does -- that is what
 // scribe/source/session.cxx is for.
 #define SID_SCRIBE_CLOSETAB (SID_SCRIBE_START + 5)
 #define SID_SCRIBE_CLOSEALLTABS (SID_SCRIBE_START + 6)
@@ -214,5 +214,42 @@
 // reached, and the reason the menu can stop at nine (code/inc/codeids.hxx's
 // SID_CODE_WINDOWS is the same arrangement on the other side).
 #define SID_SCRIBE_WINDOWS (SID_SCRIBE_START + 42)
+
+// --- Tools: the line work the editor already answers with a key -----------------
+//
+// Every body below is one code/source/editor/codeeditview.cxx has and answers by
+// key of its own already: Ctrl+/ to comment a line, Alt+Up and Alt+Down to move
+// one, Tab and Shift+Tab to change a block's indent (see HandleKey there).  These
+// rows are for the user who does not know the key, and they ask for the same body
+// the key asks for, which is the only way a menu and a key keep agreeing.
+//
+// No accelerator is written for any of them, deliberately.  The editor takes those
+// keys itself, from inside the text, where it knows what a Tab means with a
+// rectangular selection and what Alt+Down means at the first line; a config binding
+// would take the key out of its hands and hand it to the framework instead, which
+// knows neither of those things.
+#define SID_SCRIBE_TOGGLECOMMENT (SID_SCRIBE_START + 43)
+#define SID_SCRIBE_MOVELINEUP (SID_SCRIBE_START + 44)
+#define SID_SCRIBE_MOVELINEDOWN (SID_SCRIBE_START + 45)
+#define SID_SCRIBE_INDENTBLOCK (SID_SCRIBE_START + 46)
+#define SID_SCRIBE_OUTDENTBLOCK (SID_SCRIBE_START + 47)
+
+// Tools > TAB to Space / Space to TAB, done to the whole tab: the white space
+// that begins every line, written over.  Undo does not reach back over it, because
+// the conversion goes through XTextDocument::setText the same way the line endings
+// do -- the same honest limit ConvertIndentation in the editor's header says of
+// itself.
+#define SID_SCRIBE_TABTOSPACE (SID_SCRIBE_START + 48)
+#define SID_SCRIBE_SPACETOTAB (SID_SCRIBE_START + 49)
+
+// Tools > Zoom In / Zoom Out / Reset Zoom: the editor's own percent, the one
+// Ctrl+wheel moves by a notch of 10 (see CodeEditView::Command there, and MinZoom
+// and MaxZoom for how far it goes).  Again no key, and here for a second reason:
+// Ctrl+wheel is what everyone already does, and a Ctrl+plus bound here would only
+// be a third way to do it, with a key that means something else on a keyboard
+// where plus needs Shift.
+#define SID_SCRIBE_ZOOMIN (SID_SCRIBE_START + 50)
+#define SID_SCRIBE_ZOOMOUT (SID_SCRIBE_START + 51)
+#define SID_SCRIBE_ZOOMRESET (SID_SCRIBE_START + 52)
 
 /* vim:set shiftwidth=4 softtabstop=4 expandtab: */

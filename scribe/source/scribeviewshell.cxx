@@ -778,6 +778,36 @@ void Shell::Execute(SfxRequest& rReq)
         case SID_SCRIBE_INVERTCASE:
             mxPanel->DoToolCommand(ToolCommand::InvertCase);
             break;
+        case SID_SCRIBE_TOGGLECOMMENT:
+            mxPanel->DoToolCommand(ToolCommand::ToggleComment);
+            break;
+        case SID_SCRIBE_MOVELINEUP:
+            mxPanel->DoToolCommand(ToolCommand::MoveLineUp);
+            break;
+        case SID_SCRIBE_MOVELINEDOWN:
+            mxPanel->DoToolCommand(ToolCommand::MoveLineDown);
+            break;
+        case SID_SCRIBE_INDENTBLOCK:
+            mxPanel->DoToolCommand(ToolCommand::IndentBlock);
+            break;
+        case SID_SCRIBE_OUTDENTBLOCK:
+            mxPanel->DoToolCommand(ToolCommand::OutdentBlock);
+            break;
+        case SID_SCRIBE_TABTOSPACE:
+            mxPanel->DoToolCommand(ToolCommand::TabsToSpaces);
+            break;
+        case SID_SCRIBE_SPACETOTAB:
+            mxPanel->DoToolCommand(ToolCommand::SpacesToTabs);
+            break;
+        case SID_SCRIBE_ZOOMIN:
+            mxPanel->DoToolCommand(ToolCommand::ZoomIn);
+            break;
+        case SID_SCRIBE_ZOOMOUT:
+            mxPanel->DoToolCommand(ToolCommand::ZoomOut);
+            break;
+        case SID_SCRIBE_ZOOMRESET:
+            mxPanel->DoToolCommand(ToolCommand::ZoomReset);
+            break;
         case SID_SCRIBE_OBSERVMODE:
             // The item's check mark follows the view's own flag, which StateChanged
             // below has just invalidated -- so this is the toggle and nothing else.
@@ -951,6 +981,11 @@ void Shell::GetState(SfxItemSet& rSet)
             SID_SCRIBE_DUPLICATELINE,        SID_SCRIBE_DELETELINE,
             SID_SCRIBE_SELECTWORD,           SID_SCRIBE_UPPERCASE,
             SID_SCRIBE_LOWERCASE,            SID_SCRIBE_INVERTCASE,
+            SID_SCRIBE_TOGGLECOMMENT,        SID_SCRIBE_MOVELINEUP,
+            SID_SCRIBE_MOVELINEDOWN,         SID_SCRIBE_INDENTBLOCK,
+            SID_SCRIBE_OUTDENTBLOCK,         SID_SCRIBE_TABTOSPACE,
+            SID_SCRIBE_SPACETOTAB,           SID_SCRIBE_ZOOMIN,
+            SID_SCRIBE_ZOOMOUT,              SID_SCRIBE_ZOOMRESET,
             SID_SCRIBE_OBSERVMODE,           SID_SCRIBE_COPYFILEPATH,
             SID_SCRIBE_COPYFILENAME,         SID_SCRIBE_OPENFILEDIR };
     for (sal_uInt16 nSlot : aNeedTab)
@@ -970,10 +1005,14 @@ void Shell::GetState(SfxItemSet& rSet)
     // "cannot type here" of the status bar have to agree, or the user cannot tell a
     // disabled command from a broken editor.
     const bool bObserving = nTabs != 0 && mxPanel->IsObserveMode();
-    static const sal_uInt16 aNeedEditing[] = { SID_SAVEDOC,  SID_SCRIBE_SAVEAS,
-                                               SID_SCRIBE_SAVEALL, SID_SCRIBE_DUPLICATELINE,
-                                               SID_SCRIBE_DELETELINE, SID_SCRIBE_UPPERCASE,
-                                               SID_SCRIBE_LOWERCASE, SID_SCRIBE_INVERTCASE };
+    static const sal_uInt16 aNeedEditing[] = {
+        SID_SAVEDOC,        SID_SCRIBE_SAVEAS,      SID_SCRIBE_SAVEALL,
+        SID_SCRIBE_DUPLICATELINE,   SID_SCRIBE_DELETELINE,
+        SID_SCRIBE_UPPERCASE,       SID_SCRIBE_LOWERCASE,
+        SID_SCRIBE_INVERTCASE,      SID_SCRIBE_TOGGLECOMMENT,
+        SID_SCRIBE_MOVELINEUP,      SID_SCRIBE_MOVELINEDOWN,
+        SID_SCRIBE_INDENTBLOCK,     SID_SCRIBE_OUTDENTBLOCK,
+        SID_SCRIBE_TABTOSPACE,      SID_SCRIBE_SPACETOTAB };
     for (sal_uInt16 nSlot : aNeedEditing)
         if (bObserving && rSet.GetItemState(nSlot, false) != SfxItemState::UNKNOWN)
             rSet.DisableItem(nSlot);

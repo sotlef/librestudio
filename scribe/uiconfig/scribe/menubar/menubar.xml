@@ -78,10 +78,22 @@
             <menu:menuseparator/>
             <menu:menuitem menu:id=".uno:ScribeDuplicateLine"/>
             <menu:menuitem menu:id=".uno:ScribeDeleteLine"/>
+            <menu:menuitem menu:id=".uno:ScribeMoveLineUp"/>
+            <menu:menuitem menu:id=".uno:ScribeMoveLineDown"/>
+            <menu:menuitem menu:id=".uno:ScribeIndentBlock"/>
+            <menu:menuitem menu:id=".uno:ScribeOutdentBlock"/>
+            <menu:menuitem menu:id=".uno:ScribeToggleComment"/>
             <menu:menuseparator/>
             <menu:menuitem menu:id=".uno:ScribeUpperCase"/>
             <menu:menuitem menu:id=".uno:ScribeLowerCase"/>
             <menu:menuitem menu:id=".uno:ScribeInvertCase"/>
+            <menu:menuseparator/>
+            <menu:menuitem menu:id=".uno:ScribeTabToSpace"/>
+            <menu:menuitem menu:id=".uno:ScribeSpaceToTab"/>
+            <menu:menuseparator/>
+            <menu:menuitem menu:id=".uno:ScribeZoomIn"/>
+            <menu:menuitem menu:id=".uno:ScribeZoomOut"/>
+            <menu:menuitem menu:id=".uno:ScribeZoomReset"/>
             <menu:menuseparator/>
             <menu:menuitem menu:id=".uno:ScribeObserveMode"/>
             <menu:menuseparator/>

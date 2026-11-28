@@ -59,6 +59,16 @@ enum class ToolCommand
     UpperCase,
     LowerCase,
     InvertCase,
+    ToggleComment,
+    MoveLineUp,
+    MoveLineDown,
+    IndentBlock,
+    OutdentBlock,
+    TabsToSpaces,
+    SpacesToTabs,
+    ZoomIn,
+    ZoomOut,
+    ZoomReset,
     ToggleObserveMode
 };
 

@@ -172,6 +172,82 @@
           <value xml:lang="en-US">Invert Case</value>
         </prop>
       </node>
+      <!-- The line work the editor already answers by key.  The names say what
+           happens rather than what is pressed, and no key is quoted here: the key
+           belongs to the editor, and a label that named it would go stale the first
+           time the key moved. -->
+      <node oor:name=".uno:ScribeToggleComment" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">Comment / Uncomment Line</value>
+        </prop>
+        <prop oor:name="TooltipLabel" oor:type="xs:string">
+          <value xml:lang="en-US">Put in or take out the mark that begins a comment in this file's language</value>
+        </prop>
+      </node>
+      <node oor:name=".uno:ScribeMoveLineUp" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">Move Line Up</value>
+        </prop>
+      </node>
+      <node oor:name=".uno:ScribeMoveLineDown" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">Move Line Down</value>
+        </prop>
+      </node>
+      <node oor:name=".uno:ScribeIndentBlock" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">Indent Block</value>
+        </prop>
+        <prop oor:name="TooltipLabel" oor:type="xs:string">
+          <value xml:lang="en-US">Move every line of the selection one level in</value>
+        </prop>
+      </node>
+      <node oor:name=".uno:ScribeOutdentBlock" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">Outdent Block</value>
+        </prop>
+        <prop oor:name="TooltipLabel" oor:type="xs:string">
+          <value xml:lang="en-US">Move every line of the selection one level out</value>
+        </prop>
+      </node>
+      <!-- The two blank operations that users of a tabbed text editor expect to
+           find, done to the whole tab.  The names say which way the conversion
+           goes and what it touches, because a row called "Blank Operations"
+           cannot be read without opening a sub-menu. -->
+      <node oor:name=".uno:ScribeTabToSpace" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">TAB to Space</value>
+        </prop>
+        <prop oor:name="TooltipLabel" oor:type="xs:string">
+          <value xml:lang="en-US">Write the indentation of every line with spaces</value>
+        </prop>
+      </node>
+      <node oor:name=".uno:ScribeSpaceToTab" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">Space to TAB</value>
+        </prop>
+        <prop oor:name="TooltipLabel" oor:type="xs:string">
+          <value xml:lang="en-US">Write the indentation of every line with tabs</value>
+        </prop>
+      </node>
+      <node oor:name=".uno:ScribeZoomIn" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">Zoom In</value>
+        </prop>
+      </node>
+      <node oor:name=".uno:ScribeZoomOut" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">Zoom Out</value>
+        </prop>
+      </node>
+      <node oor:name=".uno:ScribeZoomReset" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">Reset Zoom</value>
+        </prop>
+        <prop oor:name="TooltipLabel" oor:type="xs:string">
+          <value xml:lang="en-US">Show the text at its own size again</value>
+        </prop>
+      </node>
       <node oor:name=".uno:ScribeObserveMode" oor:op="replace">
         <prop oor:name="Label" oor:type="xs:string">
           <value xml:lang="en-US">Observe Mode</value>

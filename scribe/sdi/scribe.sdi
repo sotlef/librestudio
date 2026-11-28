@@ -425,11 +425,13 @@ SfxVoidItem ScribeReopenEncoding SID_SCRIBE_REOPEN_ENCODING
     GroupId = SfxGroupId::View;
 ]
 
-// Tools.  These are not new work: the editor already does all of them for the
-// keys it handles (Ctrl+G, Ctrl+D, Ctrl+Shift+L, Ctrl+Shift+K), and the menu asks
-// for the same bodies -- see the comment above the block that went public in
-// code/source/editor/codeeditview.hxx.  Writing them twice, once for the menu and
-// once for the key, is how a menu and a key end up disagreeing.
+// Tools.  These are not new work: the editor already has every body below, and the
+// first three of them it also answers by key of its own (Ctrl+G to jump to a line,
+// Ctrl+D to duplicate one, Ctrl+Shift+L to delete one -- see KeyInput in
+// code/source/editor/codeeditview.cxx).  Select Word and the three case commands the
+// editor has no key for: the menu is the way in to them.  Either way the menu asks
+// for the same body as the key, and writing them twice, once for the menu and once
+// for the key, is how a menu and a key end up disagreeing.
 SfxVoidItem ScribeGoToLine SID_SCRIBE_GOTOLINE
 ()
 [
@@ -549,6 +551,187 @@ SfxVoidItem ScribeInvertCase SID_SCRIBE_INVERTCASE
     Container = FALSE,
     RecordAbsolute = FALSE,
     RecordPerSet;
+
+    AccelConfig = FALSE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
+// The line work the editor answers with a key of its own, asked another way -- see
+// the comment above SID_SCRIBE_TOGGLECOMMENT in scribe/inc/scribeids.hxx for why
+// none of these has an accelerator written for it, and why writing one would be the
+// wrong fix rather than a spare one.
+SfxVoidItem ScribeToggleComment SID_SCRIBE_TOGGLECOMMENT
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = FALSE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
+SfxVoidItem ScribeMoveLineUp SID_SCRIBE_MOVELINEUP
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = FALSE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
+SfxVoidItem ScribeMoveLineDown SID_SCRIBE_MOVELINEDOWN
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = FALSE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
+SfxVoidItem ScribeIndentBlock SID_SCRIBE_INDENTBLOCK
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = FALSE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
+SfxVoidItem ScribeOutdentBlock SID_SCRIBE_OUTDENTBLOCK
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = FALSE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
+// The whole tab's leading white space written over, in the other kind of
+// indentation.  NoRecord: what a recording would replay is a rewrite of text the
+// user may not have there next time, and the command is one the user can see the
+// answer to, which is what a recording is for.
+SfxVoidItem ScribeTabToSpace SID_SCRIBE_TABTOSPACE
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    NoRecord;
+
+    AccelConfig = FALSE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
+SfxVoidItem ScribeSpaceToTab SID_SCRIBE_SPACETOTAB
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    NoRecord;
+
+    AccelConfig = FALSE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
+// The editor's own zoom, the one Ctrl+wheel moves.  Nothing to record: the level is
+// how the user likes the text to look, not a step of work, and replaying it would
+// leave the next window zoomed for no reason the user would remember.
+SfxVoidItem ScribeZoomIn SID_SCRIBE_ZOOMIN
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    NoRecord;
+
+    AccelConfig = FALSE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
+SfxVoidItem ScribeZoomOut SID_SCRIBE_ZOOMOUT
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    NoRecord;
+
+    AccelConfig = FALSE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
+SfxVoidItem ScribeZoomReset SID_SCRIBE_ZOOMRESET
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    NoRecord;
 
     AccelConfig = FALSE,
     MenuConfig = TRUE,
@@ -1074,6 +1257,72 @@ shell scribe_Shell
     ]
 
     SID_SCRIBE_INVERTCASE
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    // The rest of Tools, bound the same way -- see the comment above
+    // SID_SCRIBE_GOTOLINE.  All ten answer their state in Shell::GetState: all ten
+    // are greyed with no tab, and the seven that rewrite text (comment, the two
+    // moves, the two indents, the two conversions) are greyed in observe mode as
+    // well.  The three zoom levels are not: observing a file does not stop a user
+    // from making its letters bigger.
+    SID_SCRIBE_TOGGLECOMMENT
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_MOVELINEUP
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_MOVELINEDOWN
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_INDENTBLOCK
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_OUTDENTBLOCK
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_TABTOSPACE
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_SPACETOTAB
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_ZOOMIN
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_ZOOMOUT
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_ZOOMRESET
     [
         ExecMethod = Execute;
         StateMethod = GetState;

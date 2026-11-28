@@ -1176,7 +1176,14 @@ bool EditorPanel::DoToolCommand(ToolCommand eCommand)
                               || eCommand == ToolCommand::DeleteLine
                               || eCommand == ToolCommand::UpperCase
                               || eCommand == ToolCommand::LowerCase
-                              || eCommand == ToolCommand::InvertCase;
+                              || eCommand == ToolCommand::InvertCase
+                              || eCommand == ToolCommand::ToggleComment
+                              || eCommand == ToolCommand::MoveLineUp
+                              || eCommand == ToolCommand::MoveLineDown
+                              || eCommand == ToolCommand::IndentBlock
+                              || eCommand == ToolCommand::OutdentBlock
+                              || eCommand == ToolCommand::TabsToSpaces
+                              || eCommand == ToolCommand::SpacesToTabs;
     if (bChangesText && rView.IsObserveMode())
     {
         Tell(u"This tab is being observed, not edited."_ustr);
@@ -1205,6 +1212,40 @@ bool EditorPanel::DoToolCommand(ToolCommand eCommand)
             break;
         case ToolCommand::InvertCase:
             rView.ChangeCase(code::CodeEditView::CaseKind::Invert);
+            break;
+        case ToolCommand::ToggleComment:
+            rView.ToggleComment();
+            break;
+        case ToolCommand::MoveLineUp:
+            rView.MoveLines(true);
+            break;
+        case ToolCommand::MoveLineDown:
+            rView.MoveLines(false);
+            break;
+        case ToolCommand::IndentBlock:
+            rView.IndentLines(false);
+            break;
+        case ToolCommand::OutdentBlock:
+            rView.IndentLines(true);
+            break;
+        case ToolCommand::TabsToSpaces:
+            // The whole tab, the way the line endings are converted: these two ask
+            // the editor for its own conversion rather than a line at a time, so the
+            // menu cannot mean something narrower than the key does.
+            rView.ConvertIndentation(true);
+            break;
+        case ToolCommand::SpacesToTabs:
+            rView.ConvertIndentation(false);
+            break;
+        case ToolCommand::ZoomIn:
+        case ToolCommand::ZoomOut:
+        case ToolCommand::ZoomReset:
+            // The same notch and the same clamp Ctrl+wheel uses (a notch is 10%, and
+            // SetZoom keeps it between MinZoom and MaxZoom), so the menu cannot put
+            // the text at a level the wheel would never have chosen.
+            rView.SetZoom(eCommand == ToolCommand::ZoomReset
+                              ? 100
+                              : rView.GetZoom() + (eCommand == ToolCommand::ZoomIn ? 10 : -10));
             break;
         case ToolCommand::ToggleObserveMode:
             rView.SetObserveMode(!rView.IsObserveMode());
