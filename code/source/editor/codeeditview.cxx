@@ -3228,16 +3228,24 @@ void CodeEditView::Paint(vcl::RenderContext& rRenderContext, const tools::Rectan
     {
         rRenderContext.SetFillColor(rStyle.GetFaceColor());
         rRenderContext.DrawRect(tools::Rectangle(Point(0, 0), Size(nGutter - 1, aSize.Height())));
-        for (sal_Int32 nLine = nFirst; nLine <= nLast; ++nLine)
+        // The digits are what the Line Numbers choice turns off; the strip itself stays
+        // in both settings, because the breakpoints and the arrow of the line the program
+        // stands at are drawn in it -- and GutterWidth() answers MarginWidth() rather than
+        // 0 when the choice is off, so the guard above lets this block through either way.
+        if (LineNumbers)
         {
-            const OUString aNumber = OUString::number(nLine + 1);
-            // the caret's line stands out
-            rRenderContext.SetTextColor(nLine == m_aCaret.Line ? rStyle.GetFieldTextColor()
-                                                               : rStyle.GetDisableColor());
-            rRenderContext.DrawText(
-                Point(nGutter - Padding - aNumber.getLength() * m_nCharWidth,
-                      nLine * m_nLineHeight - nTop + 1),
-                aNumber);
+            for (sal_Int32 nLine = nFirst; nLine <= nLast; ++nLine)
+            {
+                const OUString aNumber = OUString::number(nLine + 1);
+                // the caret's line stands out
+                rRenderContext.SetTextColor(nLine == m_aCaret.Line
+                                                ? rStyle.GetFieldTextColor()
+                                                : rStyle.GetDisableColor());
+                rRenderContext.DrawText(
+                    Point(nGutter - Padding - aNumber.getLength() * m_nCharWidth,
+                          nLine * m_nLineHeight - nTop + 1),
+                    aNumber);
+            }
         }
         // the breakpoints of this file, in the strip at the left
         const tools::Long nDot = std::max<tools::Long>(4, m_nLineHeight - 8);
