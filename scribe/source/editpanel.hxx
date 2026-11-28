@@ -198,6 +198,10 @@ public:
     bool ShowAdjacentTab(bool bForward);
     /// Shows the tab of that document; false when no tab holds it.
     bool ShowTab(const OUString& rUrl);
+    /// Puts the caret at a 1-based line and column in the tab that is showing and
+    /// brings it into view -- where a `-n42 -c7` on a command line leaves the user
+    /// (scribe/source/scribeapp.cxx).  False when there is no tab to stand in.
+    bool ShowPosition(sal_Int32 nLine, sal_Int32 nColumn);
 
     /// the document of the tab that is showing; empty when there is no tab
     OUString CurrentUrl() const;

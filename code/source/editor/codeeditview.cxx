@@ -2232,6 +2232,18 @@ void CodeEditView::GoToLine()
     GrabFocus();
 }
 
+void CodeEditView::ShowPosition(sal_Int32 nLine, sal_Int32 nColumn)
+{
+    if (m_aLines.empty())
+        return;
+    // MoveCaret clamps both halves of the position to the line it lands on, so a
+    // column past the end of a short line stops at that end rather than inventing
+    // one.  No GrabFocus: unlike the dialog's answer, this one arrives while the
+    // host is still putting the window together.
+    MoveCaret({ std::max<sal_Int32>(0, nLine - 1), std::max<sal_Int32>(0, nColumn - 1) }, false);
+    ScrollInto(m_aCaret, true);
+}
+
 // ---- the case of the text -------------------------------------------------
 
 namespace

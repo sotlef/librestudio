@@ -202,6 +202,12 @@ public:
     void IndentLines(bool bOut);
     /// The dialog: "Go To Line", the line number typed in.
     void GoToLine();
+    /// Puts the caret at a 1-based line and column of the text and brings it into
+    /// view, for a host that was handed a place to go rather than a user typing into
+    /// a dialog (a Scribe command line: scribe/source/scribeapp.cxx).  Both numbers
+    /// are clamped to what the text has, so a line number out of a file that has
+    /// since changed opens the file at the line closest to it instead of refusing.
+    void ShowPosition(sal_Int32 nLine, sal_Int32 nColumn);
     /// The word the caret is in, as the selection -- what Tools > Select Word
     /// selects, and what repeats extend to the next occurrence.
     void SelectWordAtCaret() { SelectWordAt(m_aCaret); }

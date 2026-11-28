@@ -1065,6 +1065,15 @@ bool EditorPanel::DeleteCurrentDocument()
     return true;
 }
 
+bool EditorPanel::ShowPosition(sal_Int32 nLine, sal_Int32 nColumn)
+{
+    DocumentContent* pContent = CurrentContent();
+    if (!pContent || !pContent->mxView)
+        return false;
+    pContent->mxView->ShowPosition(nLine, nColumn);
+    return true;
+}
+
 bool EditorPanel::ShowAdjacentTab(bool bForward)
 {
     if (!mxMDI || mxMDI->get_document_count() < 2)

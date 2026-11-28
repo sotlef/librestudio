@@ -161,12 +161,39 @@ OUString ScribeReplaceStringHookProc(const OUString& rStr)
     return sRet;
 }
 
-/// The files named on the command line, as URLs.  Scribe opens what it is
-/// given -- "scribe notes.txt todo.md" -- and a path that cannot be read is left
-/// for the shell to report, not quietly dropped here.
-std::vector<OUString> CommandLineFiles()
+/// What `-n` or `-c` asked for: the 1-based line and column to stand at, 0 for
+/// "not asked for".  Only the attached form counts -- "-n42" -- because that is the
+/// form a user types from memory, and because a bare "-n" or a "-n42x" would
+/// otherwise eat the argument after it, which may well be the next file name.
+sal_Int32 PositionSwitchOf(const OUString& rArg, sal_Unicode cLetter)
+{
+    if (rArg.getLength() < 3 || rArg[0] != u'-' || rArg[1] != cLetter)
+        return 0;
+    const OUString aDigits = rArg.copy(2);
+    for (sal_Int32 i = 0; i < aDigits.getLength(); ++i)
+    {
+        if (aDigits[i] < u'0' || aDigits[i] > u'9')
+            return 0;
+    }
+    return aDigits.toInt32();
+}
+
+/// What the command line asked for: the files to open, and the place to stand in the
+/// last of them.  A tabbed text editor opens what it is given -- "scribe notes.txt
+/// todo.md" -- and jumps to "-n<line>", the familiar form of the two; "-c<column>"
+/// is Scribe's own, added because the thing a user is given to jump to is usually a
+/// compiler or linter message, which names a line *and* a column, and a jump that
+/// lands at the line's start still leaves the reading to the user.
+struct CommandLineRequest
 {
     std::vector<OUString> aFiles;
+    sal_Int32 nLine = 0;   // 1-based; 0: nobody asked
+    sal_Int32 nColumn = 0; // 1-based; 0: the start of the line
+};
+
+CommandLineRequest CommandLineArgs()
+{
+    CommandLineRequest aRequest;
     // Index 0 is the first argument after the program name, not the program
     // itself: osl_getCommandArg hands out m_ppArgs[nArg + 1] and
     // osl_getCommandArgCount hands back m_nCount - 1 (sal/osl/unx/
@@ -183,18 +210,27 @@ std::vector<OUString> CommandLineFiles()
             continue;
         }
         const OUString aArg(pArg); // takes over the reference
-        if (aArg.isEmpty() || aArg[0] == u'-')
-            continue; // a switch, ours or the toolkit's -- not a file
-        OUString aUrl;
-        if (aArg.indexOf(u"://"_ustr) != -1)
-            aUrl = aArg; // already a URL (a file manager passes one)
-        else if (osl::FileBase::getFileURLFromSystemPath(aArg, aUrl)
-                 != osl::FileBase::E_None)
-            aUrl.clear();
-        if (!aUrl.isEmpty())
-            aFiles.push_back(aUrl);
+        if (aArg.isEmpty())
+            continue;
+        if (const sal_Int32 nLine = PositionSwitchOf(aArg, u'n'))
+            aRequest.nLine = nLine;
+        else if (const sal_Int32 nColumn = PositionSwitchOf(aArg, u'c'))
+            aRequest.nColumn = nColumn;
+        else if (aArg[0] == u'-')
+            continue; // some other switch, ours or the toolkit's -- not a file
+        else
+        {
+            OUString aUrl;
+            if (aArg.indexOf(u"://"_ustr) != -1)
+                aUrl = aArg; // already a URL (a file manager passes one)
+            else if (osl::FileBase::getFileURLFromSystemPath(aArg, aUrl)
+                     != osl::FileBase::E_None)
+                aUrl.clear();
+            if (!aUrl.isEmpty())
+                aRequest.aFiles.push_back(aUrl);
+        }
     }
-    return aFiles;
+    return aRequest;
 }
 
 class ScribeApplication : public Application
@@ -399,15 +435,21 @@ IMPL_LINK_NOARG(ScribeApplication, StartupHdl, Timer*, void)
     // restores its session and opens the command-line files on top of it,
     // rather than one instead of the other.
     const bool bRestored = pShell->Session().Restore();
-    const std::vector<OUString> aFiles = CommandLineFiles();
-    if (!aFiles.empty())
+    const CommandLineRequest aRequest = CommandLineArgs();
+    if (!aRequest.aFiles.empty())
     {
-        if (const sal_Int32 nFailed = pShell->ShowFiles(aFiles))
+        if (const sal_Int32 nFailed = pShell->ShowFiles(aRequest.aFiles))
             SAL_WARN("scribe", nFailed << " of the files named on the command line cannot be opened");
     }
+    // The place named on the command line is the place in the last file named, which
+    // is the tab ShowFiles leaves showing.  Asked for about a file that could not be
+    // opened, it asks about nothing: with no tab there is nothing to stand in, and the
+    // failure above is the sentence the user needs, not a second one about a caret.
+    if (aRequest.nLine > 0)
+        pShell->Panel().ShowPosition(aRequest.nLine, aRequest.nColumn > 0 ? aRequest.nColumn : 1);
     if (bRestored)
         pShell->Panel().FocusEditor();
-    else if (pShell->Panel().TabCount() == 0 && aFiles.empty())
+    else if (pShell->Panel().TabCount() == 0 && aRequest.aFiles.empty())
         // The first thing a user of a tabbed editor does is press Ctrl+N and start
         // typing; that has to work from the first run, with nothing to restore.
         pShell->Panel().NewUntitled();
