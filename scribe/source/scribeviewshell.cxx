@@ -512,8 +512,8 @@ void Shell::ShowEncodingMenu()
     // in, which is the Encoding menu's own business and changes nothing on the
     // screen; then, below the line, the bytes on disk read again as something
     // else.  The second block keeps the words the bar itself uses for that act
-    // ("Read as UTF-8", which the tab says once it is done) rather than the
-    // original's "Encode in", which reads too much like the first block.
+    // ("Read as UTF-8", which the tab says once it is done) rather than "Encode in",
+    // which reads too much like the first block.
     addBlock(u"Convert to "_ustr);
     const sal_uInt16 nReadFirst = static_cast<sal_uInt16>(aAsked.size() + 1);
     addBlock(u"Read as "_ustr);
