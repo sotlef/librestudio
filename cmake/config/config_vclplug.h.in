@@ -8,8 +8,20 @@ file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
 /*
 Settings about which desktops have support enabled — and, less obviously, about
-two things that are not desktops at all and are read all over vcl:
+three things the rest of vcl reads as switches on the platform itself:
 
+  USING_UNIX_DESKTOP whether the platform has a Unix desktop, which is neither
+                     the display server nor one of the back ends below.  It is
+                     what vcl/source/app/salplug.cxx compiles its desktop
+                     detection and its plug-in autodetection list under, so a
+                     build without it answers DesktopType::Unknown whatever the
+                     session is: the icon theme of a Plasma session then comes
+                     out as the hard-coded FALLBACK_LIGHT_ICON_THEME_ID --
+                     colibre's colour art instead of breeze's line art -- and
+                     OOO_FORCE_DESKTOP has nothing left to act on.  Upstream
+                     renamed this from USING_X11 in d98a796946ff, which is why
+                     the two names must not be conflated: configure.ac still
+                     derives them separately, this one from the target platform.
   USING_X11          why the unix-specific code is compiled at all.
   USE_HEADLESS_CODE  not "a build without a GUI".  configure.ac defines it
                      whenever the build uses freetype and fontconfig, which is
@@ -41,6 +53,7 @@ the tree when no Qt plug-in is built.
 #ifndef CONFIG_VCLPLUG_H
 #define CONFIG_VCLPLUG_H
 
+#define USING_UNIX_DESKTOP @USING_UNIX_DESKTOP_CONFIG@
 #define USING_X11 @USING_X11_CONFIG@
 #define USE_HEADLESS_CODE @USE_HEADLESS_CODE_CONFIG@
 

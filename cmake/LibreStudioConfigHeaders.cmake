@@ -305,6 +305,22 @@ set(USE_HEADLESS_CODE TRUE CACHE BOOL
     "configure.ac's USE_HEADLESS_CODE: the build uses freetype and fontconfig, which is what selects the generic font handling, the printer back ends and the code the X11 plug-in shares")
 option(DISABLE_GUI "configure.ac's --disable-gui: build without a toolkit" OFF)
 
+# USING_UNIX_DESKTOP is not a second name for USING_X11: configure.ac works it
+# out per target platform (the "using_unix_desktop=yes" branches of its ~1057
+# case) and only checks at ~6092 that USING_X11 implies it, so the two come
+# apart in an upstream --without-x build, which has a Unix desktop and no X11.
+# Upstream used to reuse USING_X11 here and renamed the macro in d98a796946ff.
+# A port that keeps only the old name loses it without a build error, because
+# vcl/source/app/salplug.cxx reads it through "#if UNIX_DESKTOP_DETECT", which
+# is 0 for an identifier the preprocessor has never heard of -- and that 0 is
+# behaviour rather than a diagnostic: SalGetDesktopEnvironment() answers
+# DesktopType::Unknown without looking at the session, autodetect_plugin_list()
+# is not compiled at all, the icon theme of a Plasma session becomes the hard
+# coded FALLBACK_LIGHT_ICON_THEME_ID (colibre) instead of breeze, and
+# OOO_FORCE_DESKTOP stops having anything to act on.
+set(USING_UNIX_DESKTOP ${_librestudio_unix_vcl} CACHE BOOL
+    "configure.ac's USING_UNIX_DESKTOP: this platform has a Unix desktop, which is what lets vcl detect which desktop it is running under")
+
 # ENABLE_WASM_STRIP_SPLASH is a switch rather than a value: vcl/CMakeLists.txt
 # tests it to decide whether the splash window is part of the library, which is
 # the one condition Library_vcl.mk has in the middle of its object list.
@@ -516,7 +532,7 @@ option(ENABLE_EMBINDTEST_UNO
 # TRUE or FALSE: they go into a #define that the preprocessor compares with #if,
 # and `#if TRUE` is false — TRUE being an identifier it has never heard of.  The
 # same shape as HAVE_FEATURE_JAVA above.
-foreach (_switch USING_X11 USE_HEADLESS_CODE ENABLE_WASM_STRIP_SPLASH ENABLE_GEN ENABLE_WIN
+foreach (_switch USING_X11 USING_UNIX_DESKTOP USE_HEADLESS_CODE ENABLE_WASM_STRIP_SPLASH ENABLE_GEN ENABLE_WIN
         ENABLE_GTK3 ENABLE_SCRIPTING ENABLE_DBCONNECTIVITY ENABLE_XMLHELP
         ENABLE_AVAHI ENABLE_AVMEDIA)
     if (${_switch})
