@@ -1368,6 +1368,14 @@ if (ENABLE_GTK3)
         "${CMAKE_SOURCE_DIR}/vcl/inc"
         "${CMAKE_SOURCE_DIR}/vcl/unx"
         "${CMAKE_SOURCE_DIR}/vcl/unx/gtk3"
+        # 305690c12c8f "vcl gtk: Use frozen::unordered_map for filepicker
+        # resource mapping" made vcl/unx/gtk3/fpicker/resourceprovider.cxx
+        # include <frozen/unordered_map.h>, and vcl/Library_vclplug_gtk3.mk's
+        # use_externals block gained "frozen" in the same commit.  frozen is
+        # header-only, so this is an include path rather than a link edge, and
+        # vcl's own copy of it does not reach the plug-in: vclplug_gtk3 is a
+        # separate target with its own PRIVATE list.
+        "${FROZEN_INCLUDE_DIR}"
         "${OFFICECFG_INCLUDE_DIR}"
         "${udkapi_normal_HEADERS_INCLUDE_DIR}"
         "${offapi_normal_HEADERS_INCLUDE_DIR}")
