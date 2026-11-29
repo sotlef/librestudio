@@ -180,7 +180,7 @@ set(SW_WRITERFILTER_OOXMLNAMESPACES
     dml-shapeProperties dml-styleDefaults dml-stylesheet dml-textCharacter
     dml-wordprocessingDrawing shared-math shared-relationshipReference
     sml-customXmlMappings vml-main vml-officeDrawing vml-wordprocessingDrawing
-    wp14 w14 w15 a14 wml)
+    wp14 w14 w15 w16cid w16cex a14 wml)
 
 # Stage 1: model.validated -- xmllint --relaxng, pure validation stamp.
 set(SW_WRITERFILTER_MODEL_VALIDATED "${SW_WRITERFILTER_OOXML_GEN}/model.validated")
