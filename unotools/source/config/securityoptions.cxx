@@ -28,6 +28,7 @@
 #include <com/sun/star/container/XNameContainer.hpp>
 #include <com/sun/star/container/XHierarchicalNameAccess.hpp>
 #include <com/sun/star/util/XChangesBatch.hpp>
+#include <comphelper/fileurl.hxx>
 #include <comphelper/propertyvalue.hxx>
 #include <comphelper/sequence.hxx>
 #include <tools/urlobj.hxx>
@@ -141,17 +142,10 @@ void SetSecureURLs( std::vector< OUString >&& urlList )
 }
 
 bool isSecureMacroUri(
-    OUString const & uri, OUString const & referer)
+    std::u16string_view uri, OUString const & referer)
 {
     switch (INetURLObject(uri).GetProtocol()) {
     case INetProtocol::Macro:
-        if (uri.startsWithIgnoreAsciiCase("macro:///")) {
-            // Denotes an App-BASIC macro (see SfxMacroLoader::loadMacro), which
-            // is considered safe:
-            return true;
-        }
-        [[fallthrough]];
-    case INetProtocol::Slot:
         return referer.equalsIgnoreAsciiCase("private:user")
             || isTrustedLocationUri(referer);
     default:
@@ -168,9 +162,15 @@ bool isUntrustedReferer(OUString const & referer)
 
 bool isTrustedLocationUri(OUString const & uri)
 {
+    // Only an existing file location is trusted, compared in its canonical form.
+    OUString aCandidate(uri);
+    if (!comphelper::isFileUrl(aCandidate) || !comphelper::makeCanonicalFileURL(aCandidate))
+        return false;
     for (const auto & url : GetSecureURLs())
     {
-        if (utl::UCBContentHelper::IsSubPath(url, uri))
+        OUString aFolder(url);
+        if (comphelper::isFileUrl(aFolder) && comphelper::makeCanonicalFileURL(aFolder)
+            && utl::UCBContentHelper::IsSubPath(aFolder, aCandidate))
         {
             return true;
         }

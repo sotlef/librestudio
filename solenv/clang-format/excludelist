@@ -419,11 +419,7 @@ bridges/source/jni_uno/jni_java2uno.cxx
 bridges/source/jni_uno/jni_uno2java.cxx
 bridges/source/jni_uno/jniunoenvironmentdata.hxx
 bridges/source/jni_uno/nativethreadpool.cxx
-canvas/inc/base/basemutexhelper.hxx
-canvas/inc/base/bitmapcanvasbase.hxx
-canvas/inc/base/bufferedgraphicdevicebase.hxx
 canvas/inc/base/cachedprimitivebase.hxx
-canvas/inc/base/canvasbase.hxx
 canvas/inc/base/canvascustomspritebase.hxx
 canvas/inc/base/canvascustomspritehelper.hxx
 canvas/inc/base/disambiguationhelper.hxx
@@ -432,7 +428,6 @@ canvas/inc/base/integerbitmapbase.hxx
 canvas/inc/base/sprite.hxx
 canvas/inc/base/spritecanvasbase.hxx
 canvas/inc/base/spritesurface.hxx
-canvas/inc/parametricpolypolygon.hxx
 canvas/inc/propertysethelper.hxx
 canvas/inc/rendering/icolorbuffer.hxx
 canvas/inc/rendering/irendermodule.hxx
@@ -444,27 +439,18 @@ canvas/inc/vclwrapper.hxx
 canvas/inc/verifyinput.hxx
 canvas/source/cairo/cairo_cachedbitmap.cxx
 canvas/source/cairo/cairo_cachedbitmap.hxx
-canvas/source/cairo/cairo_canvas.cxx
-canvas/source/cairo/cairo_canvas.hxx
 canvas/source/cairo/cairo_canvasbitmap.cxx
 canvas/source/cairo/cairo_canvasbitmap.hxx
 canvas/source/cairo/cairo_canvascustomsprite.cxx
 canvas/source/cairo/cairo_canvascustomsprite.hxx
 canvas/source/cairo/cairo_canvasfont.cxx
 canvas/source/cairo/cairo_canvasfont.hxx
-canvas/source/cairo/cairo_canvashelper.cxx
-canvas/source/cairo/cairo_canvashelper.hxx
-canvas/source/cairo/cairo_canvashelper_text.cxx
 canvas/source/cairo/cairo_devicehelper.cxx
 canvas/source/cairo/cairo_devicehelper.hxx
 canvas/source/cairo/cairo_repainttarget.hxx
 canvas/source/cairo/cairo_sprite.hxx
-canvas/source/cairo/cairo_spritecanvas.cxx
-canvas/source/cairo/cairo_spritecanvas.hxx
 canvas/source/cairo/cairo_spritecanvashelper.cxx
 canvas/source/cairo/cairo_spritecanvashelper.hxx
-canvas/source/cairo/cairo_spritedevicehelper.cxx
-canvas/source/cairo/cairo_spritedevicehelper.hxx
 canvas/source/cairo/cairo_spritehelper.cxx
 canvas/source/cairo/cairo_spritehelper.hxx
 canvas/source/cairo/cairo_surfaceprovider.hxx
@@ -518,7 +504,6 @@ canvas/source/directx/dx_textlayout_drawhelper.hxx
 canvas/source/directx/dx_vcltools.cxx
 canvas/source/directx/dx_vcltools.hxx
 canvas/source/directx/dx_winstuff.hxx
-canvas/source/factory/cf_service.cxx
 canvas/source/opengl/ogl_bitmapcanvashelper.cxx
 canvas/source/opengl/ogl_bitmapcanvashelper.hxx
 canvas/source/opengl/ogl_buffercontext.hxx
@@ -543,13 +528,11 @@ canvas/source/opengl/ogl_texturecache.hxx
 canvas/source/opengl/ogl_tools.hxx
 canvas/source/tools/cachedprimitivebase.cxx
 canvas/source/tools/canvascustomspritehelper.cxx
-canvas/source/tools/canvastools.cxx
 canvas/source/tools/elapsedtime.cxx
 canvas/source/tools/page.cxx
 canvas/source/tools/page.hxx
 canvas/source/tools/pagemanager.cxx
 canvas/source/tools/pagemanager.hxx
-canvas/source/tools/parametricpolypolygon.cxx
 canvas/source/tools/propertysethelper.cxx
 canvas/source/tools/spriteredrawmanager.cxx
 canvas/source/tools/surface.cxx
@@ -565,8 +548,6 @@ canvas/source/vcl/bitmapbackbuffer.cxx
 canvas/source/vcl/bitmapbackbuffer.hxx
 canvas/source/vcl/cachedbitmap.cxx
 canvas/source/vcl/cachedbitmap.hxx
-canvas/source/vcl/canvas.cxx
-canvas/source/vcl/canvas.hxx
 canvas/source/vcl/canvasbitmap.cxx
 canvas/source/vcl/canvasbitmap.hxx
 canvas/source/vcl/canvasbitmaphelper.cxx
@@ -575,8 +556,6 @@ canvas/source/vcl/canvascustomsprite.cxx
 canvas/source/vcl/canvascustomsprite.hxx
 canvas/source/vcl/canvasfont.cxx
 canvas/source/vcl/canvasfont.hxx
-canvas/source/vcl/canvashelper.cxx
-canvas/source/vcl/canvashelper.hxx
 canvas/source/vcl/canvashelper_texturefill.cxx
 canvas/source/vcl/devicehelper.cxx
 canvas/source/vcl/devicehelper.hxx
@@ -585,8 +564,6 @@ canvas/source/vcl/impltools.hxx
 canvas/source/vcl/outdevprovider.hxx
 canvas/source/vcl/repainttarget.hxx
 canvas/source/vcl/sprite.hxx
-canvas/source/vcl/spritecanvas.cxx
-canvas/source/vcl/spritecanvas.hxx
 canvas/source/vcl/spritecanvashelper.cxx
 canvas/source/vcl/spritecanvashelper.hxx
 canvas/source/vcl/spritedevicehelper.cxx
@@ -1294,7 +1271,6 @@ comphelper/source/streaming/seqstream.cxx
 comphelper/source/streaming/streamsection.cxx
 comphelper/source/windows/windows_process.cxx
 comphelper/source/xml/attributelist.cxx
-comphelper/source/xml/ofopxmlhelper.cxx
 comphelper/source/xml/xmltools.cxx
 compilerplugins/clang/automem.cxx
 compilerplugins/clang/badstatics.cxx
@@ -2023,14 +1999,12 @@ connectivity/workben/little/main.cxx
 connectivity/workben/skeleton/SResultSet.hxx
 cppcanvas/source/inc/action.hxx
 cppcanvas/source/inc/canvasgraphichelper.hxx
-cppcanvas/source/inc/implrenderer.hxx
 cppcanvas/source/inc/outdevstate.hxx
 cppcanvas/source/inc/tools.hxx
 cppcanvas/source/mtfrenderer/bitmapaction.cxx
 cppcanvas/source/mtfrenderer/bitmapaction.hxx
 cppcanvas/source/mtfrenderer/cachedprimitivebase.cxx
 cppcanvas/source/mtfrenderer/cachedprimitivebase.hxx
-cppcanvas/source/mtfrenderer/implrenderer.cxx
 cppcanvas/source/mtfrenderer/lineaction.cxx
 cppcanvas/source/mtfrenderer/lineaction.hxx
 cppcanvas/source/mtfrenderer/mtftools.cxx
@@ -3000,15 +2974,13 @@ desktop/source/pkgchk/unopkg/unopkg_cmdenv.cxx
 desktop/source/pkgchk/unopkg/unopkg_misc.cxx
 desktop/source/pkgchk/unopkg/unopkg_shared.h
 desktop/source/splash/splash.cxx
-desktop/source/splash/unxsplash.cxx
-desktop/source/splash/unxsplash.hxx
 desktop/test/deployment/active/active_native.cxx
 desktop/test/deployment/passive/passive_native.cxx
-desktop/unx/source/args.c
-desktop/unx/source/args.h
-desktop/unx/source/file_image.h
-desktop/unx/source/file_image_unx.c
-desktop/unx/source/pagein.c
+desktop/unx/source/args.cxx
+desktop/unx/source/args.hxx
+desktop/unx/source/file_image.hxx
+desktop/unx/source/file_image_unx.cxx
+desktop/unx/source/pagein.cxx
 desktop/unx/source/splashx.c
 desktop/unx/source/start.cxx
 desktop/win32/source/QuickStart/QuickStart.cxx
@@ -3163,8 +3135,9 @@ editeng/inc/editattr.hxx
 editeng/inc/editdoc.hxx
 editeng/inc/edtspell.hxx
 editeng/inc/eerdll2.hxx
-editeng/inc/outleeng.hxx
+editeng/inc/outlundo.hxx
 editeng/inc/unomodel.hxx
+editeng/inc/paralist.hxx
 editeng/qa/items/borderline_test.cxx
 editeng/qa/lookuptree/lookuptree_test.cxx
 editeng/qa/unit/core-test.cxx
@@ -3248,11 +3221,9 @@ editeng/source/outliner/outlin2.cxx
 editeng/source/outliner/outliner.cxx
 editeng/source/outliner/outlobj.cxx
 editeng/source/outliner/outlundo.cxx
-editeng/source/outliner/outlundo.hxx
 editeng/source/outliner/outlvw.cxx
 editeng/source/outliner/overflowingtxt.cxx
 editeng/source/outliner/paralist.cxx
-editeng/source/outliner/paralist.hxx
 editeng/source/rtf/rtfitem.cxx
 editeng/source/rtf/svxrtf.cxx
 editeng/source/uno/UnoForbiddenCharsTable.cxx
@@ -3973,8 +3944,6 @@ fpicker/source/office/OfficeFolderPicker.cxx
 fpicker/source/office/OfficeFolderPicker.hxx
 fpicker/source/office/PlacesListBox.cxx
 fpicker/source/office/PlacesListBox.hxx
-fpicker/source/office/RemoteFilesDialog.cxx
-fpicker/source/office/RemoteFilesDialog.hxx
 fpicker/source/office/asyncfilepicker.cxx
 fpicker/source/office/asyncfilepicker.hxx
 fpicker/source/office/autocmpledit.cxx
@@ -4341,7 +4310,6 @@ hwpfilter/source/hwpfile.cxx
 hwpfilter/source/hwpfile.h
 hwpfilter/source/hwplib.h
 hwpfilter/source/hwpread.cxx
-hwpfilter/source/hwpreader.cxx
 hwpfilter/source/hwpreader.hxx
 hwpfilter/source/ksc5601.h
 hwpfilter/source/lexer.cxx
@@ -4594,7 +4562,6 @@ include/basic/sbxmeth.hxx
 include/basic/sbxobj.hxx
 include/basic/sbxvar.hxx
 include/basic/vbahelper.hxx
-include/canvas/canvastools.hxx
 include/canvas/elapsedtime.hxx
 include/codemaker/commoncpp.hxx
 include/codemaker/commonjava.hxx
@@ -5087,7 +5054,6 @@ include/oox/core/recordparser.hxx
 include/oox/core/relations.hxx
 include/oox/core/relationshandler.hxx
 include/oox/core/xmlfilterbase.hxx
-include/oox/crypto/AgileEngine.hxx
 include/oox/crypto/CryptoEngine.hxx
 include/oox/crypto/DocumentDecryption.hxx
 include/oox/crypto/DocumentEncryption.hxx
@@ -5766,7 +5732,6 @@ include/svx/xdash.hxx
 include/svx/xdef.hxx
 include/svx/xenum.hxx
 include/svx/xfillit0.hxx
-include/svx/xflasit.hxx
 include/svx/xflbckit.hxx
 include/svx/xflbmpit.hxx
 include/svx/xflbmsli.hxx
@@ -5792,7 +5757,6 @@ include/svx/xhatch.hxx
 include/svx/xit.hxx
 include/svx/xlineit0.hxx
 include/svx/xlinjoit.hxx
-include/svx/xlnasit.hxx
 include/svx/xlncapit.hxx
 include/svx/xlnclit.hxx
 include/svx/xlndsit.hxx
@@ -6020,7 +5984,6 @@ include/vcl/bitmap.hxx
 include/vcl/builder.hxx
 include/vcl/builderfactory.hxx
 include/vcl/cairo.hxx
-include/vcl/canvastools.hxx
 include/vcl/checksum.hxx
 include/vcl/commandevent.hxx
 include/vcl/commandinfoprovider.hxx
@@ -6726,7 +6689,6 @@ oox/source/core/recordparser.cxx
 oox/source/core/relations.cxx
 oox/source/core/relationshandler.cxx
 oox/source/core/xmlfilterbase.cxx
-oox/source/crypto/AgileEngine.cxx
 oox/source/crypto/DocumentEncryption.cxx
 oox/source/crypto/Standard2007Engine.cxx
 oox/source/docprop/docprophandler.cxx
@@ -9102,6 +9064,7 @@ sd/inc/sdpptwrp.hxx
 sd/inc/sdundo.hxx
 sd/inc/sdxmlwrp.hxx
 sd/inc/shapelist.hxx
+sd/inc/slideshow.hxx
 sd/inc/stlfamily.hxx
 sd/inc/stlpool.hxx
 sd/inc/stlsheet.hxx
@@ -9456,6 +9419,7 @@ sd/source/ui/inc/Ruler.hxx
 sd/source/ui/inc/SdUnoDrawView.hxx
 sd/source/ui/inc/SdUnoOutlineView.hxx
 sd/source/ui/inc/SdUnoSlideView.hxx
+sd/source/ui/inc/SlideShowController.hxx
 sd/source/ui/inc/SlideSorter.hxx
 sd/source/ui/inc/SlideSorterViewShell.hxx
 sd/source/ui/inc/SlideTransitionPane.hxx
@@ -9545,7 +9509,6 @@ sd/source/ui/inc/sdpreslt.hxx
 sd/source/ui/inc/sdtreelb.hxx
 sd/source/ui/inc/sdundogr.hxx
 sd/source/ui/inc/sdxfer.hxx
-sd/source/ui/inc/slideshow.hxx
 sd/source/ui/inc/tabtempl.hxx
 sd/source/ui/inc/tmplctrl.hxx
 sd/source/ui/inc/titledockwin.hxx
@@ -9628,8 +9591,7 @@ sd/source/ui/slideshow/SlideShowRestarter.cxx
 sd/source/ui/slideshow/showwin.cxx
 sd/source/ui/slideshow/showwindow.hxx
 sd/source/ui/slideshow/slideshow.cxx
-sd/source/ui/slideshow/slideshowimpl.cxx
-sd/source/ui/slideshow/slideshowimpl.hxx
+sd/source/ui/slideshow/SlideShowController.cxx
 sd/source/ui/slideshow/slideshowviewimpl.cxx
 sd/source/ui/slideshow/slideshowviewimpl.hxx
 sd/source/ui/slidesorter/cache/SlsBitmapCache.cxx
@@ -9993,7 +9955,6 @@ sfx2/source/dialog/dinfdlg.cxx
 sfx2/source/dialog/dockwin.cxx
 sfx2/source/dialog/documentfontsdialog.cxx
 sfx2/source/dialog/filedlghelper.cxx
-sfx2/source/dialog/filedlgimpl.hxx
 sfx2/source/dialog/filtergrouping.cxx
 sfx2/source/dialog/filtergrouping.hxx
 sfx2/source/dialog/mailmodel.cxx
@@ -10038,7 +9999,6 @@ sfx2/source/doc/objcont.cxx
 sfx2/source/doc/objembed.cxx
 sfx2/source/doc/objitem.cxx
 sfx2/source/doc/objmisc.cxx
-sfx2/source/doc/objserv.cxx
 sfx2/source/doc/objstor.cxx
 sfx2/source/doc/objxtor.cxx
 sfx2/source/doc/oleprops.cxx
@@ -10092,7 +10052,6 @@ sfx2/source/sidebar/DeckLayouter.cxx
 sfx2/source/sidebar/DeckTitleBar.cxx
 sfx2/source/sidebar/FocusManager.cxx
 sfx2/source/sidebar/IContextChangeReceiver.cxx
-sfx2/source/sidebar/ILayoutableWindow.cxx
 sfx2/source/sidebar/Panel.cxx
 sfx2/source/sidebar/PanelDescriptor.cxx
 sfx2/source/sidebar/PanelLayout.cxx
@@ -11206,7 +11165,6 @@ svx/source/inc/gridcell.hxx
 svx/source/inc/gridcols.hxx
 svx/source/inc/sdbdatacolumn.hxx
 svx/source/inc/sqlparserclient.hxx
-svx/source/inc/svdobjplusdata.hxx
 svx/source/inc/svdoutlinercache.hxx
 svx/source/inc/svxpixelctlaccessiblecontext.hxx
 svx/source/inc/svxrectctaccessiblecontext.hxx
@@ -11358,8 +11316,6 @@ svx/source/sidebar/graphic/GraphicPropertyPanel.hxx
 svx/source/sidebar/line/LinePropertyPanel.cxx
 svx/source/sidebar/line/LinePropertyPanel.hxx
 svx/source/sidebar/line/LinePropertyPanelBase.cxx
-svx/source/sidebar/line/LineWidthValueSet.cxx
-svx/source/sidebar/line/LineWidthValueSet.hxx
 svx/source/sidebar/media/MediaPlaybackPanel.cxx
 svx/source/sidebar/media/MediaPlaybackPanel.hxx
 svx/source/sidebar/nbdtmg.cxx
@@ -11428,7 +11384,6 @@ svx/source/svdraw/svdmrkv.cxx
 svx/source/svdraw/svdmrkv1.cxx
 svx/source/svdraw/svdoashp.cxx
 svx/source/svdraw/svdobj.cxx
-svx/source/svdraw/svdobjplusdata.cxx
 svx/source/svdraw/svdobjuserdatalist.cxx
 svx/source/svdraw/svdocapt.cxx
 svx/source/svdraw/svdocirc.cxx
@@ -12545,7 +12500,6 @@ sw/source/ui/chrdlg/numpara.cxx
 sw/source/ui/chrdlg/pardlg.cxx
 sw/source/ui/chrdlg/swuiccoll.cxx
 sw/source/ui/chrdlg/tblnumfm.cxx
-sw/source/ui/config/mailconfigpage.cxx
 sw/source/ui/config/optcomp.cxx
 sw/source/ui/config/optload.cxx
 sw/source/ui/config/optpage.cxx
@@ -12565,7 +12519,6 @@ sw/source/ui/dbui/mmdocselectpage.cxx
 sw/source/ui/dbui/mmgreetingspage.cxx
 sw/source/ui/dbui/mmlayoutpage.cxx
 sw/source/ui/dbui/mmlayoutpage.hxx
-sw/source/ui/dbui/mmoutputtypepage.cxx
 sw/source/ui/dbui/mmresultdialogs.cxx
 sw/source/ui/dbui/selectdbtabledialog.hxx
 sw/source/ui/dialog/ascfldlg.cxx
@@ -12796,7 +12749,6 @@ sw/source/uibase/dbui/dbmgr.cxx
 sw/source/uibase/dbui/dbtree.cxx
 sw/source/uibase/dbui/dbui.cxx
 sw/source/uibase/dbui/maildispatcher.cxx
-sw/source/uibase/dbui/mailmergehelper.cxx
 sw/source/uibase/dbui/mailmergetoolbarcontrols.cxx
 sw/source/uibase/dbui/mmconfigitem.cxx
 sw/source/uibase/dialog/SwSpellDialogChildWindow.cxx
@@ -13960,6 +13912,7 @@ vcl/source/accessibility/vclxaccessibletextcomponent.cxx
 vcl/source/accessibility/vclxaccessibletextfield.cxx
 vcl/source/accessibility/vclxaccessibletoolbox.cxx
 vcl/source/accessibility/vclxaccessibletoolboxitem.cxx
+vcl/source/canvas/CanvasFactory.cxx
 vcl/inc/accmgr.hxx
 vcl/inc/animate/AnimationRenderer.hxx
 vcl/inc/brdwin.hxx
@@ -14513,7 +14466,6 @@ vcl/source/graphic/UnoGraphicDescriptor.cxx
 vcl/source/graphic/UnoGraphicObject.cxx
 vcl/source/graphic/UnoGraphicProvider.cxx
 vcl/source/helper/canvasbitmap.cxx
-vcl/source/helper/canvastools.cxx
 vcl/source/helper/commandinfoprovider.cxx
 vcl/source/helper/displayconnectiondispatch.cxx
 vcl/source/helper/evntpost.cxx
@@ -14721,8 +14673,6 @@ vcl/unx/gtk3/a11y/atktext.cxx
 vcl/unx/gtk3/a11y/atktextattributes.cxx
 vcl/unx/gtk3/a11y/atkvalue.cxx
 vcl/unx/gtk3/a11y/atkwrapper.cxx
-vcl/unx/gtk3/gtkcairo.cxx
-vcl/unx/gtk3/gtkcairo.hxx
 vcl/unx/gtk3/fpicker/SalGtkFilePicker.cxx
 vcl/unx/gtk3/fpicker/SalGtkFilePicker.hxx
 vcl/unx/gtk3/fpicker/SalGtkFolderPicker.cxx

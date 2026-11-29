@@ -181,15 +181,14 @@ bool DrawView::SetAttributes(const SfxItemSet& rSet,
                     aComment = aComment.replaceFirst("$", SdResId(STR_PSEUDOSHEET_OUTLINE));
                     mpDocSh->GetUndoManager()->EnterListAction( aComment, OUString(), 0, mpDrawViewShell->GetViewShellBase().GetViewShellId() );
 
-                    std::vector<Paragraph*> aSelList;
+                    std::vector<sal_Int32> aSelList;
                     pOV->CreateSelectionList(aSelList);
 
-                    std::vector<Paragraph*>::reverse_iterator iter = aSelList.rbegin();
-                    Paragraph* pPara = iter != aSelList.rend() ? *iter : nullptr;
+                    std::vector<sal_Int32>::reverse_iterator iter = aSelList.rbegin();
+                    sal_Int32 nParaPos = iter != aSelList.rend() ? *iter : -1;
 
-                    while (pPara)
+                    while (nParaPos != -1)
                     {
-                        sal_Int32 nParaPos = rOutliner.GetAbsPos( pPara );
                         sal_Int16 nDepth = rOutliner.GetDepth( nParaPos );
                         OUString aName = rPage.GetLayoutName() + " " +
                             OUString::number((nDepth <= 0) ? 1 : nDepth + 1);
@@ -231,10 +230,10 @@ bool DrawView::SetAttributes(const SfxItemSet& rSet,
                         }
 
                         ++iter;
-                        pPara = iter != aSelList.rend() ? *iter : nullptr;
+                        nParaPos = iter != aSelList.rend() ? *iter : -1;
 
                         bool bJumpToLevel1 = false;
-                        if( !pPara && nDepth > 0 && rSet.GetItemState( EE_PARA_NUMBULLET ) == SfxItemState::SET )
+                        if( nParaPos == -1 && nDepth > 0 && rSet.GetItemState( EE_PARA_NUMBULLET ) == SfxItemState::SET )
                             bJumpToLevel1 = true;
 
                         if (bJumpToLevel1)
@@ -242,8 +241,8 @@ bool DrawView::SetAttributes(const SfxItemSet& rSet,
                             iter = aSelList.rend();
                             --iter;
 
-                            if (rOutliner.GetDepth(rOutliner.GetAbsPos(*iter)) > 0)
-                                pPara = rOutliner.GetParagraph( 0 );  // Put NumBulletItem in outline level 1
+                            if (rOutliner.GetDepth(*iter) > 0)
+                                nParaPos = 0;  // Put NumBulletItem in outline level 1
                         }
                     }
 
@@ -498,7 +497,8 @@ void DrawView::CompleteRedraw(OutputDevice* pOutDev, const vcl::Region& rReg, sd
         if(xSlideshow.is() && xSlideshow->isRunning())
         {
             OutputDevice* pShowWindow = xSlideshow->getShowWindow();
-            if( (pShowWindow == pOutDev) || (xSlideshow->getAnimationMode() == ANIMATIONMODE_PREVIEW) )
+            if ((pShowWindow == pOutDev)
+                || (xSlideshow->getAnimationMode() == AnimationMode::Preview))
             {
                 if( pShowWindow == pOutDev && mpViewSh )
                     xSlideshow->paint();
@@ -510,7 +510,10 @@ void DrawView::CompleteRedraw(OutputDevice* pOutDev, const vcl::Region& rReg, sd
     else if( pDoc && pDoc->GetDocumentType() == DocumentType::Draw)
     {
         // tdf#164605 & tdf#89420
-        bool bShowMargin(officecfg::Office::Draw::Misc::TextObject::ShowBoundary::get());
+        // A PDF page in Draw is a single imported image, so the text boundary
+        // guides are pointless there and would show through the background.
+        bool bShowMargin = !pDoc->IsPDFDocument()
+                           && officecfg::Office::Draw::Misc::TextObject::ShowBoundary::get();
         pDoc->SetShowMargin(bShowMargin);
     }
 

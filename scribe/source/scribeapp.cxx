@@ -353,7 +353,7 @@ int ScribeApplication::Main()
         xFrame->initialize(xWin);
 
         rtl::Reference<SfxObjectShell> xDocShell = new scribe::DocShell();
-        xDocShell->DoInitNew();
+        xDocShell->DoInitNew(SfxNewDocumentMacros::Allow);
         xDocShell->SetModified(false);
 
         uno::Reference<frame::XSynchronousFrameLoader> xLoader(

@@ -130,6 +130,15 @@ DrawAnnotationContext::DrawAnnotationContext( SvXMLImport& rImport, const Refere
                 aSize.Height = static_cast<double>(h) / 100.0;
             }
             break;
+            case XML_ELEMENT(LO_EXT, XML_DATE_UTC):
+            {
+                // The moment the annotation was written. dc:date below carries the author's wall
+                // clock with no zone, which is all a file without this attribute holds.
+                css::util::DateTime aDateUTC;
+                if (::sax::Converter::parseDateTime(aDateUTC, aIter.toView()))
+                    mxAnnotation->setDateTimeUTC(aDateUTC);
+            }
+            break;
             default:
                 XMLOFF_WARN_UNKNOWN("xmloff", aIter);
         }
@@ -559,7 +568,7 @@ sal_Int32 SAL_CALL XoNavigationOrderAccess::getCount(  )
 
 Any SAL_CALL XoNavigationOrderAccess::getByIndex( sal_Int32 Index )
 {
-    if( (Index < 0) || (Index > getCount()) )
+    if( (Index < 0) || (Index >= getCount()) )
         throw IndexOutOfBoundsException();
 
     return Any( maShapes[Index] );

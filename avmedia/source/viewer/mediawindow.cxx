@@ -187,22 +187,17 @@ FilterNameVector MediaWindow::getMediaFilters()
             {"AU Audio", "au"},
             {"AC3 Audio", "ac3"},
             {"AVI", "avi"},
-            {"CD Audio", "cda"},
             {"Digital Video", "dv"},
             {"FLAC Audio", "flac"},
-            {"Flash Video", "flv"},
             {"Matroska Media", "mkv"},
             {"MIDI Audio", "mid;midi"},
             {"MPEG Audio", "mp2;mp3;mpa;m4a"},
             {"MPEG Video", "mpg;mpeg;mpv;mp4;m4v"},
             {"Ogg Audio", "ogg;oga;opus"},
             {"Ogg Video", "ogv;ogx"},
-            {"Real Audio", "ra"},
-            {"Real Media", "rm"},
             {"RMI MIDI Audio", "rmi"},
             {"SND (SouND) Audio", "snd"},
             {"Quicktime Video", "mov"},
-            {"Vivo Video", "viv"},
             {"WAVE Audio", "wav"},
             {"WebM Video", "webm"},
             {"Windows Media Audio", "wma"},
@@ -221,7 +216,7 @@ bool MediaWindow::executeMediaURLDialog(weld::Window* pParent, OUString& rURL, b
     static const char               aSeparator[] = ";";
     OUStringBuffer                  aAllTypes;
 
-    aDlg.SetContext(sfx2::FileDialogHelper::InsertMedia);
+    aDlg.SetContext(sfx2::FileDialogHelper::Context::InsertMedia);
     aDlg.SetTitle( AvmResId( o_pbLink != nullptr
                 ? AVMEDIA_STR_INSERTMEDIA_DLG : AVMEDIA_STR_OPENMEDIA_DLG ) );
 

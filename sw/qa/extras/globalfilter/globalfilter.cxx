@@ -217,6 +217,31 @@ CPPUNIT_TEST_FIXTURE(Test, testLinkedGraphicRT_DOCX)
     testLinkedGraphicRT(TestFilter::DOCX);
 }
 
+CPPUNIT_TEST_FIXTURE(Test, testLinkedGraphicReRead)
+{
+    createSwDoc("document_with_linked_graphic.odt");
+    getSwDocShell()->getEmbeddedObjectContainer().setUserAllowsLinkUpdate(true);
+
+    SwGrfNode* pGrfNode = nullptr;
+    SwNodes& rNodes = getSwDoc()->GetNodes();
+    for (SwNodeOffset nIndex(0); nIndex < rNodes.Count(); ++nIndex)
+    {
+        if (rNodes[nIndex]->IsGrfNode())
+        {
+            pGrfNode = rNodes[nIndex]->GetGrfNode();
+            break;
+        }
+    }
+    CPPUNIT_ASSERT(pGrfNode);
+    CPPUNIT_ASSERT_EQUAL(GraphicType::Bitmap, pGrfNode->GetGrfObj(true).GetGraphic().GetType());
+
+    const OUString sNewURL = m_directories.getURLFromSrc(u"/sw/qa/core/text/data/image.png");
+    SwPaM aGrfPaM(*pGrfNode);
+    getSwDoc()->getIDocumentContentOperations().ReRead(aGrfPaM, sNewURL, OUString(), nullptr);
+
+    CPPUNIT_ASSERT_EQUAL(GraphicType::Bitmap, pGrfNode->GetGrfObj(true).GetGraphic().GetType());
+}
+
 void Test::testImageWithSpecialID(TestFilter eFilterName)
 {
     // Check how LO handles when the imported graphic's ID is different from that one
@@ -1412,7 +1437,7 @@ CPPUNIT_TEST_FIXTURE(Test, testListLabelPDFExport)
         comphelper::InitPropertySequence({ { "PDFUACompliance", uno::Any(true) } }));
     aMediaDescriptor[u"FilterData"_ustr] <<= aFilterData;
     skipValidation();
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 
     if (std::shared_ptr<vcl::pdf::PDFium> pPDFium
         = vcl::pdf::PDFiumLibrary::get()) // This part will be skipped without PDFium
@@ -1530,11 +1555,8 @@ CPPUNIT_TEST_FIXTURE(Test, testListLabelPDFExport)
     CPPUNIT_ASSERT_EQUAL(static_cast<decltype(nLbl)>(6), nLblTJ + nLblTj);
 
     auto nL(0);
-    for (const auto& rDocElement : aDocument.GetElements())
+    for (auto* pObject0 : aDocument.GetObjects())
     {
-        auto pObject0 = dynamic_cast<vcl::filter::PDFObjectElement*>(rDocElement.get());
-        if (!pObject0)
-            continue;
         auto pType0 = dynamic_cast<vcl::filter::PDFNameElement*>(pObject0->Lookup("Type"_ostr));
         if (!pType0 || pType0->GetValue() != "StructElem")
         {
@@ -1820,7 +1842,7 @@ CPPUNIT_TEST_FIXTURE(Test, testTableOfContentLinksHaveContentSet)
         comphelper::InitPropertySequence({ { "PDFUACompliance", uno::Any(true) } }));
     aMediaDescriptor[u"FilterData"_ustr] <<= aFilterData;
     skipValidation();
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 
     // Parse the export result with pdfium.
     std::unique_ptr<vcl::pdf::PDFiumDocument> pPdfDocument = parsePDFExport(pPDFium);
@@ -1879,7 +1901,7 @@ CPPUNIT_TEST_FIXTURE(Test, testTdf143311)
         comphelper::InitPropertySequence({ { "PDFUACompliance", uno::Any(true) } }));
     aMediaDescriptor[u"FilterData"_ustr] <<= aFilterData;
     skipValidation();
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 
     vcl::filter::PDFDocument aDocument;
     SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);

@@ -228,10 +228,8 @@ FontAttributes DevFontFromCTFontDescriptor( CTFontDescriptorRef pFD, bool* bFont
     return rDFA;
 }
 
-static void fontEnumCallBack( const void* pValue, void* pContext )
+bool IsHvglOnlyFont(CTFontDescriptorRef pFD)
 {
-    CTFontDescriptorRef pFD = static_cast<CTFontDescriptorRef>(pValue);
-
     // tdf#163000 don't add any fonts with an 'hvgl' font table
     // macOS Sequoia added a new PingFangUI.ttc font file which
     // contains all of the PingFang font families. However, any
@@ -245,10 +243,10 @@ static void fontEnumCallBack( const void* pValue, void* pContext )
     // the following link for more details about the new 'hvgl'
     // font table:
     // https://gitlab.freedesktop.org/freetype/freetype/-/issues/1281
+    bool bHvglOnly = false;
     CFNumberRef pFontFormat = static_cast<CFNumberRef>(CTFontDescriptorCopyAttribute(pFD, kCTFontFormatAttribute));
     if (pFontFormat)
     {
-        bool bSkipFont = false;
         int nFontFormat;
         // At least for the PingFangUI.ttc font file, the font format is
         // different on macOS and iOS
@@ -276,17 +274,40 @@ static void fontEnumCallBack( const void* pValue, void* pContext )
                             bHvglTableFound = true;
                         }
                     }
-                    bSkipFont = !bGlyfTableFound && bHvglTableFound;
+                    bHvglOnly = !bGlyfTableFound && bHvglTableFound;
                     CFRelease(pFontTableTags);
                 }
                 CFRelease(pFont);
             }
         }
         CFRelease(pFontFormat);
-
-        if (bSkipFont)
-            return;
     }
+    return bHvglOnly;
+}
+
+bool IsFontUsableByVCL(CTFontDescriptorRef pFD)
+{
+    CFStringRef pFamily = static_cast<CFStringRef>(CTFontDescriptorCopyAttribute(pFD, kCTFontFamilyNameAttribute));
+    if (!pFamily)
+        return false;
+
+    const OUString aFamily = GetOUString(pFamily);
+    // Private system fonts (the ones whose family name starts with a period) are
+    // not in the list returned by CoreText and are not meant to be used by
+    // applications, so they can never be resolved by their family name.
+    const bool bUsable = !aFamily.isEmpty() && aFamily[0] != '.' && !IsHvglOnlyFont(pFD)
+                         && checkFontTypeSupported(pFD, pFamily);
+    CFRelease(pFamily);
+    return bUsable;
+}
+
+static void fontEnumCallBack( const void* pValue, void* pContext )
+{
+    CTFontDescriptorRef pFD = static_cast<CTFontDescriptorRef>(pValue);
+
+    // tdf#163000 don't add any fonts with an 'hvgl' font table
+    if (IsHvglOnlyFont(pFD))
+        return;
 
     bool bFontEnabled;
     FontAttributes rDFA = DevFontFromCTFontDescriptor( pFD, &bFontEnabled );
@@ -359,6 +380,35 @@ bool SystemFontList::Init()
     const int nFontCount = CFArrayGetCount( mpCTFontArray );
     const CFRange aFullRange = CFRangeMake( 0, nFontCount );
     CFArrayApplyFunction( mpCTFontArray, aFullRange, fontEnumCallBack, this );
+
+    // tdf#91400 tdf#173342: The system UI font is deliberately hidden from
+    // the list of available fonts returned by CoreText; its family name starts
+    // with a dot (".AppleSystemUIFont"), which is the convention macOS uses to
+    // mark a font as private and unselectable. Add it explicitly so that it can
+    // be used as the default UI font (see the UI_SANS entry in VCL.xcu), while
+    // keeping it out of the font selection lists (see the filtering added to
+    // FontList::ImplInsertFonts()).
+    const CTFontUIFontType aUIFontTypes[] = { kCTFontUIFontSystem, kCTFontUIFontEmphasizedSystem };
+    for (CTFontUIFontType eUIFontType : aUIFontTypes)
+    {
+        CTFontRef pUIFont = CTFontCreateUIFontForLanguage(eUIFontType, 0, nullptr);
+        if (!pUIFont)
+            continue;
+
+        CTFontDescriptorRef pUIFontDesc = CTFontCopyFontDescriptor(pUIFont);
+        CFRelease(pUIFont);
+        if (!pUIFontDesc)
+            continue;
+
+        // Pass a null bFontEnabled so that the private system font is not
+        // rejected by checkFontTypeSupported().
+        FontAttributes rDFA = DevFontFromCTFontDescriptor(pUIFontDesc, nullptr);
+        rDFA.SetFamilyName(".AppleSystemUIFont");
+
+        rtl::Reference<CoreTextFontFace> pFontData = new CoreTextFontFace(rDFA, pUIFontDesc);
+        AddFont(pFontData.get());
+        CFRelease(pUIFontDesc);
+    }
 
     return true;
 }

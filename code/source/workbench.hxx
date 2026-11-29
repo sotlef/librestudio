@@ -24,6 +24,7 @@
 
 #include <vcl/timer.hxx>
 
+#include <optional>
 #include <vector>
 
 namespace code

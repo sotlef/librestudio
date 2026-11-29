@@ -85,7 +85,8 @@ class OOXMLStream : public virtual SvRefBase
 {
 public:
     enum class StreamType_t { UNKNOWN, DOCUMENT, STYLES, WEBSETTINGS, FONTTABLE, NUMBERING,
-        FOOTNOTES, ENDNOTES, COMMENTS, COMMENTS_EXTENDED, THEME, CUSTOMXML, CUSTOMXMLPROPS, GLOSSARY, CHARTS, EMBEDDINGS, SETTINGS, VBAPROJECT, FOOTER, HEADER, VBADATA };
+        FOOTNOTES, ENDNOTES, COMMENTS, COMMENTS_EXTENDED, COMMENTS_IDS,
+        COMMENTS_EXTENSIBLE, THEME, CUSTOMXML, CUSTOMXMLPROPS, GLOSSARY, CHARTS, EMBEDDINGS, SETTINGS, VBAPROJECT, FOOTER, HEADER, VBADATA };
     typedef tools::SvRef<OOXMLStream> Pointer_t;
 
     /**
@@ -161,8 +162,13 @@ class OOXMLDocument final : public writerfilter::Reference<Stream>
     rtl::Reference<oox::drawingml::ThemeFilterBase> mxThemeFilterBase;
 
     bool mbCommentsExtendedResolved = false;
+    /// The document of the main document part, which holds the comments part, or nullptr when this
+    /// is that document.
+    OOXMLDocument* mpMainDocument = nullptr;
 
 private:
+    OOXMLDocument* getMainDocument() { return mpMainDocument ? mpMainDocument : this; }
+
     void resolveFastSubStream(Stream & rStream,
                                       OOXMLStream::StreamType_t nType);
 
@@ -185,6 +191,8 @@ private:
     void resolveGlossaryStream(Stream & rStream);
     void resolveEmbeddingsStream(const OOXMLStream::Pointer_t& pStream);
     void resolveCommentsExtendedStream(Stream & rStream);
+    void resolveCommentsIdsStream(Stream & rStream);
+    void resolveCommentsExtensibleStream(Stream & rStream);
 
 public:
     OOXMLDocument(OOXMLStream::Pointer_t pStream,

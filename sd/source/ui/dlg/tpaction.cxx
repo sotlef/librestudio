@@ -32,6 +32,7 @@
 #include <sfx2/strings.hrc>
 #include <o3tl/safeint.hxx>
 #include <tools/debug.hxx>
+#include <tools/hostfilter.hxx>
 #include <tools/stream.hxx>
 #include <sfx2/app.hxx>
 #include <svx/svdograf.hxx>
@@ -404,7 +405,7 @@ void SdTPAction::OpenFileDialog()
             sfx2::FileDialogHelper aFileDialog(
                 ui::dialogs::TemplateDescription::FILEOPEN_READONLY_VERSION,
                 FileDialogFlags::NONE, GetFrameWeld());
-            aFileDialog.SetContext(sfx2::FileDialogHelper::ImpressClickAction);
+            aFileDialog.SetContext(sfx2::FileDialogHelper::Context::ImpressClickAction);
 
             // The following is a workaround for #i4306#:
             // The addition of the implicitly existing "all files"
@@ -781,7 +782,15 @@ OUString SdTPAction::GetEditText( bool bFullDocDestination )
         aBaseURL = mpDoc->GetDocSh()->GetMedium()->GetBaseURL();
 
     if( !aStr.isEmpty() && aURL.GetProtocol() == INetProtocol::NotValid )
-        aURL = INetURLObject( ::URIHelper::SmartRel2Abs( INetURLObject(aBaseURL), aStr, URIHelper::GetMaybeFileHdl() ) );
+    {
+        INetURLObject aResult( ::URIHelper::SmartRel2Abs( INetURLObject(aBaseURL), aStr, URIHelper::GetMaybeFileHdl() ) );
+
+        OUString sCandidate = aResult.GetMainURL(INetURLObject::DecodeMechanism::NONE);
+        if (!HostFilter::isFileUrlForbidden(sCandidate))
+            aURL = aResult;
+        else
+            SAL_WARN( "sd", "SdTPAction::FillItemSet: blocked display of local file: \"" << sCandidate << "\"");
+    }
 
     // get adjusted file name
     aStr = aURL.GetMainURL( INetURLObject::DecodeMechanism::NONE );

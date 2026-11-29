@@ -159,7 +159,7 @@ public:
         }
         else
         {
-            std::invoke_result_t<F> ret;
+            std::invoke_result_t<F> ret{};
             EmscriptenLightweightRunInMainThread_(
                 [&func, &ret] { ret = std::forward<std::invoke_result_t<F>>(func()); });
             return ret;
@@ -171,15 +171,14 @@ public:
                                        SalFrameStyleFlags nStyle) override;
     virtual void DestroyFrame(SalFrame* pFrame) override;
 
-    virtual SalObject* CreateObject(SalFrame* pParent, SystemWindowData* pWindowData,
-                                    bool bShow) override;
+    virtual SalObject* CreateObject(SalFrame* pParent, SystemWindowData* pWindowData) override;
     virtual void DestroyObject(SalObject* pObject) override;
 
     virtual std::unique_ptr<SalMenu> CreateMenu(bool, Menu*) override;
     virtual std::unique_ptr<SalMenuItem> CreateMenuItem(const SalItemParams&) override;
 
     virtual SalTimer* CreateSalTimer() override;
-    virtual SalSystem* CreateSalSystem() override;
+    virtual std::unique_ptr<SalSystem> CreateSalSystem() override;
 
     virtual bool DoYield(bool bWait, bool bHandleAllCurrentEvents) override;
     virtual bool AnyInput(VclInputFlags nType) override;
@@ -211,7 +210,7 @@ public:
 
     bool hasNativeColorChooserDialog() const override { return true; }
     bool hasNativeFileSelection() const override { return true; }
-    css::uno::Reference<css::ui::dialogs::XFilePicker2>
+    css::uno::Reference<css::ui::dialogs::XFilePicker3>
     createFilePicker(const css::uno::Reference<css::uno::XComponentContext>&) override;
     css::uno::Reference<css::ui::dialogs::XFolderPicker2>
     createFolderPicker(const css::uno::Reference<css::uno::XComponentContext>&) override;

@@ -94,6 +94,7 @@ set(SVXCORE_SOURCES
     svx/source/core/graphichelper
     svx/source/core/extendedprimitive2dxmldump
     svx/source/customshapes/EnhancedCustomShape2d
+    svx/source/customshapes/EnhancedCustomShapeFormulas
     svx/source/customshapes/EnhancedCustomShapeFunctionParser
     svx/source/customshapes/EnhancedCustomShapeGeometry
     svx/source/customshapes/EnhancedCustomShapeTypeNames
@@ -338,6 +339,7 @@ set(SVXCORE_SOURCES
     svx/source/svdraw/svdglue
     svx/source/svdraw/svdhdl
     svx/source/svdraw/svdhlpln
+    svx/source/svdraw/svdimportbase
     svx/source/svdraw/svditer
     svx/source/svdraw/svdlayer
     svx/source/svdraw/svdmark
@@ -347,7 +349,6 @@ set(SVXCORE_SOURCES
     svx/source/svdraw/svdoashp
     svx/source/svdraw/svdoattr
     svx/source/svdraw/svdobj
-    svx/source/svdraw/svdobjplusdata
     svx/source/svdraw/svdobjuserdatalist
     svx/source/svdraw/svdocapt
     svx/source/svdraw/svdocirc
@@ -414,6 +415,7 @@ set(SVXCORE_SOURCES
     svx/source/tbxctrls/fontworkgallery
     svx/source/tbxctrls/IColorSet
     svx/source/tbxctrls/linectrl
+    svx/source/tbxctrls/MenuOrToolMenuButton
     svx/source/tbxctrls/Palette
     svx/source/tbxctrls/PaletteManager
     svx/source/tbxctrls/tbcontrl
@@ -691,13 +693,13 @@ set(SVX_SOURCES
     svx/source/sidebar/area/AreaPropertyPanelBase
     svx/source/sidebar/area/AreaTransparencyGradientPopup
     svx/source/sidebar/effect/EffectPropertyPanel
+    svx/source/sidebar/effect/EffectPropertyPanelBase
     svx/source/sidebar/effect/TextEffectPropertyPanel
     svx/source/sidebar/fontwork/FontworkPropertyPanel
     svx/source/sidebar/shadow/ShadowPropertyPanel
     svx/source/sidebar/graphic/GraphicPropertyPanel
     svx/source/sidebar/line/LinePropertyPanel
     svx/source/sidebar/line/LinePropertyPanelBase
-    svx/source/sidebar/line/LineWidthValueSet
     svx/source/sidebar/line/LineWidthPopup
     svx/source/sidebar/possize/PosSizePropertyPanel
     svx/source/sidebar/shapes/DefaultShapesPanel

@@ -50,6 +50,7 @@
 #include <comphelper/propertyvalue.hxx>
 #include <libxml/xpathInternals.h>
 
+#include <test/pdftesttools.hxx>
 #include <test/unoapi_test.hxx>
 
 using namespace ::com::sun::star;
@@ -126,7 +127,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf160705)
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"tdf160705.odt");
     skipValidation();
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 
     // Parse the export result.
     SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);
@@ -137,12 +138,8 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf160705)
     CPPUNIT_ASSERT_EQUAL(size_t(1), aPages.size());
 
     int nTable(0);
-    for (const auto& rDocElement : aDocument.GetElements())
+    for (auto* pObject : aDocument.GetObjects())
     {
-        auto pObject = dynamic_cast<vcl::filter::PDFObjectElement*>(rDocElement.get());
-        if (!pObject)
-            continue;
-
         auto pType = dynamic_cast<vcl::filter::PDFNameElement*>(pObject->Lookup("Type"_ostr));
         if (pType && pType->GetValue() == "StructElem")
         {
@@ -196,7 +193,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf159895)
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"tdf159895.odt");
     skipValidation();
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 
     // Parse the export result.
     SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);
@@ -206,12 +203,8 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf159895)
     std::vector<vcl::filter::PDFObjectElement*> aPages = aDocument.GetPages();
     CPPUNIT_ASSERT_EQUAL(size_t(1), aPages.size());
 
-    for (const auto& rDocElement : aDocument.GetElements())
+    for (auto* pObj : aDocument.GetObjects())
     {
-        auto pObj = dynamic_cast<vcl::filter::PDFObjectElement*>(rDocElement.get());
-        if (!pObj)
-            continue;
-
         auto pType = dynamic_cast<vcl::filter::PDFNameElement*>(pObj->Lookup("Type"_ostr));
         if (pType && pType->GetValue() == "XObject")
         {
@@ -256,7 +249,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf124272)
     // Import the bugdoc and export as PDF.
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"tdf124272.odt");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     // Parse the export result.
     SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);
@@ -293,7 +286,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf121615)
 {
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"tdf121615.odt");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     // Parse the export result.
     SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);
@@ -346,18 +339,15 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf141171)
 {
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"tdf141171.odt");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     // Parse the export result.
     SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);
     CPPUNIT_ASSERT(aDocument.Read(aStream));
 
     int nImages(0);
-    for (const auto& rDocElement : aDocument.GetElements())
+    for (auto* pObject : aDocument.GetObjects())
     {
-        auto pObject = dynamic_cast<vcl::filter::PDFObjectElement*>(rDocElement.get());
-        if (!pObject)
-            continue;
         auto pType = dynamic_cast<vcl::filter::PDFNameElement*>(pObject->Lookup("Subtype"_ostr));
         if (pType && pType->GetValue() == "Image")
         {
@@ -396,7 +386,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf161346)
     // this crashed
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"fdo47811-1_Word2013.docx");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     // Parse the export result.
     SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);
@@ -418,7 +408,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf129085)
 
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"tdf129085.docx");
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 
     // Parse the export result.
     SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);
@@ -479,7 +469,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTocLink)
     xToc->refresh();
 
     // Save as PDF.
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     std::unique_ptr<vcl::pdf::PDFiumDocument> pPdfDocument
         = parsePDFExport(vcl::pdf::PDFiumLibrary::get());
@@ -555,7 +545,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testAdjacentReferenceFieldLinks_12)
     loadFromURL(u"private:factory/swriter"_ustr);
     lcl_insertAdjacentReferenceFields(mxComponent, 12.0f);
 
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     OString aMessage("font size " + OString::number(12.0f));
     CPPUNIT_ASSERT_EQUAL_MESSAGE(
@@ -569,7 +559,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testAdjacentReferenceFieldLinks_10)
     loadFromURL(u"private:factory/swriter"_ustr);
     lcl_insertAdjacentReferenceFields(mxComponent, 10.0f);
 
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     OString aMessage("font size " + OString::number(10.0f));
     CPPUNIT_ASSERT_EQUAL_MESSAGE(
@@ -583,7 +573,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testAdjacentReferenceFieldLinks_8)
     loadFromURL(u"private:factory/swriter"_ustr);
     lcl_insertAdjacentReferenceFields(mxComponent, 8.0f);
 
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     OString aMessage("font size " + OString::number(8.0f));
     CPPUNIT_ASSERT_EQUAL_MESSAGE(
@@ -607,7 +597,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testAdjacentReferenceFieldLinksWideCaret)
     loadFromURL(u"private:factory/swriter"_ustr);
     lcl_insertAdjacentReferenceFields(mxComponent, 8.0f);
 
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     CPPUNIT_ASSERT_EQUAL(3, lcl_countAnnotations(parsePDFExport(vcl::pdf::PDFiumLibrary::get())));
 }
@@ -616,7 +606,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testReduceSmallImage)
 {
     // Load the Writer document.
     loadFromFile(u"reduce-small-image.fodt");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
     std::unique_ptr<vcl::pdf::PDFiumDocument> pPdfDocument
         = parsePDFExport(vcl::pdf::PDFiumLibrary::get());
     CPPUNIT_ASSERT_EQUAL(1, pPdfDocument->getPageCount());
@@ -642,7 +632,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testReduceSmallImage)
 CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf114256)
 {
     loadFromFile(u"tdf114256.ods");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
     std::unique_ptr<vcl::pdf::PDFiumDocument> pPdfDocument
         = parsePDFExport(vcl::pdf::PDFiumLibrary::get());
     CPPUNIT_ASSERT_EQUAL(1, pPdfDocument->getPageCount());
@@ -658,7 +648,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf114256)
 CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf150931)
 {
     loadFromFile(u"tdf150931.ods");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
     std::unique_ptr<vcl::pdf::PDFiumDocument> pPdfDocument
         = parsePDFExport(vcl::pdf::PDFiumLibrary::get());
     CPPUNIT_ASSERT_EQUAL(1, pPdfDocument->getPageCount());
@@ -709,7 +699,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf147027)
 
     // Load the Calc document.
     loadFromFile(u"tdf147027.ods");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
     std::unique_ptr<vcl::pdf::PDFiumDocument> pPdfDocument
         = parsePDFExport(vcl::pdf::PDFiumLibrary::get());
     CPPUNIT_ASSERT_EQUAL(1, pPdfDocument->getPageCount());
@@ -726,7 +716,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf135346)
 {
     // Load the Calc document.
     loadFromFile(u"tdf135346.ods");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
     std::unique_ptr<vcl::pdf::PDFiumDocument> pPdfDocument
         = parsePDFExport(vcl::pdf::PDFiumLibrary::get());
     CPPUNIT_ASSERT_EQUAL(1, pPdfDocument->getPageCount());
@@ -742,7 +732,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf135346)
 CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf147164)
 {
     loadFromFile(u"tdf147164.odp");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
     std::unique_ptr<vcl::pdf::PDFiumDocument> pPdfDocument
         = parsePDFExport(vcl::pdf::PDFiumLibrary::get());
     CPPUNIT_ASSERT_EQUAL(2, pPdfDocument->getPageCount());
@@ -809,7 +799,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testLinkWrongPage)
 {
     // Import the bugdoc and export as PDF.
     loadFromFile(u"link-wrong-page.odp");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
     std::unique_ptr<vcl::pdf::PDFiumDocument> pPdfDocument
         = parsePDFExport(vcl::pdf::PDFiumLibrary::get());
 
@@ -840,7 +830,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testLinkWrongPagePartial)
     comphelper::SequenceAsHashMap aMediaDescriptor;
     aMediaDescriptor[u"FilterData"_ustr] <<= aFilterData;
     loadFromFile(u"link-wrong-page-partial.odg");
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 
     // Then make sure that we have a link on the 1st page, but not on the 2nd one:
     std::unique_ptr<vcl::pdf::PDFiumDocument> pPdfDocument
@@ -864,7 +854,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testPageRange)
     aMediaDescriptor[u"FilterOptions"_ustr]
         <<= u"{\"PageRange\":{\"type\":\"string\",\"value\":\"2-\"}}"_ustr;
     loadFromFile(u"link-wrong-page-partial.odg");
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 
     // Then make sure the resulting PDF has 2 pages:
     std::unique_ptr<vcl::pdf::PDFiumDocument> pPdfDocument
@@ -880,7 +870,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testLargePage)
 {
     // Import the bugdoc and export as PDF.
     loadFromFile(u"6m-wide.odg");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
     std::unique_ptr<vcl::pdf::PDFiumDocument> pPdfDocument
         = parsePDFExport(vcl::pdf::PDFiumLibrary::get());
 
@@ -915,7 +905,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testPdfImageResourceInlineXObjectRef)
     xText->insertTextContent(xCursor->getStart(), xTextContent, /*bAbsorb=*/false);
 
     // Save as PDF.
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     // Parse the export result.
     std::unique_ptr<vcl::pdf::PDFiumDocument> pPdfDocument
@@ -965,7 +955,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testDefaultVersion)
     loadFromURL(u"private:factory/swriter"_ustr);
 
     // Save as PDF.
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     // Parse the export result.
     std::unique_ptr<vcl::pdf::PDFiumDocument> pPdfDocument
@@ -984,7 +974,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testVersion15)
         { { "SelectPdfVersion", uno::Any(static_cast<sal_Int32>(15)) } }));
     comphelper::SequenceAsHashMap aMediaDescriptor;
     aMediaDescriptor[u"FilterData"_ustr] <<= aFilterData;
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 
     // Parse the export result.
     std::unique_ptr<vcl::pdf::PDFiumDocument> pPdfDocument
@@ -1014,7 +1004,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf160196)
     comphelper::SequenceAsHashMap aMediaDescriptor;
     aMediaDescriptor["FilterData"] <<= aFilterData;
     // Without the fix in place, the validation would have failed
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 }
 
 CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTaggedNestedTableInRepeatedHeaderRow)
@@ -1033,7 +1023,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTaggedNestedTableInRepeatedHeaderRow)
 
     // Tagging the nested table a second time aborted on the assert that each
     // frame is tagged only once.
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 
     SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);
     CPPUNIT_ASSERT(aDocument.Read(aStream));
@@ -1043,11 +1033,8 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTaggedNestedTableInRepeatedHeaderRow)
     int nTables(0);
     int nRows(0);
     int nParagraphs(0);
-    for (const auto& rDocElement : aDocument.GetElements())
+    for (auto* pObject : aDocument.GetObjects())
     {
-        auto pObject = dynamic_cast<vcl::filter::PDFObjectElement*>(rDocElement.get());
-        if (!pObject)
-            continue;
         auto pType = dynamic_cast<vcl::filter::PDFNameElement*>(pObject->Lookup("Type"_ostr));
         if (!pType || pType->GetValue() != "StructElem")
             continue;
@@ -1081,7 +1068,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testVersion20)
         { { "SelectPdfVersion", uno::Any(static_cast<sal_Int32>(20)) } });
     comphelper::SequenceAsHashMap aMediaDescriptor;
     aMediaDescriptor["FilterData"] <<= aFilterData;
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 
     // Parse the export result.
     std::unique_ptr<vcl::pdf::PDFiumDocument> pPdfDocument
@@ -1104,7 +1091,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testMultiPagePDF)
     // Load the PDF and save as PDF
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"SimpleMultiPagePDF.pdf");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     // Parse the export result.
     SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);
@@ -1247,7 +1234,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testFormFontName)
     comphelper::SequenceAsHashMap aMediaDescriptor;
     aMediaDescriptor[u"FilterData"_ustr] <<= aFilterData;
     loadFromFile(u"form-font-name.odt");
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 
     // Parse the export result with pdfium.
     std::unique_ptr<vcl::pdf::PDFiumDocument> pPdfDocument
@@ -1285,7 +1272,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testReexportPDF)
     // Load the PDF and save as PDF
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"PDFWithImages.pdf");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     // Parse the export result.
     SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);
@@ -1478,7 +1465,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf160117)
 {
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"tdf160117.ods");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     // Parse the export result.
     SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);
@@ -1492,11 +1479,8 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf160117)
     bool bFound1 = false;
     bool bFound2 = false;
     bool bFound3 = false;
-    for (const auto& rDocElement : aDocument.GetElements())
+    for (auto* pObject : aDocument.GetObjects())
     {
-        auto pObject = dynamic_cast<vcl::filter::PDFObjectElement*>(rDocElement.get());
-        if (!pObject)
-            continue;
         auto pType = dynamic_cast<vcl::filter::PDFNameElement*>(pObject->Lookup("Type"_ostr));
         if (pType && pType->GetValue() == "FontDescriptor")
         {
@@ -1531,7 +1515,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testReexportDocumentWithComplexResources)
     // Load the PDF and save as PDF
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"ComplexContentDictionary.pdf");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     // Parse the export result.
     SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);
@@ -1610,7 +1594,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testReexportDocumentWithComplexResources)
 CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf170448)
 {
     loadFromFile(u"tdf170448.odt");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     xmlDocUniquePtr pXmlDoc = parseMetadata();
     // Without the fix in place, this test would have failed with
@@ -1636,7 +1620,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testPdfUaMetadata)
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"BrownFoxLazyDog.odt");
     skipValidation();
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 
     xmlDocUniquePtr pXmlDoc = parseMetadata();
     assertXPathContent(pXmlDoc, "/x:xmpmeta/rdf:RDF/rdf:Description[1]/pdfuaid:part", u"1");
@@ -1653,7 +1637,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf138792)
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"tdf138792.odt");
     skipValidation();
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 
     xmlDocUniquePtr pXmlDoc = parseMetadata();
     assertXPath(pXmlDoc, "/x:xmpmeta/rdf:RDF/rdf:Description[1]/dc:date/rdf:Seq/rdf:li");
@@ -1679,7 +1663,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf153472)
     vcl::filter::PDFDocument aDocument;
     loadFromURL(u"private:factory/swriter"_ustr);
     skipValidation();
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 
     xmlDocUniquePtr pXmlDoc = parseMetadata();
     assertXPathContent(pXmlDoc, "/x:xmpmeta/rdf:RDF/rdf:Description[1]/pdfaid:part", u"1");
@@ -1697,7 +1681,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf139736)
 
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"tdf139736-1.odt");
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 
     // Parse the export result.
     SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);
@@ -1804,7 +1788,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf168057)
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"tdf168057.odt");
     // Without the fix in place, the validation would have failed
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 }
 
 CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf152231)
@@ -1819,7 +1803,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf152231)
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"tdf152231.fodt");
     skipValidation();
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 
     // Parse the export result.
     SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);
@@ -1897,11 +1881,8 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf152231)
     CPPUNIT_ASSERT_GREATEREQUAL(1, nArtifacts);
 
     int nPara(0);
-    for (const auto& rDocElement : aDocument.GetElements())
+    for (auto* pObject : aDocument.GetObjects())
     {
-        auto pObject = dynamic_cast<vcl::filter::PDFObjectElement*>(rDocElement.get());
-        if (!pObject)
-            continue;
         auto pType = dynamic_cast<vcl::filter::PDFNameElement*>(pObject->Lookup("Type"_ostr));
         if (pType && pType->GetValue() == "StructElem")
         {
@@ -1929,7 +1910,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf136805)
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"tdf136805.pdf");
     // Without the fix in place, the validation would have failed
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 }
 
 CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf157517)
@@ -1944,7 +1925,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf157517)
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"tdf157517.odt");
     // Without the fix in place, the validation would have failed
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 
     xmlDocUniquePtr pXmlDoc = parseMetadata();
     assertXPathContent(pXmlDoc,
@@ -2019,7 +2000,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf152218)
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"tdf152218.odt");
     // Without the fix in place, the validation would have failed
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 }
 
 CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf152235)
@@ -2035,7 +2016,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf152235)
     aMediaDescriptor[u"FilterData"_ustr] <<= aFilterData;
     loadFromURL(u"private:factory/swriter"_ustr);
     skipValidation();
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 
     vcl::filter::PDFDocument aDocument;
     SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);
@@ -2121,7 +2102,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf167290)
     aMediaDescriptor[u"FilterData"_ustr] <<= aFilterData;
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"tdf167290.odt");
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 }
 
 CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf149140)
@@ -2133,7 +2114,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf149140)
     aMediaDescriptor[u"FilterData"_ustr] <<= aFilterData;
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"TableTH_test_LibreOfficeWriter7.3.3_HeaderRow-HeadersInTopRow.fodt");
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 
     // Parse the export result.
     SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);
@@ -2144,11 +2125,8 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf149140)
     CPPUNIT_ASSERT_EQUAL(size_t(1), aPages.size());
 
     int nTH(0);
-    for (const auto& rDocElement : aDocument.GetElements())
+    for (auto* pObject : aDocument.GetObjects())
     {
-        auto pObject = dynamic_cast<vcl::filter::PDFObjectElement*>(rDocElement.get());
-        if (!pObject)
-            continue;
         auto pType = dynamic_cast<vcl::filter::PDFNameElement*>(pObject->Lookup("Type"_ostr));
         if (pType && pType->GetValue() == "StructElem")
         {
@@ -2202,8 +2180,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf173162)
     uno::Sequence aFilterData{ comphelper::makePropertyValue(u"PDFUACompliance"_ustr, true),
                                comphelper::makePropertyValue(u"SelectPdfVersion"_ustr,
                                                              sal_Int32(20)) };
-    save(TestFilter::PDF_WRITER,
-         { comphelper::makePropertyValue(u"FilterData"_ustr, aFilterData) });
+    save(TestFilter::PDF, { comphelper::makePropertyValue(u"FilterData"_ustr, aFilterData) });
 
     vcl::filter::PDFDocument aDocument;
     CPPUNIT_ASSERT(aDocument.Read(*maTempFile.GetStream(StreamMode::READ)));
@@ -2213,11 +2190,8 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf173162)
 
     // the namespace each element points at, by object
     std::unordered_map<vcl::filter::PDFObjectElement*, OString> aNamespaceOf;
-    for (const auto& rDocElement : aDocument.GetElements())
+    for (auto* pObject : aDocument.GetObjects())
     {
-        auto pObject = dynamic_cast<vcl::filter::PDFObjectElement*>(rDocElement.get());
-        if (!pObject)
-            continue;
         auto pType = dynamic_cast<vcl::filter::PDFNameElement*>(pObject->Lookup("Type"_ostr));
         if (!pType || pType->GetValue() != "Namespace")
             continue;
@@ -2253,12 +2227,14 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf173162)
                                aNamespaceOf.contains(pRef->LookupObject()));
     }
 
-    // The references have to be separated in the file itself: "1 0 R2 0 R" is not two
-    // references, and this parser reads it as though it were, so check the bytes. veraPDF is
+    // The references have to be separated in the bytes themselves: "1 0 R2 0 R" is not two
+    // references, and this parser reads it as though it were, so check them. veraPDF is
     // stricter - it fails to parse such a file and reports nothing, which reads as a pass.
+    // The structure tree rides in an object stream, so the bytes to read are what it holds.
     SvStream* pStream = maTempFile.GetStream(StreamMode::READ);
     pStream->Seek(0);
-    const OString aFile(read_uInt8s_ToOString(*pStream, pStream->remainingSize()));
+    const OString aFile(PdfTestTools::getObjectStreamsData(aDocument)
+                        + read_uInt8s_ToOString(*pStream, pStream->remainingSize()));
     const sal_Int32 nStart(aFile.indexOf("/Namespaces ["));
     CPPUNIT_ASSERT_GREATER(sal_Int32(-1), nStart);
     const sal_Int32 nEnd(aFile.indexOf("]", nStart));
@@ -2274,11 +2250,8 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf173162)
 
     // the namespace each structure type landed in
     std::unordered_map<OString, OString> aNamespaceOfType;
-    for (const auto& rDocElement : aDocument.GetElements())
+    for (auto* pObject : aDocument.GetObjects())
     {
-        auto pObject = dynamic_cast<vcl::filter::PDFObjectElement*>(rDocElement.get());
-        if (!pObject)
-            continue;
         auto pType = dynamic_cast<vcl::filter::PDFNameElement*>(pObject->Lookup("Type"_ostr));
         if (!pType || pType->GetValue() != "StructElem")
             continue;
@@ -2307,6 +2280,56 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf173162)
     CPPUNIT_ASSERT_EQUAL(aPDF20, aNamespaceOfType["Link"_ostr]);
     // the footnote takes the type PDF 2.0 put in place of Note
     CPPUNIT_ASSERT_EQUAL(aPDF20, aNamespaceOfType["FENote"_ostr]);
+}
+
+CPPUNIT_TEST_FIXTURE(PdfExportTest2, testObjectStreams)
+{
+    loadFromFile(u"SimpleTestDocument.fodt");
+
+    // the bytes of the export, since what is asserted is the shape of the file itself
+    auto aExport = [this](const uno::Sequence<beans::PropertyValue>& rFilterData) {
+        comphelper::SequenceAsHashMap aMediaDescriptor;
+        aMediaDescriptor[u"FilterData"_ustr] <<= rFilterData;
+        // the temp file hands out one stream and keeps it, so the second export needs a new one
+        maTempFile.CloseStream();
+        save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
+        maTempFile.CloseStream();
+        SvStream* pStream = maTempFile.GetStream(StreamMode::READ);
+        pStream->Seek(0);
+        return read_uInt8s_ToOString(*pStream, pStream->remainingSize());
+    };
+
+    const OString aTagged(aExport({ comphelper::makePropertyValue(u"UseTaggedPDF"_ustr, true) }));
+    CPPUNIT_ASSERT(aTagged.indexOf("/Type/ObjStm") != -1);
+    CPPUNIT_ASSERT(aTagged.indexOf("/Type/XRef") != -1);
+    // a cross-reference stream replaces the table, so neither the keyword nor a table is left
+    CPPUNIT_ASSERT_EQUAL(sal_Int32(-1), aTagged.indexOf("\ntrailer\n"));
+
+    // the structure tree has to stay reachable through all of that
+    vcl::filter::PDFDocument aDocument;
+    SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);
+    CPPUNIT_ASSERT(aDocument.Read(aStream));
+    int nStructElements(0);
+    for (auto* pObject : aDocument.GetObjects())
+    {
+        auto pType = dynamic_cast<vcl::filter::PDFNameElement*>(pObject->Lookup("Type"_ostr));
+        if (pType && pType->GetValue() == "StructElem")
+            ++nStructElements;
+    }
+    CPPUNIT_ASSERT_GREATER(0, nStructElements);
+
+    // ISO 32000-2 7.5.7 put object streams at PDF 1.5, and PDF/A-1b is built on 1.4
+    const OString aArchive(
+        aExport({ comphelper::makePropertyValue(u"SelectPdfVersion"_ustr, sal_Int32(1)) }));
+    CPPUNIT_ASSERT_EQUAL(sal_Int32(-1), aArchive.indexOf("/Type/ObjStm"));
+    CPPUNIT_ASSERT(aArchive.indexOf("\ntrailer\n") != -1);
+
+    // sdext finds the embedded original document through the trailer, so a hybrid file keeps one
+    const OString aHybrid(aExport({ comphelper::makePropertyValue(u"UseTaggedPDF"_ustr, true),
+                                    comphelper::makePropertyValue(u"IsAddStream"_ustr, true) }));
+    CPPUNIT_ASSERT_EQUAL(sal_Int32(-1), aHybrid.indexOf("/Type/ObjStm"));
+    CPPUNIT_ASSERT(aHybrid.indexOf("/AdditionalStreams ") != -1);
+    CPPUNIT_ASSERT(aHybrid.indexOf("\ntrailer\n") != -1);
 }
 
 CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf166963)
@@ -2353,8 +2376,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf166963)
     loadFromURL(aSource.GetURL());
 
     uno::Sequence aFilterData{ comphelper::makePropertyValue(u"UseTaggedPDF"_ustr, true) };
-    save(TestFilter::PDF_WRITER,
-         { comphelper::makePropertyValue(u"FilterData"_ustr, aFilterData) });
+    save(TestFilter::PDF, { comphelper::makePropertyValue(u"FilterData"_ustr, aFilterData) });
 
     vcl::filter::PDFDocument aDocument;
     CPPUNIT_ASSERT(aDocument.Read(*maTempFile.GetStream(StreamMode::READ)));
@@ -2362,11 +2384,8 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf166963)
     // which element actually lists each structure element as its kid
     std::unordered_map<vcl::filter::PDFObjectElement*, vcl::filter::PDFObjectElement*> aLister;
     std::vector<vcl::filter::PDFObjectElement*> aElements;
-    for (const auto& rDocElement : aDocument.GetElements())
+    for (auto* pObject : aDocument.GetObjects())
     {
-        auto pObject = dynamic_cast<vcl::filter::PDFObjectElement*>(rDocElement.get());
-        if (!pObject)
-            continue;
         auto pType = dynamic_cast<vcl::filter::PDFNameElement*>(pObject->Lookup("Type"_ostr));
         if (!pType)
             continue;
@@ -2415,19 +2434,15 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf173194)
     loadFromFile(u"TableHeadingDerived.fodt");
 
     uno::Sequence aFilterData{ comphelper::makePropertyValue(u"PDFUACompliance"_ustr, true) };
-    save(TestFilter::PDF_WRITER,
-         { comphelper::makePropertyValue(u"FilterData"_ustr, aFilterData) });
+    save(TestFilter::PDF, { comphelper::makePropertyValue(u"FilterData"_ustr, aFilterData) });
 
     SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);
     vcl::filter::PDFDocument aDocument;
     CPPUNIT_ASSERT(aDocument.Read(aStream));
 
     vcl::filter::PDFObjectElement* pTableSE(nullptr);
-    for (const auto& rDocElement : aDocument.GetElements())
+    for (auto* pObject : aDocument.GetObjects())
     {
-        auto pObject = dynamic_cast<vcl::filter::PDFObjectElement*>(rDocElement.get());
-        if (!pObject)
-            continue;
         auto pType = dynamic_cast<vcl::filter::PDFNameElement*>(pObject->Lookup("Type"_ostr));
         auto pS = dynamic_cast<vcl::filter::PDFNameElement*>(pObject->Lookup("S"_ostr));
         if (pType && pType->GetValue() == "StructElem" && pS && pS->GetValue() == "Table")
@@ -2475,7 +2490,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf153935)
     aMediaDescriptor[u"FilterData"_ustr] <<= aFilterData;
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"TableTH_test_LibreOfficeWriter7.3.3_HeaderRow-HeadersInTopRow.fodt");
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 
     SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);
     CPPUNIT_ASSERT(aDocument.Read(aStream));
@@ -2484,11 +2499,8 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf153935)
     // when PDF/UA is requested, since PDF/UA mandates structural tab order on
     // any page that holds annotations.
     int nPagesWithTabs(0);
-    for (const auto& rDocElement : aDocument.GetElements())
+    for (auto* pObject : aDocument.GetObjects())
     {
-        auto pObject = dynamic_cast<vcl::filter::PDFObjectElement*>(rDocElement.get());
-        if (!pObject)
-            continue;
         auto pType = dynamic_cast<vcl::filter::PDFNameElement*>(pObject->Lookup("Type"_ostr));
         if (!pType || pType->GetValue() != "Page")
             continue;
@@ -2504,11 +2516,8 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf153935)
     // the /Table owner (clause 7.5), regardless of PDF version when PDF/UA is
     // requested. The fixture has 6 TH cells.
     int nTH(0);
-    for (const auto& rDocElement : aDocument.GetElements())
+    for (auto* pObject : aDocument.GetObjects())
     {
-        auto pObject = dynamic_cast<vcl::filter::PDFObjectElement*>(rDocElement.get());
-        if (!pObject)
-            continue;
         auto pType = dynamic_cast<vcl::filter::PDFNameElement*>(pObject->Lookup("Type"_ostr));
         if (!pType || pType->GetValue() != "StructElem")
             continue;
@@ -2551,7 +2560,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testNestedSection)
 
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"nestedsection.fodt");
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 
     // Parse the export result.
     SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);
@@ -2562,11 +2571,8 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testNestedSection)
     CPPUNIT_ASSERT_EQUAL(size_t(3), aPages.size());
 
     int nDoc(0);
-    for (const auto& rDocElement : aDocument.GetElements())
+    for (auto* pObject1 : aDocument.GetObjects())
     {
-        auto pObject1 = dynamic_cast<vcl::filter::PDFObjectElement*>(rDocElement.get());
-        if (!pObject1)
-            continue;
         auto pType1 = dynamic_cast<vcl::filter::PDFNameElement*>(pObject1->Lookup("Type"_ostr));
         if (pType1 && pType1->GetValue() == "StructElem")
         {
@@ -2699,7 +2705,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf157817)
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"SimpleTOC.fodt");
     skipValidation();
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 
     // Parse the export result.
     SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);
@@ -2710,11 +2716,8 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf157817)
     CPPUNIT_ASSERT_EQUAL(size_t(2), aPages.size());
 
     vcl::filter::PDFObjectElement* pTOC(nullptr);
-    for (const auto& rDocElement : aDocument.GetElements())
+    for (auto* pObject1 : aDocument.GetObjects())
     {
-        auto pObject1 = dynamic_cast<vcl::filter::PDFObjectElement*>(rDocElement.get());
-        if (!pObject1)
-            continue;
         auto pType1 = dynamic_cast<vcl::filter::PDFNameElement*>(pObject1->Lookup("Type"_ostr));
         if (pType1 && pType1->GetValue() == "StructElem")
         {
@@ -2896,7 +2899,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf135638)
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"image-shape.fodt");
     skipValidation();
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 
     // Parse the export result.
     SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);
@@ -2907,11 +2910,8 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf135638)
     CPPUNIT_ASSERT_EQUAL(size_t(1), aPages.size());
 
     int nFigure(0);
-    for (const auto& rDocElement : aDocument.GetElements())
+    for (auto* pObject : aDocument.GetObjects())
     {
-        auto pObject = dynamic_cast<vcl::filter::PDFObjectElement*>(rDocElement.get());
-        if (!pObject)
-            continue;
         auto pType = dynamic_cast<vcl::filter::PDFNameElement*>(pObject->Lookup("Type"_ostr));
         if (pType && pType->GetValue() == "StructElem")
         {
@@ -2993,7 +2993,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf157703)
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"LO_Lbl_Lbody_bug_report.fodt");
     skipValidation();
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 
     // Parse the export result.
     SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);
@@ -3004,11 +3004,8 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf157703)
     CPPUNIT_ASSERT_EQUAL(size_t(1), aPages.size());
 
     vcl::filter::PDFObjectElement* pDocument(nullptr);
-    for (const auto& rDocElement : aDocument.GetElements())
+    for (auto* pObject1 : aDocument.GetObjects())
     {
-        auto pObject1 = dynamic_cast<vcl::filter::PDFObjectElement*>(rDocElement.get());
-        if (!pObject1)
-            continue;
         auto pType1 = dynamic_cast<vcl::filter::PDFNameElement*>(pObject1->Lookup("Type"_ostr));
         if (pType1 && pType1->GetValue() == "StructElem")
         {
@@ -3074,7 +3071,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testSpans)
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"spanlist.fodt");
     skipValidation();
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 
     // Parse the export result.
     SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);
@@ -3085,11 +3082,8 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testSpans)
     CPPUNIT_ASSERT_EQUAL(size_t(2), aPages.size());
 
     int nDoc(0);
-    for (const auto& rDocElement : aDocument.GetElements())
+    for (auto* pObject1 : aDocument.GetObjects())
     {
-        auto pObject1 = dynamic_cast<vcl::filter::PDFObjectElement*>(rDocElement.get());
-        if (!pObject1)
-            continue;
         auto pType1 = dynamic_cast<vcl::filter::PDFNameElement*>(pObject1->Lookup("Type"_ostr));
         if (pType1 && pType1->GetValue() == "StructElem")
         {
@@ -3553,7 +3547,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf157182)
     aMediaDescriptor[u"FilterData"_ustr] <<= aFilterData;
 
     loadFromFile(u"transparentshape.fodp");
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 
     // just check this does not crash or assert
 }
@@ -3569,7 +3563,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf57423)
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"Description PDF Export test .odt");
     skipValidation();
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 
     // Parse the export result.
     SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);
@@ -3579,89 +3573,43 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf57423)
     std::vector<vcl::filter::PDFObjectElement*> aPages = aDocument.GetPages();
     CPPUNIT_ASSERT_EQUAL(size_t(1), aPages.size());
 
-    int nFigure(0);
-    int nFormula(0);
-    int nDiv(0);
-    for (const auto& rDocElement : aDocument.GetElements())
+    // each kind's descriptions in one string, so the assertion does not depend on the order the
+    // objects come back in
+    OUString aFigures;
+    OUString aFormulas;
+    OUString aDivs;
+    auto aAlt = [](vcl::filter::PDFObjectElement* pObject) -> OUString {
+        auto pAlt = dynamic_cast<vcl::filter::PDFHexStringElement*>(pObject->Lookup("Alt"_ostr));
+        return pAlt ? vcl::filter::PDFDocument::DecodeHexStringUTF16BE(*pAlt) : OUString();
+    };
+    for (auto* pObject : aDocument.GetObjects())
     {
-        auto pObject = dynamic_cast<vcl::filter::PDFObjectElement*>(rDocElement.get());
-        if (!pObject)
-            continue;
         auto pType = dynamic_cast<vcl::filter::PDFNameElement*>(pObject->Lookup("Type"_ostr));
-        if (pType && pType->GetValue() == "StructElem")
-        {
-            auto pS = dynamic_cast<vcl::filter::PDFNameElement*>(pObject->Lookup("S"_ostr));
-            if (pS && pS->GetValue() == "Figure")
-            {
-                switch (nFigure)
-                {
-                    case 2:
-                        CPPUNIT_ASSERT_EQUAL(u"QR Code - Tells how to get to Mosegaard"_ustr,
-                                             ::vcl::filter::PDFDocument::DecodeHexStringUTF16BE(
-                                                 *dynamic_cast<vcl::filter::PDFHexStringElement*>(
-                                                     pObject->Lookup("Alt"_ostr))));
-                        break;
-                    case 0:
-                        CPPUNIT_ASSERT_EQUAL(u"Title: Arrows - Description:  Explains the "
-                                             u"different arrow appearances"_ustr,
-                                             ::vcl::filter::PDFDocument::DecodeHexStringUTF16BE(
-                                                 *dynamic_cast<vcl::filter::PDFHexStringElement*>(
-                                                     pObject->Lookup("Alt"_ostr))));
-                        break;
-                    case 1:
-                        CPPUNIT_ASSERT_EQUAL(
-                            u"My blue triangle - Does not need further description"_ustr,
-                            ::vcl::filter::PDFDocument::DecodeHexStringUTF16BE(
-                                *dynamic_cast<vcl::filter::PDFHexStringElement*>(
-                                    pObject->Lookup("Alt"_ostr))));
-                        break;
-                }
-                ++nFigure;
-            }
-            if (pS && pS->GetValue() == "Formula")
-            {
-                CPPUNIT_ASSERT_EQUAL(
-                    u"Equation 1 - Now we give the full description of eq 1 here"_ustr,
-                    ::vcl::filter::PDFDocument::DecodeHexStringUTF16BE(
-                        *dynamic_cast<vcl::filter::PDFHexStringElement*>(
-                            pObject->Lookup("Alt"_ostr))));
-                ++nFormula;
-            }
-            if (pS && pS->GetValue() == "Div")
-            {
-                switch (nDiv)
-                {
-                    case 0:
-                        CPPUNIT_ASSERT_EQUAL(u"This frame has a description"_ustr,
-                                             ::vcl::filter::PDFDocument::DecodeHexStringUTF16BE(
-                                                 *dynamic_cast<vcl::filter::PDFHexStringElement*>(
-                                                     pObject->Lookup("Alt"_ostr))));
-                        break;
-                    case 1:
-                        // no properties set on this
-                        CPPUNIT_ASSERT(!pObject->Lookup("Alt"_ostr));
-                        break;
-                    case 2:
-                        CPPUNIT_ASSERT_EQUAL(u"My textbox - Has a light background"_ustr,
-                                             ::vcl::filter::PDFDocument::DecodeHexStringUTF16BE(
-                                                 *dynamic_cast<vcl::filter::PDFHexStringElement*>(
-                                                     pObject->Lookup("Alt"_ostr))));
-                        break;
-                    case 3:
-                        CPPUNIT_ASSERT_EQUAL(u"Hey!  There is no alternate text for Frame "
-                                             u"// but maybe not needed?"_ustr,
-                                             ::vcl::filter::PDFDocument::DecodeHexStringUTF16BE(
-                                                 *dynamic_cast<vcl::filter::PDFHexStringElement*>(
-                                                     pObject->Lookup("Alt"_ostr))));
-                        break;
-                }
-                ++nDiv;
-            }
-        }
+        if (!pType || pType->GetValue() != "StructElem")
+            continue;
+        auto pS = dynamic_cast<vcl::filter::PDFNameElement*>(pObject->Lookup("S"_ostr));
+        if (!pS)
+            continue;
+        if (pS->GetValue() == "Figure")
+            aFigures += aAlt(pObject) + "|";
+        else if (pS->GetValue() == "Formula")
+            aFormulas += aAlt(pObject) + "|";
+        else if (pS->GetValue() == "Div")
+            aDivs += aAlt(pObject) + "|";
     }
-    CPPUNIT_ASSERT_EQUAL(3, nFigure);
-    CPPUNIT_ASSERT_EQUAL(1, nFormula);
-    CPPUNIT_ASSERT_EQUAL(4, nDiv);
+
+    CPPUNIT_ASSERT_EQUAL(
+        u"QR Code - Tells how to get to Mosegaard|"
+        "My blue triangle - Does not need further description|"
+        "Title: Arrows - Description:  Explains the different arrow appearances|"_ustr,
+        aFigures);
+    CPPUNIT_ASSERT_EQUAL(u"Equation 1 - Now we give the full description of eq 1 here|"_ustr,
+                         aFormulas);
+    // the first frame here has no properties set on it
+    CPPUNIT_ASSERT_EQUAL(u"|This frame has a description|"
+                         "Hey!  There is no alternate text for Frame // but maybe not needed?|"
+                         "My textbox - Has a light background|"_ustr,
+                         aDivs);
 }
 
 CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf154982)
@@ -3674,7 +3622,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf154982)
 
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"tdf154982.odt");
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 
     // Parse the export result.
     SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);
@@ -3685,11 +3633,8 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf154982)
     CPPUNIT_ASSERT_EQUAL(size_t(1), aPages.size());
 
     int nFigure(0);
-    for (const auto& rDocElement : aDocument.GetElements())
+    for (auto* pObject : aDocument.GetObjects())
     {
-        auto pObject = dynamic_cast<vcl::filter::PDFObjectElement*>(rDocElement.get());
-        if (!pObject)
-            continue;
         auto pType = dynamic_cast<vcl::filter::PDFNameElement*>(pObject->Lookup("Type"_ostr));
         if (pType && pType->GetValue() == "StructElem")
         {
@@ -3748,7 +3693,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, cool16122BadPantoneElement)
 {
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"cool16122.odt");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     // Parse the export result.
     SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);
@@ -3769,12 +3714,45 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, cool16122BadPantoneElement)
     CPPUNIT_ASSERT(bFound);
 }
 
+CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf173773)
+{
+    // Two text boxes with a bulleted list each, the second list has a nested list
+    uno::Sequence aFilterData{ comphelper::makePropertyValue(u"UseTaggedPDF"_ustr, true) };
+    loadFromFile(u"tdf173773.fodp");
+    save(TestFilter::PDF, { comphelper::makePropertyValue(u"FilterData"_ustr, aFilterData) });
+
+    vcl::filter::PDFDocument aDocument;
+    CPPUNIT_ASSERT(aDocument.Read(*maTempFile.GetStream(StreamMode::READ)));
+
+    int nL = 0, nLI = 0;
+    for (auto* pObject : aDocument.GetObjects())
+    {
+        auto pType = dynamic_cast<vcl::filter::PDFNameElement*>(pObject->Lookup("Type"_ostr));
+        if (!pType || pType->GetValue() != "StructElem")
+            continue;
+        auto pS = dynamic_cast<vcl::filter::PDFNameElement*>(pObject->Lookup("S"_ostr));
+        if (pS && pS->GetValue() == "L")
+            ++nL;
+        else if (pS && pS->GetValue() == "LI")
+        {
+            ++nLI;
+            auto pParent = pObject->LookupObject("P"_ostr);
+            CPPUNIT_ASSERT(pParent);
+            auto pParentS = dynamic_cast<vcl::filter::PDFNameElement*>(pParent->Lookup("S"_ostr));
+            CPPUNIT_ASSERT(pParentS);
+            // Without the fix in place, the items of the second list were in a Div
+            CPPUNIT_ASSERT_EQUAL("L"_ostr, pParentS->GetValue());
+        }
+    }
+    CPPUNIT_ASSERT_EQUAL(5, nLI);
+    CPPUNIT_ASSERT_EQUAL(3, nL);
+}
+
 CPPUNIT_TEST_FIXTURE(PdfExportTest2, testTdf168462)
 {
     uno::Sequence aFilterData{ comphelper::makePropertyValue(u"UseTaggedPDF"_ustr, true) };
     loadFromFile(u"master-background-artifact.fodp");
-    save(TestFilter::PDF_WRITER,
-         { comphelper::makePropertyValue(u"FilterData"_ustr, aFilterData) });
+    save(TestFilter::PDF, { comphelper::makePropertyValue(u"FilterData"_ustr, aFilterData) });
 
     vcl::filter::PDFDocument aDocument;
     CPPUNIT_ASSERT(aDocument.Read(*maTempFile.GetStream(StreamMode::READ)));
@@ -3852,19 +3830,15 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testStyleNamedStructureTypes)
         uno::Sequence aFilterData{ comphelper::makePropertyValue(u"UseTaggedPDF"_ustr, true),
                                    comphelper::makePropertyValue(u"SelectPdfVersion"_ustr,
                                                                  nVersion) };
-        save(TestFilter::PDF_WRITER,
-             { comphelper::makePropertyValue(u"FilterData"_ustr, aFilterData) });
+        save(TestFilter::PDF, { comphelper::makePropertyValue(u"FilterData"_ustr, aFilterData) });
 
         vcl::filter::PDFDocument aDocument;
         // the temp file hands out one stream and keeps it, so the second export needs a new one
         maTempFile.CloseStream();
         CPPUNIT_ASSERT(aDocument.Read(*maTempFile.GetStream(StreamMode::READ)));
         OStringBuffer aTypes;
-        for (const auto& rDocElement : aDocument.GetElements())
+        for (auto* pObject : aDocument.GetObjects())
         {
-            auto pObject = dynamic_cast<vcl::filter::PDFObjectElement*>(rDocElement.get());
-            if (!pObject)
-                continue;
             auto pType = dynamic_cast<vcl::filter::PDFNameElement*>(pObject->Lookup("Type"_ostr));
             if (!pType || pType->GetValue() != "StructElem")
                 continue;
@@ -3900,10 +3874,9 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testStyleNamedStructureTypes)
     // its own; the run in Source Text is the one element really of the Code type, and the
     // style really called Code1 keeps a name of its own, being a different style
     const auto[aTypes17, aRoles17] = aExport(17);
-    CPPUNIT_ASSERT_EQUAL(u8"Étude TD Étude TD TR Table"
+    CPPUNIT_ASSERT_EQUAL(u8"Document Table TR TD Étude TD Étude"
                          " Code-1 Title Index-1 Code1 H-1 THead-1 H7 Sub Artifact-1 Code-1-1 H7-1 "
-                         "Code-2 Code Étude-1"
-                         " Standard Document "_ostr,
+                         "Standard Code-2 Code Étude-1 "_ostr,
                          aTypes17);
     CPPUNIT_ASSERT_EQUAL(
         u8"Artifact-1=P Code-1=P Code-1-1=P Code-2=Span Code1=P H-1=P"
@@ -3913,10 +3886,9 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testStyleNamedStructureTypes)
     // PDF 2.0 has a Title type, and heading levels without limit, so Title names its own
     // elements while H7 and Sub have to give way
     const auto[aTypes20, aRoles20] = aExport(20);
-    CPPUNIT_ASSERT_EQUAL(u8"Étude TD Étude TD TR Table"
+    CPPUNIT_ASSERT_EQUAL(u8"Document Table TR TD Étude TD Étude"
                          " Code-1 Title Index-1 Code1 H-1 THead-1 H7-1 Sub-1 Artifact-1 Code-1-1 "
-                         "H7 Code-2 Code Étude-1"
-                         " Standard Document "_ostr,
+                         "H7 Standard Code-2 Code Étude-1 "_ostr,
                          aTypes20);
     CPPUNIT_ASSERT_EQUAL(
         u8"Artifact-1=P Code-1=P Code-1-1=P Code-2=Span Code1=P H-1=P"
@@ -3924,6 +3896,226 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest2, testStyleNamedStructureTypes)
         aRoles20);
     // the heading keeps the standard name, which is why nothing maps it
     CPPUNIT_ASSERT_EQUAL(sal_Int32(-1), aRoles20.indexOf("H7="));
+}
+
+CPPUNIT_TEST_FIXTURE(PdfExportTest2, testShapeClickLinkContents)
+{
+    // a picture with a title, a description and a click action that opens a URL
+    loadFromFile(u"picture-link.fodp");
+    save(TestFilter::PDF);
+
+    vcl::filter::PDFDocument aDocument;
+    CPPUNIT_ASSERT(aDocument.Read(*maTempFile.GetStream(StreamMode::READ)));
+    std::vector<vcl::filter::PDFObjectElement*> aPages = aDocument.GetPages();
+    CPPUNIT_ASSERT_EQUAL(size_t(1), aPages.size());
+    auto pAnnots = dynamic_cast<vcl::filter::PDFArrayElement*>(aPages[0]->Lookup("Annots"_ostr));
+    CPPUNIT_ASSERT(pAnnots);
+    CPPUNIT_ASSERT_EQUAL(size_t(1), pAnnots->GetElements().size());
+    auto pAnnotReference
+        = dynamic_cast<vcl::filter::PDFReferenceElement*>(pAnnots->GetElements()[0]);
+    CPPUNIT_ASSERT(pAnnotReference);
+    vcl::filter::PDFObjectElement* pAnnot = pAnnotReference->LookupObject();
+    CPPUNIT_ASSERT(pAnnot);
+    auto pContents
+        = dynamic_cast<vcl::filter::PDFHexStringElement*>(pAnnot->Lookup("Contents"_ostr));
+    CPPUNIT_ASSERT(pContents);
+    // Without the fix this was "Go to document", the name of the action in the dialog
+    CPPUNIT_ASSERT_EQUAL(u"Logo\nCompany logo, links to example.org"_ustr,
+                         ::vcl::filter::PDFDocument::DecodeHexStringUTF16BE(*pContents));
+}
+
+CPPUNIT_TEST_FIXTURE(PdfExportTest2, testNotesPageSlideTagged)
+{
+    // a slide with a title, and its notes page with the slide and the notes
+    loadFromFile(u"notes-page.fodp");
+    uno::Sequence aFilterData{ comphelper::makePropertyValue(u"PDFUACompliance"_ustr, true),
+                               comphelper::makePropertyValue(u"ExportNotesPages"_ustr, true) };
+    save(TestFilter::PDF, { comphelper::makePropertyValue(u"FilterData"_ustr, aFilterData) });
+
+    vcl::filter::PDFDocument aDocument;
+    CPPUNIT_ASSERT(aDocument.Read(*maTempFile.GetStream(StreamMode::READ)));
+    CPPUNIT_ASSERT_EQUAL(size_t(2), aDocument.GetPages().size());
+    // Without the fix the slide on the notes page was a Figure without alternative text
+    for (auto* pObject : aDocument.GetObjects())
+    {
+        auto pS = dynamic_cast<vcl::filter::PDFNameElement*>(pObject->Lookup("S"_ostr));
+        CPPUNIT_ASSERT(!pS || pS->GetValue() != "Figure");
+    }
+}
+
+CPPUNIT_TEST_FIXTURE(PdfExportTest2, testShapeClickLinkTagged)
+{
+    // a picture with a title, a description and a click action that opens a URL
+    loadFromFile(u"picture-link.fodp");
+    uno::Sequence aFilterData{ comphelper::makePropertyValue(u"PDFUACompliance"_ustr, true) };
+    save(TestFilter::PDF, { comphelper::makePropertyValue(u"FilterData"_ustr, aFilterData) });
+
+    vcl::filter::PDFDocument aDocument;
+    CPPUNIT_ASSERT(aDocument.Read(*maTempFile.GetStream(StreamMode::READ)));
+    std::vector<vcl::filter::PDFObjectElement*> aPages = aDocument.GetPages();
+    CPPUNIT_ASSERT_EQUAL(size_t(1), aPages.size());
+    auto pAnnots = dynamic_cast<vcl::filter::PDFArrayElement*>(aPages[0]->Lookup("Annots"_ostr));
+    CPPUNIT_ASSERT(pAnnots);
+    CPPUNIT_ASSERT_EQUAL(size_t(1), pAnnots->GetElements().size());
+    auto pAnnotReference
+        = dynamic_cast<vcl::filter::PDFReferenceElement*>(pAnnots->GetElements()[0]);
+    CPPUNIT_ASSERT(pAnnotReference);
+    vcl::filter::PDFObjectElement* pAnnot = pAnnotReference->LookupObject();
+    CPPUNIT_ASSERT(pAnnot);
+    // Without the fix the link was not in the structure tree
+    CPPUNIT_ASSERT(pAnnot->Lookup("StructParent"_ostr));
+
+    // the Link refers to the annotation, and has the Figure of the picture inside
+    int nLinks = 0;
+    for (auto* pObject : aDocument.GetObjects())
+    {
+        auto pS = dynamic_cast<vcl::filter::PDFNameElement*>(pObject->Lookup("S"_ostr));
+        if (!pS || pS->GetValue() != "Link")
+            continue;
+        ++nLinks;
+        auto pKids = dynamic_cast<vcl::filter::PDFArrayElement*>(pObject->Lookup("K"_ostr));
+        CPPUNIT_ASSERT(pKids);
+        int nObjR = 0, nFigure = 0;
+        for (auto* pKid : pKids->GetElements())
+        {
+            if (auto pObjR = dynamic_cast<vcl::filter::PDFDictionaryElement*>(pKid))
+            {
+                auto pObj = dynamic_cast<vcl::filter::PDFReferenceElement*>(
+                    pObjR->LookupElement("Obj"_ostr));
+                CPPUNIT_ASSERT(pObj);
+                CPPUNIT_ASSERT_EQUAL(pAnnot, pObj->LookupObject());
+                ++nObjR;
+            }
+            else if (auto pRef = dynamic_cast<vcl::filter::PDFReferenceElement*>(pKid))
+            {
+                auto pKidS = dynamic_cast<vcl::filter::PDFNameElement*>(
+                    pRef->LookupObject()->Lookup("S"_ostr));
+                CPPUNIT_ASSERT(pKidS);
+                CPPUNIT_ASSERT_EQUAL("Figure"_ostr, pKidS->GetValue());
+                ++nFigure;
+            }
+        }
+        CPPUNIT_ASSERT_EQUAL(1, nObjR);
+        CPPUNIT_ASSERT_EQUAL(1, nFigure);
+    }
+    CPPUNIT_ASSERT_EQUAL(1, nLinks);
+}
+
+CPPUNIT_TEST_FIXTURE(PdfExportTest2, testGroupMemberClickLinkTagged)
+{
+    // a group with a title, of a picture with a click action that opens a URL and a rectangle
+    loadFromFile(u"group-member-link.fodp");
+    uno::Sequence aFilterData{ comphelper::makePropertyValue(u"PDFUACompliance"_ustr, true) };
+    save(TestFilter::PDF, { comphelper::makePropertyValue(u"FilterData"_ustr, aFilterData) });
+
+    vcl::filter::PDFDocument aDocument;
+    CPPUNIT_ASSERT(aDocument.Read(*maTempFile.GetStream(StreamMode::READ)));
+    std::vector<vcl::filter::PDFObjectElement*> aPages = aDocument.GetPages();
+    CPPUNIT_ASSERT_EQUAL(size_t(1), aPages.size());
+    auto pAnnots = dynamic_cast<vcl::filter::PDFArrayElement*>(aPages[0]->Lookup("Annots"_ostr));
+    CPPUNIT_ASSERT(pAnnots);
+    CPPUNIT_ASSERT_EQUAL(size_t(1), pAnnots->GetElements().size());
+    auto pAnnotReference
+        = dynamic_cast<vcl::filter::PDFReferenceElement*>(pAnnots->GetElements()[0]);
+    CPPUNIT_ASSERT(pAnnotReference);
+    vcl::filter::PDFObjectElement* pAnnot = pAnnotReference->LookupObject();
+    CPPUNIT_ASSERT(pAnnot);
+    // Without the fix the link of a group member was not in the structure tree
+    CPPUNIT_ASSERT(pAnnot->Lookup("StructParent"_ostr));
+
+    // the Link is inside the Figure of the group
+    int nLinks = 0;
+    for (auto* pObject : aDocument.GetObjects())
+    {
+        auto pS = dynamic_cast<vcl::filter::PDFNameElement*>(pObject->Lookup("S"_ostr));
+        if (!pS || pS->GetValue() != "Link")
+            continue;
+        ++nLinks;
+        auto pParent = dynamic_cast<vcl::filter::PDFReferenceElement*>(pObject->Lookup("P"_ostr));
+        CPPUNIT_ASSERT(pParent);
+        vcl::filter::PDFObjectElement* pParentObject = pParent->LookupObject();
+        CPPUNIT_ASSERT(pParentObject);
+        auto pParentS = dynamic_cast<vcl::filter::PDFNameElement*>(pParentObject->Lookup("S"_ostr));
+        CPPUNIT_ASSERT(pParentS);
+        CPPUNIT_ASSERT_EQUAL("Figure"_ostr, pParentS->GetValue());
+    }
+    CPPUNIT_ASSERT_EQUAL(1, nLinks);
+}
+
+CPPUNIT_TEST_FIXTURE(PdfExportTest2, testShapeClickLinkTaggedNotesPages)
+{
+    // the slide with the linked picture is painted again on its notes page
+    loadFromFile(u"picture-link.fodp");
+    uno::Sequence aFilterData{ comphelper::makePropertyValue(u"PDFUACompliance"_ustr, true),
+                               comphelper::makePropertyValue(u"ExportNotesPages"_ustr, true) };
+    save(TestFilter::PDF, { comphelper::makePropertyValue(u"FilterData"_ustr, aFilterData) });
+
+    vcl::filter::PDFDocument aDocument;
+    CPPUNIT_ASSERT(aDocument.Read(*maTempFile.GetStream(StreamMode::READ)));
+    CPPUNIT_ASSERT_EQUAL(size_t(2), aDocument.GetPages().size());
+    // the picture on the notes page is not a link, only the one on the slide is tagged with it
+    int nLinks = 0;
+    for (auto* pObject : aDocument.GetObjects())
+    {
+        auto pS = dynamic_cast<vcl::filter::PDFNameElement*>(pObject->Lookup("S"_ostr));
+        if (pS && pS->GetValue() == "Link")
+            ++nLinks;
+    }
+    CPPUNIT_ASSERT_EQUAL(1, nLinks);
+}
+
+CPPUNIT_TEST_FIXTURE(PdfExportTest2, testGroupClickLink)
+{
+    // a group with a title and a click action that opens a URL
+    loadFromFile(u"group-link.fodp");
+    uno::Sequence aFilterData{ comphelper::makePropertyValue(u"PDFUACompliance"_ustr, true) };
+    save(TestFilter::PDF, { comphelper::makePropertyValue(u"FilterData"_ustr, aFilterData) });
+
+    vcl::filter::PDFDocument aDocument;
+    CPPUNIT_ASSERT(aDocument.Read(*maTempFile.GetStream(StreamMode::READ)));
+    std::vector<vcl::filter::PDFObjectElement*> aPages = aDocument.GetPages();
+    CPPUNIT_ASSERT_EQUAL(size_t(1), aPages.size());
+    // Without the fix the click action of a group gave no link
+    auto pAnnots = dynamic_cast<vcl::filter::PDFArrayElement*>(aPages[0]->Lookup("Annots"_ostr));
+    CPPUNIT_ASSERT(pAnnots);
+    CPPUNIT_ASSERT_EQUAL(size_t(1), pAnnots->GetElements().size());
+    auto pAnnotReference
+        = dynamic_cast<vcl::filter::PDFReferenceElement*>(pAnnots->GetElements()[0]);
+    CPPUNIT_ASSERT(pAnnotReference);
+    vcl::filter::PDFObjectElement* pAnnot = pAnnotReference->LookupObject();
+    CPPUNIT_ASSERT(pAnnot);
+    auto pA = dynamic_cast<vcl::filter::PDFDictionaryElement*>(pAnnot->Lookup("A"_ostr));
+    CPPUNIT_ASSERT(pA);
+    auto pURI = dynamic_cast<vcl::filter::PDFLiteralStringElement*>(pA->LookupElement("URI"_ostr));
+    CPPUNIT_ASSERT(pURI);
+    CPPUNIT_ASSERT_EQUAL("https://example.org/"_ostr, pURI->GetValue());
+
+    // the Link has the Figure of the group inside
+    int nLinks = 0;
+    for (auto* pObject : aDocument.GetObjects())
+    {
+        auto pS = dynamic_cast<vcl::filter::PDFNameElement*>(pObject->Lookup("S"_ostr));
+        if (!pS || pS->GetValue() != "Link")
+            continue;
+        ++nLinks;
+        auto pKids = dynamic_cast<vcl::filter::PDFArrayElement*>(pObject->Lookup("K"_ostr));
+        CPPUNIT_ASSERT(pKids);
+        int nFigure = 0;
+        for (auto* pKid : pKids->GetElements())
+        {
+            auto pRef = dynamic_cast<vcl::filter::PDFReferenceElement*>(pKid);
+            if (!pRef)
+                continue;
+            vcl::filter::PDFObjectElement* pKidObject = pRef->LookupObject();
+            CPPUNIT_ASSERT(pKidObject);
+            auto pKidS = dynamic_cast<vcl::filter::PDFNameElement*>(pKidObject->Lookup("S"_ostr));
+            CPPUNIT_ASSERT(pKidS);
+            CPPUNIT_ASSERT_EQUAL("Figure"_ostr, pKidS->GetValue());
+            ++nFigure;
+        }
+        CPPUNIT_ASSERT_EQUAL(1, nFigure);
+    }
+    CPPUNIT_ASSERT_EQUAL(1, nLinks);
 }
 
 } // end anonymous namespace

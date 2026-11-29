@@ -43,10 +43,10 @@
 #    now real, see "solver -- Library_solver.mk" below -- ENABLE_COINMP
 #    defaults ON (matching configure.ac's own real default on a Linux
 #    desktop build), system coinmp+coinutils preferred, external/coinmp/'s
-#    download.lst tarball (a genuine autotools `./configure && make` over
-#    the whole COIN-OR tree, not a file-list compile) built otherwise -- no
-#    system coinmp package exists on this platform, so that is always the
-#    path taken here.
+#    five download.lst COIN-OR tarballs (a genuine autotools
+#    `./configure && make` over the whole COIN-OR tree, not a file-list
+#    compile) built otherwise -- no system coinmp package exists on this
+#    platform, so that is always the path taken here.
 #  * vbaobj's Module_sc.mk-level SCRIPTING gate -- this port does not track
 #    the SCRIPTING build-type switch, so vbaobj is built unconditionally (its
 #    own Library_vbaobj.mk carries no internal gate once reached).
@@ -1285,7 +1285,7 @@ install(TARGETS scui LIBRARY DESTINATION program)
 # CMakeLists.txt well before this module's own add_subdirectory()) --
 # sc/CppunitTest_deferred.cmake's solver test already reads ENABLE_COINMP
 # too, so this reuses that one real, already-existing option. The actual
-# CoinMP acquisition (system-or-vendor detection, the ~17-patch autotools
+# CoinMP acquisition (system-or-vendor detection, the 12-patch autotools
 # `./configure && make` over the whole COIN-OR tree when vendored) is
 # resolved right below via librestudio_pkgconfig() (cmake/
 # LibreStudioTarballs.cmake) -- external/coinmp/coinmp.cmake's own header

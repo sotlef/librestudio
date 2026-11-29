@@ -552,7 +552,7 @@ void QtMenu::SetFrame(const SalFrame* pFrame)
 void QtMenu::DoFullMenuUpdate(Menu* pMenuBar)
 {
     if (mpQMenuBar && ThemeColors::VclPluginCanUseThemeColors())
-        mpQMenuBar->setPalette(QtCustomStyle::GetMenuBarPalette());
+        mpQMenuBar->setStyleSheet(QtCustomStyle::CreateMenuBarStyleSheet());
 
     if (mpQMenu && ThemeColors::VclPluginCanUseThemeColors())
         mpQMenu->setPalette(QtCustomStyle::GetMenuPalette());
@@ -1022,14 +1022,14 @@ QtMenu::~QtMenu()
     GetQtInstance().RunInMainThread([&] { mpOwnedQMenu.reset(); });
 }
 
-QtMenuItem::QtMenuItem(const SalItemParams* pItemData)
+QtMenuItem::QtMenuItem(const SalItemParams& rItemData)
     : mpParentMenu(nullptr)
     , mpSubMenu(nullptr)
-    , mnId(pItemData->nId)
-    , mnType(pItemData->eType)
+    , mnId(rItemData.nId)
+    , mnType(rItemData.eType)
     , mbVisible(true)
     , mbEnabled(true)
-    , maImage(pItemData->aImage)
+    , maImage(rItemData.aImage)
 {
 }
 

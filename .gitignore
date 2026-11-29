@@ -180,6 +180,8 @@ gdb.txt
 
 # Cscope
 *.out
+*.out.in
+*.out.po
 
 # Sublime Specific
 *.sublime-project
@@ -200,6 +202,3 @@ gdb.txt
 # Android builds
 /android/jniLibs/
 /android/obj/
-
-# xml unit tests sometimes leave these lying around
-**/secmod.db

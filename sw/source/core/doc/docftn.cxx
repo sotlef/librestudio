@@ -24,6 +24,7 @@
 #include <pam.hxx>
 #include <pagedesc.hxx>
 #include <charfmt.hxx>
+#include <charformats.hxx>
 #include <UndoAttribute.hxx>
 #include <rolbck.hxx>
 #include <doc.hxx>
@@ -103,6 +104,8 @@ SwEndNoteInfo::SwEndNoteInfo() :
 {
     m_aFormat.SetNumberingType(SVX_NUM_ROMAN_LOWER);
 }
+
+SwEndNoteInfo::~SwEndNoteInfo() = default;
 
 SwPageDesc* SwEndNoteInfo::GetPageDesc(SwDoc& rDoc) const
 {

@@ -19,6 +19,7 @@
 #include <svx/xflclit.hxx>
 
 #include <docsh.hxx>
+#include <frameformats.hxx>
 #include <wrtsh.hxx>
 #include <view.hxx>
 #include <IDocumentStylePoolAccess.hxx>
@@ -154,6 +155,56 @@ CPPUNIT_TEST_FIXTURE(Test, testList)
     CPPUNIT_ASSERT_EQUAL(static_cast<sal_Int16>(1),
                          getProperty<sal_Int16>(getParagraph(2), u"NumberingLevel"_ustr));
     CPPUNIT_ASSERT_EQUAL(OUString("Unordered"), getParagraph(2)->getString());
+}
+
+CPPUNIT_TEST_FIXTURE(Test, testTdf172529)
+{
+    setImportFilterName(TestFilter::MD);
+    createSwDoc("tdf172529.md");
+
+    // The list in the attachment starts at 2, not 1.
+    CPPUNIT_ASSERT_EQUAL(u"2."_ustr,
+                         getProperty<OUString>(getParagraph(1), u"ListLabelString"_ustr));
+    CPPUNIT_ASSERT_EQUAL(u"3."_ustr,
+                         getProperty<OUString>(getParagraph(2), u"ListLabelString"_ustr));
+    CPPUNIT_ASSERT_EQUAL(u"4."_ustr,
+                         getProperty<OUString>(getParagraph(3), u"ListLabelString"_ustr));
+}
+
+CPPUNIT_TEST_FIXTURE(Test, testOrderedListStart)
+{
+    setImportFilterName(TestFilter::MD);
+    createSwDoc("ordered-list-start.md");
+
+    // A nested list has its own start value, and sibling lists may restart at another value.
+    CPPUNIT_ASSERT_EQUAL(u"3."_ustr,
+                         getProperty<OUString>(getParagraph(1), u"ListLabelString"_ustr));
+    CPPUNIT_ASSERT_EQUAL(u"7."_ustr,
+                         getProperty<OUString>(getParagraph(2), u"ListLabelString"_ustr));
+    CPPUNIT_ASSERT_EQUAL(u"8."_ustr,
+                         getProperty<OUString>(getParagraph(3), u"ListLabelString"_ustr));
+    CPPUNIT_ASSERT_EQUAL(u"4."_ustr,
+                         getProperty<OUString>(getParagraph(4), u"ListLabelString"_ustr));
+    CPPUNIT_ASSERT_EQUAL(u"2."_ustr,
+                         getProperty<OUString>(getParagraph(5), u"ListLabelString"_ustr));
+    CPPUNIT_ASSERT_EQUAL(u"3."_ustr,
+                         getProperty<OUString>(getParagraph(6), u"ListLabelString"_ustr));
+    CPPUNIT_ASSERT_EQUAL(u"5."_ustr,
+                         getProperty<OUString>(getParagraph(7), u"ListLabelString"_ustr));
+    CPPUNIT_ASSERT_EQUAL(u"1."_ustr,
+                         getProperty<OUString>(getParagraph(8), u"ListLabelString"_ustr));
+    CPPUNIT_ASSERT_EQUAL(u"2."_ustr,
+                         getProperty<OUString>(getParagraph(9), u"ListLabelString"_ustr));
+
+    // Zero is a valid start, and a subsequent top-level list must not inherit it.
+    CPPUNIT_ASSERT_EQUAL(u"0."_ustr,
+                         getProperty<OUString>(getParagraph(11), u"ListLabelString"_ustr));
+    CPPUNIT_ASSERT_EQUAL(u"1."_ustr,
+                         getProperty<OUString>(getParagraph(12), u"ListLabelString"_ustr));
+    CPPUNIT_ASSERT_EQUAL(u"5."_ustr,
+                         getProperty<OUString>(getParagraph(14), u"ListLabelString"_ustr));
+    CPPUNIT_ASSERT_EQUAL(u"6."_ustr,
+                         getProperty<OUString>(getParagraph(15), u"ListLabelString"_ustr));
 }
 
 CPPUNIT_TEST_FIXTURE(Test, testExportingRedlines)
@@ -1168,6 +1219,58 @@ CPPUNIT_TEST_FIXTURE(Test, testTdf172833CodeBlock)
     // ```
     //
     // This is not code.
+    CPPUNIT_ASSERT_EQUAL(aExpected, aActual);
+}
+
+CPPUNIT_TEST_FIXTURE(Test, testTdf172949EmptyCodeBlock)
+{
+    // Given a document with an empty code block paragraph between two normal ones:
+    createSwDoc();
+    SwDocShell* pDocShell = getSwDocShell();
+    SwWrtShell* pWrtShell = pDocShell->GetWrtShell();
+    pWrtShell->Insert(u"Block1"_ustr);
+    pWrtShell->SplitNode();
+    SwCursor* pCursor = pWrtShell->GetCursor();
+    SwDoc* pDoc = pDocShell->GetDoc();
+    IDocumentStylePoolAccess& rIDSPA = pDoc->getIDocumentStylePoolAccess();
+    SwTextFormatColl* pColl = rIDSPA.GetTextCollFromPool(SwPoolFormatId::COLL_HTML_PRE);
+    pDoc->SetTextFormatColl(*pCursor, pColl);
+    pWrtShell->SplitNode();
+    pWrtShell->Insert(u"Block3"_ustr);
+    pColl = rIDSPA.GetTextCollFromPool(SwPoolFormatId::COLL_STANDARD);
+    pDoc->SetTextFormatColl(*pCursor, pColl);
+
+    // When saving that to markdown:
+    save(TestFilter::MD);
+
+    // Then make sure the empty code block is not lost:
+    std::string aActual = TempFileToString();
+    std::string aExpected(
+        // clang-format off
+        "Block1" SAL_NEWLINE_STRING
+        SAL_NEWLINE_STRING
+        "```" SAL_NEWLINE_STRING
+        SAL_NEWLINE_STRING
+        "```" SAL_NEWLINE_STRING
+        SAL_NEWLINE_STRING
+        "Block3" SAL_NEWLINE_STRING
+        // clang-format on
+    );
+    // Without the accompanying fix in place, this test would have failed with:
+    // - Expected: Block1
+    //
+    // ```
+    //
+    // ```
+    //
+    // Block3
+    //
+    // - Actual  : Block1
+    //
+    //
+    // Block3
+    //
+    // i.e. the empty code block was lost.
     CPPUNIT_ASSERT_EQUAL(aExpected, aActual);
 }
 

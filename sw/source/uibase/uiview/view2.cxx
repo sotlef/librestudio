@@ -423,7 +423,7 @@ bool SwView::InsertGraphicDlg( SfxRequest& rReq )
             ui::dialogs::TemplateDescription::FILEOPEN_LINK_PREVIEW_IMAGE_TEMPLATE,
             FileDialogFlags::Graphic | FileDialogFlags::MultiSelection, GetFrameWeld()));
         pFileDlg->SetTitle(SwResId(STR_INSERT_GRAPHIC ));
-        pFileDlg->SetContext( FileDialogHelper::WriterInsertImage );
+        pFileDlg->SetContext(FileDialogHelper::Context::WriterInsertImage);
 
         uno::Reference < XFilePicker3 > xFP = pFileDlg->GetFilePicker();
         uno::Reference < XFilePickerControlAccess > xCtrlAcc(xFP, UNO_QUERY);
@@ -652,6 +652,17 @@ void SwView::Execute(SfxRequest &rReq)
         case FN_EDIT_LINK_DLG:
             EditLinkDlg();
             break;
+#if HAVE_FEATURE_DBCONNECTIVITY && !ENABLE_FUZZERS
+        case FN_CLEAR_EMBEDDED_DATABASE:
+            if (SwDBManager* pDBManager = m_pWrtShell->GetDBManager())
+            {
+                pDBManager->setEmbeddedName(OUString(), *GetDocShell());
+                GetDocShell()->SetModified();
+                GetViewFrame().GetBindings().Invalidate(FN_CLEAR_EMBEDDED_DATABASE);
+                NotifyDBChanged();
+            }
+            break;
+#endif
         case SID_REFRESH_VIEW:
             GetEditWin().Invalidate();
             m_pWrtShell->Reformat();

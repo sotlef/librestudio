@@ -9,11 +9,14 @@
 # back end, and the one piece cppcanvas and drawinglayer actually link.  It
 # has no component file of its own; nothing in it is a UNO service.
 #
-# Module_canvas.mk also builds Library_canvasfactory (the canvas::Factory
-# service that picks a back end at run time), Library_vclcanvas and, under
+# Module_canvas.mk also builds Library_vclcanvas and, under
 # ENABLE_CAIRO_CANVAS/ENABLE_OPENGL_CANVAS, Library_cairocanvas and
 # Library_oglcanvas — the actual renderer back ends. None of those are needed
-# by anything ported so far and are not ported yet.
+# by anything ported so far and are not ported yet.  Library_canvasfactory is
+# not in that list any more: upstream merged it into Library_vcl, so the
+# canvas::Factory service that picks a back end at run time is now
+# vcl/source/canvas/CanvasFactory.cxx, compiled into libvcllo and registered
+# through vcl.common.component itself.
 #
 # The ENABLE_AGG branch of Library_canvastools.mk (canvas/source/tools/bitmap,
 # canvas/source/tools/image, linking the agg library) is skipped: this build

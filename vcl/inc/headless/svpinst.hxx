@@ -124,7 +124,8 @@ public:
     virtual void            DestroyFrame( SalFrame* pFrame ) override;
 
     // Object (System Child Window)
-    SAL_DLLPRIVATE virtual SalObject* CreateObject( SalFrame* pParent, SystemWindowData* pWindowData, bool bShow ) override;
+    SAL_DLLPRIVATE virtual SalObject* CreateObject(SalFrame* pParent,
+                                                   SystemWindowData* pWindowData) override;
     virtual void            DestroyObject( SalObject* pObject ) override;
 
     // VirtualDevice
@@ -159,7 +160,7 @@ public:
     // SalTimer
     SAL_DLLPRIVATE virtual SalTimer* CreateSalTimer() override;
     // SalSystem
-    SAL_DLLPRIVATE virtual SalSystem* CreateSalSystem() override;
+    SAL_DLLPRIVATE virtual std::unique_ptr<SalSystem> CreateSalSystem() override;
     // SalBitmap
     virtual std::shared_ptr<SalBitmap> CreateSalBitmap() override;
 

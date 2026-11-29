@@ -376,7 +376,7 @@ int CodeApplication::Main()
         xFrame->initialize(xWin);
 
         rtl::Reference<SfxObjectShell> xDocShell = new ::code::DocShell();
-        xDocShell->DoInitNew();
+        xDocShell->DoInitNew(SfxNewDocumentMacros::Allow);
         xDocShell->SetModified(false);
 
         uno::Reference<frame::XSynchronousFrameLoader> xLoader(

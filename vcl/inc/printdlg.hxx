@@ -190,6 +190,7 @@ namespace vcl
         OUString                                maPageStr;
         OUString                                maNoPageStr;
         OUString                                maNoPreviewStr;
+        sal_Int32                               mnInitialPage;
         sal_Int32                               mnCurPage;
         sal_Int32                               mnCachedPages;
 
@@ -222,6 +223,9 @@ namespace vcl
 
         Idle maUpdatePreviewIdle;
         DECL_LINK(updatePreviewIdle, Timer*, void);
+
+        Timer maPageRangeUpdateTimer;
+        DECL_LINK(PageRangeUpdateTimerHdl, Timer*, void);
 
         DECL_LINK(ClickOKCancelHdl, weld::Button&, void);
         DECL_LINK(ClickForwardHdl, weld::Button&, void);
@@ -262,6 +266,7 @@ namespace vcl
         void readFromSettings();
         void setPaperOrientation( Orientation eOrientation, bool fromUser );
         void updateOrientationBox( bool bAutomatic = true );
+        void updatePaperSizeBox(const Size* pPaperSize = nullptr);
         void updatePageSize( int nOrientation );
         void updatePageRange( const sal_Int32 nPages );
         bool hasOrientationChanged() const;

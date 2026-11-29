@@ -52,9 +52,11 @@
 #include <txatbase.hxx>
 #include <frmatr.hxx>
 #include <charfmt.hxx>
+#include <charformats.hxx>
 #include <docary.hxx>
 #include <pam.hxx>
 #include <doc.hxx>
+#include <FillBitmapNotify.hxx>
 #include <ndtxt.hxx>
 #include <mdiexp.hxx>
 #include <fltini.hxx>
@@ -1419,7 +1421,11 @@ void SwHTMLWriter::OutBackground( const SvxBrushItem *pBrushItem, bool bGraphic 
 
     const Graphic* pGrf = pBrushItem->GetGraphic();
     OUString GraphicURL = pBrushItem->GetGraphicLink();
-    if( mbEmbedImages || GraphicURL.isEmpty())
+    // A picture still waiting for the document's link update is written as its link.
+    const OUString aDeferredURL = sw::getDeferredBrushURL(*pBrushItem);
+    if (!aDeferredURL.isEmpty())
+        GraphicURL = aDeferredURL;
+    if( (mbEmbedImages || GraphicURL.isEmpty()) && aDeferredURL.isEmpty() )
     {
         if( pGrf )
         {
@@ -1622,7 +1628,7 @@ OUString SwHTMLWriter::normalizeURL(const OUString& url, bool own) const
     else if (own && m_bRelativeURLsForOwnObjects && GetOrigFileName())
         base = *GetOrigFileName();
     if (!base.isEmpty())
-        ret = URIHelper::simpleNormalizedMakeRelative(base, ret);
+        ret = URIHelper::MakeRelative(base, ret);
     return ret;
 }
 

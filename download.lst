@@ -19,8 +19,8 @@ BOOST_TARBALL := boost_1_92_0.tar.xz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
-BOX2D_SHA256SUM := fb6ef914b50f4312d7d921a600eabc12318bb3c55a0b8c0b90608fa4488ef2e4
-BOX2D_TARBALL := box2d-3.1.1.tar.gz
+BOX2D_SHA256SUM := ffec747b27a2267016f8d0240d658c82d187fb2271fa0f69fcbe53fbc067180d
+BOX2D_TARBALL := box2d-3.2.0.tar.gz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
@@ -29,8 +29,8 @@ BREAKPAD_TARBALL := breakpad-b324760c7f53667af128a6b77b790323da04fcb9.tar.xz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
-BROTLI_SHA256SUM := 816c96e8e8f193b40151dad7e8ff37b1221d019dbcb9c35cd3fadbfe6477dfec
-BROTLI_TARBALL := brotli-1.2.0.tar.gz
+BROTLI_SHA256SUM := 98d35d11a78dc453aebb7d10c3748f3f73ff78c8267c0dc697b8631f67bf7e8f
+BROTLI_TARBALL := brotli-1.2.1.tar.gz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
@@ -65,8 +65,8 @@ DRAGONBOX_TARBALL := dragonbox-1.1.3.tar.gz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
-FAST_FLOAT_SHA256SUM := 90485994d0fed61d0693e8dba32c464b0e8adf7f2e7c2efbf5bff0df5ef5b13f
-FAST_FLOAT_TARBALL := fast_float-8.3.0.tar.gz
+FAST_FLOAT_SHA256SUM := 0bf4277827259720028bbef6c11d400f07482608bea5952b289baaef6af141a4
+FAST_FLOAT_TARBALL := fast_float-8.4.0.tar.gz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
@@ -75,8 +75,28 @@ LIBCMIS_TARBALL := libcmis-0.6.3.tar.xz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
-COINMP_SHA256SUM := 3459fb0ccbdd39342744684338984ac4cc153fb0434f4cae8cf74bd67490a38d
-COINMP_TARBALL := CoinMP-1.8.4.tgz
+COINOR_CBC_SHA256SUM := 62fde44dcf6f3d05c5cd291d7435cdd1b7e8acd3c78ec481dd39fe49cbc40399
+COINOR_CBC_TARBALL := Cbc-releases-2.10.13.tar.gz
+# three static lines
+# so that git cherry-pick
+# will not run into conflicts
+COINOR_CGL_SHA256SUM := 41b7ac9402db883d9c487eb7101e59eb513cefd726e6e7a669dc94664d9385e6
+COINOR_CGL_TARBALL := Cgl-releases-0.60.10.tar.gz
+# three static lines
+# so that git cherry-pick
+# will not run into conflicts
+COINOR_CLP_SHA256SUM := 2c078e174dc1a7a308e091b6256fb34b4017897fc140ea707ba207b2913ea46d
+COINOR_CLP_TARBALL := Clp-releases-1.17.11.tar.gz
+# three static lines
+# so that git cherry-pick
+# will not run into conflicts
+COINOR_COINUTILS_SHA256SUM := ddfea48e10209215748bc9f90a8c04abbb912b662c1aefaf280018d0a181ef79
+COINOR_COINUTILS_TARBALL := CoinUtils-releases-2.11.13.tar.gz
+# three static lines
+# so that git cherry-pick
+# will not run into conflicts
+COINOR_OSI_SHA256SUM := 1d80d0b4275f2e1ceefc6dda66b8616e3a8c8b07a926ef4456db4a0d55249333
+COINOR_OSI_TARBALL := Osi-releases-0.108.12.tar.gz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
@@ -85,8 +105,8 @@ CPPUNIT_TARBALL := cppunit-1.15.1.tar.gz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
-CURL_SHA256SUM := f7ef3ae8a22e521f289803fe93543eb64c329b58aa73a9e224dfd915a2a5f4f7
-CURL_TARBALL := curl-8.22.0.tar.xz
+CURL_SHA256SUM := 8dadd7d2536a314f982ad05a651b713f426bf7d02cc2c76cffb9796f2218e6c5
+CURL_TARBALL := curl-8.23.0.tar.xz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
@@ -105,19 +125,19 @@ EPM_TARBALL := 3ade8cfe7e59ca8e65052644fed9fca4-epm-3.7.tar.gz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
-EPUBGEN_SHA256SUM := 03e084b994cbeffc8c3dd13303b2cb805f44d8f2c3b79f7690d7e3fc7f6215ad
-EPUBGEN_TARBALL := libepubgen-0.1.1.tar.xz
+EPUBGEN_SHA256SUM := 196c4bf9380463a3b40eb82c7dbf8a8b6a954987b4abbefe55467c215996eb7e
+EPUBGEN_TARBALL := libepubgen-0.1.2.tar.xz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
-ETONYEK_SHA256SUM := 032b71cb597edd92a0b270b916188281bc35be55296b263f6817b29adbcb1709
-ETONYEK_VERSION_MICRO := 13
+ETONYEK_SHA256SUM := ba81a37e1be25dcaf73035c4a3cc4787a1e053b3272b2383ed3dec899c6a884f
+ETONYEK_VERSION_MICRO := 15
 ETONYEK_TARBALL := libetonyek-0.1.$(ETONYEK_VERSION_MICRO).tar.xz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
-EXPAT_SHA256SUM := 1e727b8933ec51a77a9a9d9afcf8e688bce45d907c13e36ab7393fe36e703182
-EXPAT_TARBALL := expat-2.8.5.tar.xz
+EXPAT_SHA256SUM := 61e7614b602201c28a189dafee78f5bceaee192bbde46a930752ff09cf5542fa
+EXPAT_TARBALL := expat-2.11.0.tar.xz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
@@ -126,8 +146,8 @@ FIREBIRD_TARBALL := Firebird-3.0.14.33856-0.tar.bz2
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
-FONTCONFIG_SHA256SUM := 4f7b554a38cdf78c033f666c8871f3749e14a094f65a07f630c91ed0b43d35e3
-FONTCONFIG_TARBALL := fontconfig-2.18.3.tar.xz
+FONTCONFIG_SHA256SUM := 95013637eff5f81d4871dd16cd098c273264c16d0f9f0b27cc43b81b2794bee3
+FONTCONFIG_TARBALL := fontconfig-2.18.4.tar.xz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
@@ -252,8 +272,8 @@ FONT_AMIRI_TARBALL := Amiri-1.001.zip
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
-FONT_REEM_SHA256SUM := 94ae468fd88f37011607f03466bfc3a03fb617682b7bac6419b70de94cac22f0
-FONT_REEM_TARBALL := ReemKufi-2.0.zip
+FONT_REEM_SHA256SUM := 93498c38aa9e7401434b512079a5de771c6321145e5df4209896bdd2b9c0d15d
+FONT_REEM_TARBALL := ReemKufi-3.0.zip
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
@@ -262,8 +282,8 @@ FREEHAND_TARBALL := libfreehand-0.1.4.tar.xz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
-FREETYPE_SHA256SUM := 36bc4f1cc413335368ee656c42afca65c5a3987e8768cc28cf11ba775e785a5f
-FREETYPE_TARBALL := freetype-2.14.3.tar.xz
+FREETYPE_SHA256SUM := 93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5
+FREETYPE_TARBALL := freetype-2.15.0.tar.xz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
@@ -287,8 +307,8 @@ GRAPHITE_TARBALL := graphite2-minimal-1.3.15.tgz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
-HARFBUZZ_SHA256SUM := b7132e148358a45185c9feafd049dbaf243649d3c44414b3534d9c95d18592b9
-HARFBUZZ_TARBALL := harfbuzz-14.5.0.tar.xz
+HARFBUZZ_SHA256SUM := e2ec49090744383cdbe7df808c1cedaafba06a97be8dc4211fe546ba585f12cb
+HARFBUZZ_TARBALL := harfbuzz-15.2.0.tar.xz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
@@ -302,13 +322,13 @@ HSQLDB_TARBALL := 17410483b5b5f267aa18b7e00b65e6e0-hsqldb_1_8_0.zip
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
-HUNSPELL_SHA256SUM := 433274dac0619cb00c2e18b43a3dd3a9d50da5b5613fa9b5c21781e35dd76bc1
-HUNSPELL_TARBALL := hunspell-1.7.3.tar.gz
+HUNSPELL_SHA256SUM := 9c650ace31d4d8cc1da925a9507c3de1d50f1a54857af2f72429f517d5d53467
+HUNSPELL_TARBALL := hunspell-1.7.6.tar.gz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
-HYPHEN_SHA256SUM := 783743daf477de8c4d16e3c74b4d2827377017718d8e17e2d9440210246f6abe
-HYPHEN_TARBALL := 442b985e604f8143a5a0e7bacd6b2e40-hyphen-2.8.9.tar.gz
+HYPHEN_SHA256SUM := a51c876e588108695e88450310d9b3ea9d94d30bcd455c9a2bad2ffed09c1160
+HYPHEN_TARBALL := hyphen-2.8.10.tar.gz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
@@ -317,10 +337,10 @@ IACCESSIBLE2_TARBALL := IAccessible2-1.3+git20231013.3d8c7f0.tar.gz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
-ICU_SHA256SUM := 3a2e7a47604ba702f345878308e6fefeca612ee895cf4a5f222e7955fabfe0c0
-ICU_TARBALL := icu4c-78.3-sources.tgz
-ICU_DATA_SHA256SUM := 9d8b3899096aeb83e4e21ef8a40fec9e03b28db18c48452efac882ce25a91e27
-ICU_DATA_TARBALL := icu4c-78.3-data.zip
+ICU_SHA256SUM := 06fa63ecb521048f8082f12ad988f6b678d90cbd88aafce24cbc94902b191d99
+ICU_TARBALL := icu4c-79.1-sources.tgz
+ICU_DATA_SHA256SUM := b3a430009bb5fab77b1a4b98fab85cc8f887e26d4e4166121724298ae14d7224
+ICU_DATA_TARBALL := icu4c-79.1-data.zip
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
@@ -355,18 +375,18 @@ JFREEREPORT_SAC_TARBALL := 39bb3fcea1514f1369fcfc87542390fd-sacjava-1.3.zip
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
-LIBJPEG_TURBO_SHA256SUM := ecae8008e2cc9ade2f2c1bb9d5e6d4fb73e7c433866a056bd82980741571a022
-LIBJPEG_TURBO_TARBALL := libjpeg-turbo-3.1.4.1.tar.gz
+LIBJPEG_TURBO_SHA256SUM := c27ad72a68da151177929aa969ae773a2da5ac2af9ce946079314fdac8cece7f
+LIBJPEG_TURBO_TARBALL := libjpeg-turbo-3.2.1.tar.gz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
-LANGTAGREG_SHA256SUM := 10223cc8c219427c86a4c66ce98282a00c7f4d9b0609355146282344783007f2
-LANGTAGREG_TARBALL := language-subtag-registry-2026-9-17.tar.bz2
+LANGTAGREG_SHA256SUM := 2929c15c3cc10df3329d4e870e6715d5236d02096fe6d54d18aef79ad99a8793
+LANGTAGREG_TARBALL := language-subtag-registry-2026-11-18.tar.bz2
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
-LCMS2_SHA256SUM := bfc54f7bab59fbc921012014a8032e4cba4abd46db47d46b76416a8c0b2815c8
-LCMS2_TARBALL := lcms2-2.19.1.tar.gz
+LCMS2_SHA256SUM := 18ff5504fa9cc8a2b1f3591180d90ead16c8a2ea78e530523b46eab70e1ca6b9
+LCMS2_TARBALL := lcms2-2.20.tar.gz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
@@ -380,18 +400,18 @@ LIBATOMIC_OPS_TARBALL := libatomic_ops-7.10.0.tar.gz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
-LIBEOT_SHA256SUM := cf5091fa8e7dcdbe667335eb90a2cfdd0a3fe8f8c7c8d1ece44d9d055736a06a
-LIBEOT_TARBALL := libeot-0.01.tar.bz2
+LIBEOT_SHA256SUM := 38e99b743aa45f2ecf510154a936b77ed5f44b144e8aed3005dc444fd55d514e
+LIBEOT_TARBALL := libeot-0.0.4.tar.xz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
-LIBEXTTEXTCAT_SHA256SUM := 93eb89fd4fc8f565806354e100e778b3ac9a24e5fc04c24e6a83fb1e9b6c9d59
-LIBEXTTEXTCAT_TARBALL := libexttextcat-3.4.8.tar.xz
+LIBEXTTEXTCAT_SHA256SUM := 71e9a3cc6c4a270efd61d76281664341e1fb0412b591f1939516413a992d1e87
+LIBEXTTEXTCAT_TARBALL := libexttextcat-3.4.9.tar.xz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
-LIBFFI_SHA256SUM := 7da3e2d9a171eb0a038f592ecad3ff2bb2550f3496d87b3b29ad0cf4430c0db4
-LIBFFI_TARBALL := libffi-3.8.0.tar.gz
+LIBFFI_SHA256SUM := a699fda2b090c4b46cb79cf60c4dacfce480eb05742c0de66acf3af174a47f92
+LIBFFI_TARBALL := libffi-3.8.2.tar.gz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
@@ -400,8 +420,9 @@ LIBGPGERROR_TARBALL := libgpg-error-1.61.tar.bz2
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
-LIBJXL_SHA256SUM := ab38928f7f6248e2a98cc184956021acb927b16a0dee71b4d260dc040a4320ea
-LIBJXL_TARBALL := libjxl-0.11.2.tar.gz
+# Also update external/libjxl/version.h
+LIBJXL_SHA256SUM := 24d18c9af2d1f5a17730b3f8d3f70a5c16e5ac303f5d9d5fe9dc00cf7ca82af2
+LIBJXL_TARBALL := libjxl-0.13.0.tar.gz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
@@ -425,8 +446,8 @@ LIBWEBP_TARBALL := libwebp-1.6.0.tar.gz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
-XMLSEC_SHA256SUM := 24045199af12d93fe5fdbbbf7e386e823e4842071e9432e2b90ac108b889a923
-XMLSEC_TARBALL := xmlsec1-1.3.12.tar.gz
+XMLSEC_SHA256SUM := 7e500061eed734c55d74c786998e7562e55b1aaa72a2dff8ce3130b4c5b832d5
+XMLSEC_TARBALL := xmlsec1-1.3.13.tar.gz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
@@ -442,8 +463,8 @@ LIBXSLT_TARBALL := libxslt-1.1.$(LIBXSLT_VERSION_MICRO).tar.xz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
-LXML_SHA256SUM := ba96ae44888e0185281e937633a743ea90d5a196c6000f82565ebb0580012d40
-LXML_TARBALL := lxml-6.1.1.tar.gz
+LXML_SHA256SUM := 45222d94ddd511536f3b2f7d9deae3b2339b4ce0f075f1ca25703b07cad9dd21
+LXML_TARBALL := lxml-6.1.3.tar.gz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
@@ -452,8 +473,8 @@ LZMA_TARBALL := xz-5.8.4.tar.gz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
-MARIADB_CONNECTOR_C_SHA256SUM := a84bba97e59b6a322637a189964d4fd72bd8d92f2d22a9f8d6a5f0657c821e97
-MARIADB_CONNECTOR_C_TARBALL := mariadb-connector-c-3.4.9-src.tar.gz
+MARIADB_CONNECTOR_C_SHA256SUM := 521c0712e9291fa96558df9e2ff431376a3a79329f13751896b694cae12765b4
+MARIADB_CONNECTOR_C_TARBALL := mariadb-connector-c-3.4.11-src.tar.gz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
@@ -472,8 +493,8 @@ MESON_TARBALL := meson-1.8.3.tar.gz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
-MSPUB_SHA256SUM := 3671095f5a10bee8a755052a30576952c5b16d8b0f2ba9f2fb998338c18cb119
-MSPUB_TARBALL := libmspub-0.1.5.tar.xz
+MSPUB_SHA256SUM := 408eb742b172a0ccbd128a0ff6402eee495839cd905198ce2b3f2607bba617f4
+MSPUB_TARBALL := libmspub-0.1.6.tar.xz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
@@ -483,18 +504,18 @@ MWAW_TARBALL := libmwaw-0.3.$(MWAW_VERSION_MICRO).tar.xz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
-MYTHES_SHA256SUM := 97bd2ba5738aebdba1bc31f30f1be42f1404386c94105ad5990d839a1311c8a5
-MYTHES_TARBALL := mythes-1.2.6.tar.xz
+MYTHES_SHA256SUM := 861af73ad57ee240647a79a64e31f214de6d63ea53e406d2d4c1f730706dd921
+MYTHES_TARBALL := mythes-1.2.7.tar.xz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
-NSS_SHA256SUM := d389064d5e5ef09d597f8ae8dadc066f71e97b982bd7418b835686425fc3a189
-NSS_TARBALL := nss-3.129-with-nspr-4.39.tar.gz
+NSS_SHA256SUM := d37c4871ec83d72f5b98450458d09eb57e068a0b148a7f7cf5f6fa928af9664f
+NSS_TARBALL := nss-3.134-with-nspr-4.41.tar.gz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
-ODFGEN_SHA256SUM := 55200027fd46623b9bdddd38d275e7452d1b0ff8aeddcad6f9ae6dc25f610625
-ODFGEN_VERSION_MICRO := 8
+ODFGEN_SHA256SUM := b68ec10c23b8ac7abed8dfeb181b8592714c1e5bd33997ced0ee8bd6c4612bc5
+ODFGEN_VERSION_MICRO := 9
 ODFGEN_TARBALL := libodfgen-0.1.$(ODFGEN_VERSION_MICRO).tar.xz
 # three static lines
 # so that git cherry-pick
@@ -519,13 +540,13 @@ ONLINEUPDATE_TARBALL := onlineupdate-c003be8b9727672e7d30972983b375f4c200233f-2.
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
-OPENLDAP_SHA256SUM := 253db80f301258ea69cda1184766d57395b836aaabf41157eb0316eb0fac1341
-OPENLDAP_TARBALL := openldap-2.7.1.tgz
+OPENLDAP_SHA256SUM := aad731aa22118ff327b9b4ddfc4b6f18ef9476586205da88a532e90940b523d2
+OPENLDAP_TARBALL := openldap-2.7.2.tgz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
-OPENSSL_SHA256SUM := a8f84a39918ec6415ce765d9b429d313ba97b8143169c172e734b9514464f5b2
-OPENSSL_TARBALL := openssl-3.5.8.tar.gz
+OPENSSL_SHA256SUM := 603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a
+OPENSSL_TARBALL := openssl-3.5.9.tar.gz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
@@ -539,8 +560,8 @@ PAGEMAKER_TARBALL := libpagemaker-0.0.4.tar.xz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
-PDFIUM_SHA256SUM := 0340b2fca57cecdf6e2e0366129a3340f6764c132cb090f57db96d9f0f349855
-PDFIUM_TARBALL := pdfium-7988.tar.bz2
+PDFIUM_SHA256SUM := 6119ad004b199dc0abdc95757b5fb592cffa7b02aac590b561f892fa239bf430
+PDFIUM_TARBALL := pdfium-8138.tar.bz2
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
@@ -559,8 +580,8 @@ PIXMAN_TARBALL := pixman-0.46.4.tar.xz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
-LIBPNG_SHA256SUM := 28eb403f51f0f7405249132cecfe82ea5c0ef97f1b32c5a65828814ae0d34775
-LIBPNG_TARBALL := libpng-1.6.58.tar.xz
+LIBPNG_SHA256SUM := d80dd2a38a37f803cb9b6ac7b14bd6e74ddc3b654780a8380bdf93523fdb4389
+LIBPNG_TARBALL := libpng-1.6.59.tar.xz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
@@ -569,25 +590,25 @@ LIBTIFF_TARBALL := tiff-4.7.2.tar.xz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
-POPPLER_SHA256SUM := dc906e68cea698109706ac6aa3d2c9d4512fcfcac42d90b8afcda486d1b9abd0
-POPPLER_TARBALL := poppler-26.08.0.tar.xz
+POPPLER_SHA256SUM := 41c32680160addf5a8dd7a830e4869c01e9f6bee1abb91e44fabd1ba9d7828fb
+POPPLER_TARBALL := poppler-26.11.0.tar.xz
 POPPLER_DATA_SHA256SUM := c835b640a40ce357e1b83666aabd95edffa24ddddd49b8daff63adb851cdab74
 POPPLER_DATA_TARBALL := poppler-data-0.4.12.tar.gz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
-POSTGRESQL_SHA256SUM := e1a64a87a46b825b88c082e4518161a47aab53c45694964f8ba1df28f7859f89
-POSTGRESQL_TARBALL := postgresql-15.19.tar.bz2
+POSTGRESQL_SHA256SUM := 30e65cbbb771a39b553ed2df7e65622e65647aed55dbc19bd0fe853ff0a08442
+POSTGRESQL_TARBALL := postgresql-15.20.tar.bz2
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
-PYTHON_SHA256SUM := 1e66a7945a48390ee4c2a4268a0e4185884059a13c4aab6d148aa208deea4a76
-PYTHON_TARBALL := Python-3.13.15.tar.xz
+PYTHON_SHA256SUM := abb0102e6d4ae027509bcb82327d9dd85515b44a3ba8ad538cfc5e9847029f68
+PYTHON_TARBALL := Python-3.13.18.tar.xz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
-QUICKJS_SHA256SUM := 866bad1e2f148b6f8144a4a3d4c3f8a0754495a6920fe56a7dd698cf0ad27f65
-QUICKJS_TARBALL := quickjs-0.17.0-amalgam.zip
+QUICKJS_SHA256SUM := 6c05066a6b62b483e2ba0f83d7a16688c6958182b214bfd693529434cef84a9e
+QUICKJS_TARBALL := quickjs-0.18.0-amalgam.zip
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
@@ -622,8 +643,8 @@ REVENGE_TARBALL := librevenge-0.0.$(REVENGE_VERSION_MICRO).tar.bz2
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
-MD4C_SHA256SUM := 353c346f376b87c954a13f3415ede2d51264cc61dc5abcd38ff1d2aa0d059b9e
-MD4C_TARBALL := md4c-release-0.5.3.tar.gz
+MD4C_SHA256SUM := 4d151298125a81da3b2efa2e0eed8bdb7a9318569804e4fa4d7a2375ab83ef70
+MD4C_TARBALL := md4c-0.6.0.tar.gz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
@@ -632,13 +653,13 @@ RHINO_TARBALL := rhino-1.7.15.1.zip
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
-SKIA_SHA256SUM := 08458913d3076a7c1c0a1550f472b3aa5df811b2f08c7d24e65fb4d2ca3f14f4
-SKIA_TARBALL := skia-m149-9bb16a741cdbcbde46a0d4caf8ac73f4d07a89e2.tar.xz
+SKIA_SHA256SUM := d8ae87d86ac1cd665777ac83fdcd5d162712806511bad475182261f92fbe1ce9
+SKIA_TARBALL := skia-m150-31238c6efe24011a423df82c2816876f700cf58b.tar.xz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
-SQLITE3_SHA256SUM := 1e71ddf93849c6a6ecf58b827c0692073d2dd7ee40196158068f7b29f422e87d
-SQLITE3_TARBALL := sqlite-amalgamation-3530400.zip
+SQLITE3_SHA256SUM := 0a9c8e34352dad46006aa82836d5383bff9dc6bc9ce5a60553c05aa30e6ad1f9
+SQLITE3_TARBALL := sqlite-amalgamation-3540100.zip
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
@@ -653,8 +674,8 @@ TWAIN_DSM_TARBALL := twaindsm_2.4.1.orig.tar.gz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
-VISIO_SHA256SUM := 2a6efd40b6d9dbcb70fba3be53112366882ba97b57151df3698dfa478c8d8dd3
-VISIO_TARBALL := libvisio-0.1.11.tar.xz
+VISIO_SHA256SUM := f59fa2e3baf95475256fe84ea0aa1214f43940bae94424f4026b2d633933df01
+VISIO_TARBALL := libvisio-0.1.12.tar.xz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
@@ -670,8 +691,8 @@ WPG_TARBALL := libwpg-0.3.$(WPG_VERSION_MICRO).tar.xz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
-WPS_SHA256SUM := 365b968e270e85a8469c6b160aa6af5619a4e6c995dbb04c1ecc1b4dd13e80de
-WPS_VERSION_MICRO := 14
+WPS_SHA256SUM := 5b29f1ccd5a0f0737d0f8ff49a1f1c01f5988833c028e7882525136c40674ccc
+WPS_VERSION_MICRO := 15
 WPS_TARBALL := libwps-0.4.$(WPS_VERSION_MICRO).tar.xz
 # three static lines
 # so that git cherry-pick
@@ -686,13 +707,13 @@ YRS_TARBALL := y-crdt-0.23.5.tar.gz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
-ZLIB_SHA256SUM := d7a0654783a4da529d1bb793b7ad9c3318020af77667bcae35f95d0e42a792f3
-ZLIB_TARBALL := zlib-1.3.2.tar.xz
+ZLIB_SHA256SUM := 4f11c512053d7bab8d9e9b89bde3575add3e4c50a383b42ef6cb837035fc5a7c
+ZLIB_TARBALL := zlib-1.4.tar.xz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
-ZSTD_SHA256SUM := eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3
-ZSTD_TARBALL := zstd-1.5.7.tar.gz
+ZSTD_SHA256SUM := 2ba599ae2a257976278e7e71e998433a387bfd18aa7b78678229fd5d84f5e9b8
+ZSTD_TARBALL := zstd-1.6.0.tar.gz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
@@ -701,13 +722,13 @@ ZMF_TARBALL := libzmf-0.0.2.tar.xz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
-ZXCVBN_C_SHA256SUM := 11e39f6776f9c82c68b2acb94336e32697d4ab6cdb4ac16f9583ccbdd735113a
-ZXCVBN_C_TARBALL := zxcvbn-c-2.6.tar.gz
+ZXCVBN_C_SHA256SUM := 0548647d8cda5c0d52e6e00cd6896005f2813869f9ed93c245536129e3bd3f4b
+ZXCVBN_C_TARBALL := zxcvbn-c-2.7.tar.gz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts
-ZXING_SHA256SUM := c3c02c29c0b519de7bd4e25b376e606e87f0761befd1282815642a2246613d14
-ZXING_TARBALL := zxing-cpp-3.1.1.tar.gz
+ZXING_SHA256SUM := eacc2495f452be751d9dd453f4d6cccd0e9a40131e002bcf54d2580ce5c19ad8
+ZXING_TARBALL := zxing-cpp-3.2.0.tar.gz
 # three static lines
 # so that git cherry-pick
 # will not run into conflicts

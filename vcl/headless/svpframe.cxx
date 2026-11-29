@@ -194,10 +194,6 @@ void SvpSalFrame::SetMenu( SalMenu* )
 {
 }
 
-void SvpSalFrame::SetExtendedFrameStyle( SalExtStyle )
-{
-}
-
 void SvpSalFrame::Show( bool bVisible, bool bNoActivate )
 {
     if (m_nStyle == SalFrameStyleFlags::NONE)
@@ -512,7 +508,6 @@ const SystemEnvData& SvpSalFrame::GetSystemData() const
 SalFrame::SalPointerState SvpSalFrame::GetPointerState()
 {
     SalPointerState aState;
-    aState.mnState = 0;
     return aState;
 }
 

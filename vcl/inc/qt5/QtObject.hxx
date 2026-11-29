@@ -52,8 +52,12 @@ public:
     // bWidgetHost: host a native Qt widget subtree (welded InterimItemWindow
     // content, QtInstance::CreateInterimBuilder) instead of a foreign
     // rendering surface (video/OpenGL) -- the Qt counterpart of gtk3's
-    // GtkSalObject/GtkSalObjectWidgetClip split.
-    QtObject(QtFrame* pParent, bool bShow, bool bWidgetHost = false);
+    // GtkSalObject/GtkSalObjectWidgetClip split.  The bShow parameter this
+    // used to sit next to is gone with upstream (ed43d04e4c41: its only
+    // caller, SystemChildWindow::ImplInitSysChild, always passed false, so
+    // the show() call it drove was dead), leaving this as the fork's only
+    // addition to the signature.
+    QtObject(QtFrame* pParent, bool bWidgetHost = false);
     ~QtObject() override;
 
     QtFrame* frame() const { return m_pParent; }

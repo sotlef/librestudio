@@ -19,10 +19,25 @@
 function(librestudio_vendor_md4c)
     message(STATUS "md4c: no system package found -- building md4c 0.5.3 from source")
 
-    # download.lst's own MD4C_TARBALL/MD4C_SHA256SUM, verified directly and
-    # cross-checked against the real downloaded file's own sha256sum.
+    # This port's own pin, first taken from download.lst's MD4C_TARBALL/
+    # MD4C_SHA256SUM and cross-checked against the real downloaded file's own
+    # sha256sum.  It no longer matches download.lst, which upstream has since
+    # moved to md4c-0.6.0.tar.gz (689334c8b979 "md4c: upgrade to 0.6.0");
+    # bumping it here is a separate decision from getting this build to link,
+    # so the pin -- and this sentence -- stay where they are until it is made.
     librestudio_fetch_tarball(md4c md4c-release-0.5.3.tar.gz
         353c346f376b87c954a13f3415ede2d51264cc61dc5abcd38ff1d2aa0d059b9e)
+
+    # The version this driver really builds, exported for
+    # cmake/LibreStudioConfigHeaders.cmake to write into config_md4c.h.  The
+    # pair cannot be copied from configure.ac's MD4C_MAJOR/MD4C_MINOR default
+    # of 0/6, which is not a constant but the version of configure.ac's own
+    # bundled tarball (0.6.0 since the same upstream bump); this port vendors
+    # 0.5.3, so the number travels with the pin above instead of being
+    # repeated somewhere else.  sw/source/filter/md/mdcallbcks.cxx picks
+    # md4c's callback-API shape from it, so a wrong pair compiles the 0.6
+    # signatures against 0.5 headers.
+    set(LIBRESTUDIO_MD4C_VENDOR_VERSION "0.5.3" CACHE INTERNAL "" FORCE)
 
     # StaticLibrary_md4c.mk's own source list, transcribed verbatim
     # (re-verified against the real 0.5.3 tarball: all 3 files exist, 0

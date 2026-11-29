@@ -352,6 +352,7 @@ set(VCL_SOURCES
     vcl/source/bitmap/BlendFrameCache
     vcl/source/bitmap/Octree
     vcl/source/bitmap/salbmp
+    vcl/source/canvas/CanvasFactory
     vcl/source/image/Image
     vcl/source/image/ImageTree
     vcl/source/image/ImageRepository
@@ -426,7 +427,9 @@ set(VCL_SOURCES
     vcl/source/filter/idxf/dxf2mtf
     vcl/source/filter/idxf/dxfblkrd
     vcl/source/filter/idxf/dxfentrd
+    vcl/source/filter/idxf/dxfgeom
     vcl/source/filter/idxf/dxfgrprd
+    vcl/source/filter/idxf/dxfmtext
     vcl/source/filter/idxf/dxfreprd
     vcl/source/filter/idxf/dxftblrd
     vcl/source/filter/idxf/dxfvec
@@ -664,6 +667,8 @@ if (USE_HEADLESS_CODE)
         vcl/headless/svpgdi
         vcl/headless/SvpGraphicsBackend
         vcl/headless/CairoCommon
+        vcl/headless/cairo
+        vcl/headless/cairohelper
         vcl/headless/BitmapHelper
         vcl/headless/svpdummies
         vcl/headless/svpinst
@@ -1398,6 +1403,14 @@ if (ENABLE_GTK3)
         "${CMAKE_SOURCE_DIR}/vcl/inc"
         "${CMAKE_SOURCE_DIR}/vcl/unx"
         "${CMAKE_SOURCE_DIR}/vcl/unx/gtk3"
+        # 305690c12c8f "vcl gtk: Use frozen::unordered_map for filepicker
+        # resource mapping" made vcl/unx/gtk3/fpicker/resourceprovider.cxx
+        # include <frozen/unordered_map.h>, and vcl/Library_vclplug_gtk3.mk's
+        # use_externals block gained "frozen" in the same commit.  frozen is
+        # header-only, so this is an include path rather than a link edge, and
+        # vcl's own copy of it does not reach the plug-in: vclplug_gtk3 is a
+        # separate target with its own PRIVATE list.
+        "${FROZEN_INCLUDE_DIR}"
         "${OFFICECFG_INCLUDE_DIR}"
         "${udkapi_normal_HEADERS_INCLUDE_DIR}"
         "${offapi_normal_HEADERS_INCLUDE_DIR}")
@@ -1503,6 +1516,18 @@ if (ENABLE_QT6)
     # This port's own convention is followed here rather than configure.ac's
     # qmake mechanism.
     pkg_check_modules(QT6 REQUIRED IMPORTED_TARGET Qt6Core Qt6Gui Qt6Widgets)
+
+    # configure.ac:14405-14409, reached only inside this same Qt6 block: with
+    # USING_X11, Qt6 gains xcb ("needed for key modifier handling in X11", its
+    # own words) through QT6_CFLAGS/QT6_LIBS, and QT6_USING_X11 is defined --
+    # see cmake/config/config_vclplug.h.in for what that macro switches.  The
+    # library is a real link dependency here rather than only the macro's
+    # justification: vcl/qt5/QtX11Support.cxx, which Library_vclplug_qt6.mk
+    # adds $(if $(USING_X11), ...) and which the source list below therefore
+    # carries, calls xcb_change_property.
+    if (USING_X11)
+        pkg_check_modules(QT6_XCB REQUIRED IMPORTED_TARGET xcb)
+    endif ()
 
     # Meta Object Compiler lookup. configure.ac (lines 14357-14369) builds
     # moc6_search_path by hand from every Qt6 libdir's libexec/ sibling, then the
@@ -1739,6 +1764,10 @@ if (ENABLE_QT6)
         PkgConfig::EPOXY ${LIBRESTUDIO_GRAPHITE2_TARGET}
         PkgConfig::QT6
         m dl)
+
+    if (USING_X11)
+        target_link_libraries(vclplug_qt6 PRIVATE PkgConfig::QT6_XCB)
+    endif ()
 
     # $(if $(filter TRUE,$(ENABLE_CAIRO_CANVAS) $(USE_HEADLESS_CODE)),cairo)
     # from the externals list (lines 58-68). Both switches are TRUE in this

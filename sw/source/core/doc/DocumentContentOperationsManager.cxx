@@ -322,7 +322,10 @@ namespace sw
                     || IDocumentMarkAccess::GetType(*pMark) == IDocumentMarkAccess::MarkType::CROSSREF_HEADING_BOOKMARK);
                 continue; // can't insert duplicate cross reference mark
             }
-            rDestDoc.getIDocumentMarkAccess()->renameMark(pNewMark, sRequestedName);
+            // tdf#169167 - do not rename annotation marks since it breaks the link to their comment
+            if (IDocumentMarkAccess::GetType(*pMark)
+                != IDocumentMarkAccess::MarkType::ANNOTATIONMARK)
+                rDestDoc.getIDocumentMarkAccess()->renameMark(pNewMark, sRequestedName);
 
             // copying additional attributes for bookmarks or fieldmarks
             ::sw::mark::Bookmark* const pNewBookmark =
@@ -1293,7 +1296,8 @@ namespace //local functions originally from docfmt.cxx
                         }
                     }
                 }
-            } while( pRStt <= rRg.Start() && ++nRedlPos < rDoc.getIDocumentRedlineAccess().GetRedlineTable().size());
+            } while (*pRStt <= *rRg.End()
+                     && ++nRedlPos < rDoc.getIDocumentRedlineAccess().GetRedlineTable().size());
         }
         if (!xExtra && bExistingFormatRedlineAtRange)
         {
@@ -1857,7 +1861,7 @@ namespace //local functions originally from docfmt.cxx
         }
 
         /* now if range */
-        sal_uLong nNodes = 0;
+        sal_Int32 nNodes = 0;
 
         SwNodeIndex aSt( rDoc.GetNodes() );
         SwNodeIndex aEnd( rDoc.GetNodes() );
@@ -2186,7 +2190,7 @@ void DocumentContentOperationsManager::DeleteDummyChar(
 
 void DocumentContentOperationsManager::DeleteRange( SwPaM & rPam )
 {
-    // Seek all redlines that are in that PaM to be deleted..
+    // Seek all redlines that are in that PaM to be deleted.
     SwRedlineTable::size_type nRedlStart = m_rDoc.getIDocumentRedlineAccess().GetRedlinePos(
         rPam.Start()->GetNode(), RedlineType::Any);
     SwRedlineTable::size_type nRedlEnd = m_rDoc.getIDocumentRedlineAccess().GetRedlineEndPos(
@@ -3178,10 +3182,10 @@ void DocumentContentOperationsManager::TransliterateText(
     // to avoid freezing, if transliteration could result too many redlines
     if ( bUseRedlining )
     {
-        const sal_uLong nMaxRedlines = 500;
+        const sal_Int32 nMaxRedlines = 500;
         const bool bIsTitleCase = rTrans.getType() == TransliterationFlags::TITLE_CASE;
-        sal_uLong nAffectedNodes = 0;
-        sal_uLong nAffectedChars = nEndCnt;
+        sal_Int32 nAffectedNodes = 0;
+        sal_Int32 nAffectedChars = nEndCnt;
         SwNodeIndex aIdx( pStart->GetNode() );
         for( ; aIdx.GetIndex() <= nEndNd; ++aIdx )
         {
@@ -4184,7 +4188,7 @@ void DocumentContentOperationsManager::CopyFlyInFlyImpl(
         {
             // First, determine number of anchor text node in the copied range.
             // Note: The anchor text node *have* to be inside the copied range.
-            sal_uLong nAnchorTextNdNumInRange( 0 );
+            sal_Int32 nAnchorTextNdNumInRange( 0 );
             bool bAnchorTextNdFound( false );
             // start at the first node for which flys are copied
             SwNodeIndex aIdx(pCopiedPaM ? pCopiedPaM->Start()->GetNode() : rRg.aStart.GetNode());
@@ -4604,6 +4608,14 @@ bool DocumentContentOperationsManager::DeleteRangeImplImpl(SwPaM & rPam, SwDelet
 
     if (!rPam.HasMark()
         || (*pStart == *pEnd && !IsFlySelectedByCursor(m_rDoc, *pStart, *pEnd)))
+    {
+        return false;
+    }
+
+    // A delete stays within one cell of a table, the same rule that a cursor selection follows
+    const SwStartNode* pStartBox = pStart->GetNode().FindTableBoxStartNode();
+    const SwStartNode* pEndBox = pEnd->GetNode().FindTableBoxStartNode();
+    if (pStartBox != pEndBox)
     {
         return false;
     }

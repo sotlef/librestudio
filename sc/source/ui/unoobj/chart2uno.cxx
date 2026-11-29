@@ -88,6 +88,9 @@ std::span<const SfxItemPropertyMapEntry> lcl_GetDataSequencePropertyMap()
 {
     static const SfxItemPropertyMapEntry aDataSequencePropertyMap_Impl[] =
     {
+        { u"ChartExDimType"_ustr, 0, cppu::UnoType<sal_Int32>::get(),                 0, 0 },
+        { u"ChartExFormula"_ustr, 0, cppu::UnoType<OUString>::get(),                  0, 0 },
+        { u"ChartExNFormula"_ustr, 0, cppu::UnoType<OUString>::get(),                 0, 0 },
         { SC_UNONAME_HIDDENVALUES, 0, cppu::UnoType<uno::Sequence<sal_Int32>>::get(),                 0, 0 },
         { SC_UNONAME_ROLE, 0, cppu::UnoType<css::chart2::data::DataSequenceRole>::get(),                  0, 0 },
         { SC_UNONAME_INCLUDEHIDDENCELLS, 0,        cppu::UnoType<bool>::get(),                  0, 0 },
@@ -1381,7 +1384,10 @@ public:
         ScSingleRefData& s = rData.Ref1;
         ScSingleRefData& e = rData.Ref2;
 
-        if(abs((e.Col()-s.Col())*(e.Row()-s.Row())) < SHRINK_RANGE_THRESHOLD)
+        // tdf#133808 - use cell counts in order to shrink entire columns/rows
+        const sal_Int64 nCells = (static_cast<sal_Int64>(std::abs(e.Col() - s.Col())) + 1)
+                                 * (static_cast<sal_Int64>(std::abs(e.Row() - s.Row())) + 1);
+        if (nCells < SHRINK_RANGE_THRESHOLD)
             return;
 
         SCCOL nMinCol = mpDoc->MaxCol(), nMaxCol = 0;

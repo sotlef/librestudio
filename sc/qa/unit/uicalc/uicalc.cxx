@@ -9,6 +9,7 @@
 
 #include "../helper/qahelper.hxx"
 #include <LibreOfficeKit/LibreOfficeKitEnums.h>
+#include <drawview.hxx>
 #include <drwlayer.hxx>
 #include <unotools/syslocaleoptions.hxx>
 #include <vcl/keycodes.hxx>
@@ -2161,6 +2162,43 @@ CPPUNIT_TEST_FIXTURE(ScUiCalcTest, testPasteAsLink)
                                  WEIGHT_NORMAL, aFont.GetWeightMaybeAskConfig());
 }
 
+CPPUNIT_TEST_FIXTURE(ScUiCalcTest, testTdf57274_paste_special_link_empty_cells)
+{
+    createScDoc();
+    ScDocument* pDoc = getScDoc();
+
+    // Source range A1:A3 spans several rows including an empty cell in A2
+    insertStringToCell(u"A1"_ustr, u"1");
+    insertStringToCell(u"A3"_ustr, u"3");
+
+    goToCell(u"A1:A3"_ustr);
+    dispatchCommand(mxComponent, u".uno:Copy"_ustr, {});
+
+    // Paste Special with paste all and link
+    goToCell(u"B1"_ustr);
+    uno::Sequence<beans::PropertyValue> aArgs = comphelper::InitPropertySequence(
+        { { "Flags", uno::Any(u"A"_ustr) },
+          { "FormulaCommand", uno::Any(sal_uInt16(ScPasteFunc::NONE)) },
+          { "SkipEmptyCells", uno::Any(false) },
+          { "Transpose", uno::Any(false) },
+          { "AsLink", uno::Any(true) },
+          { "MoveMode", uno::Any(sal_uInt16(InsCellCmd::INS_NONE)) } });
+    dispatchCommand(mxComponent, u".uno:InsertContents"_ustr, aArgs);
+
+    CPPUNIT_ASSERT_EQUAL(u"=$Sheet1.$A$1"_ustr, pDoc->GetFormula(1, 0, 0)); // B1
+    // Without the fix in place, this test would have failed with
+    // - Expected: =$Sheet1.$A$2
+    // - Actual  :
+    // i.e. no reference was created for the empty source cell
+    CPPUNIT_ASSERT_EQUAL(u"=$Sheet1.$A$2"_ustr, pDoc->GetFormula(1, 1, 0)); // B2
+    CPPUNIT_ASSERT_EQUAL(0.0, pDoc->GetValue(1, 1, 0)); // B2
+    CPPUNIT_ASSERT_EQUAL(u"=$Sheet1.$A$3"_ustr, pDoc->GetFormula(1, 2, 0)); // B3
+
+    // The link to the previously empty cell must follow its source
+    insertStringToCell(u"A2"_ustr, u"2");
+    CPPUNIT_ASSERT_EQUAL(2.0, pDoc->GetValue(1, 1, 0)); // B2
+}
+
 CPPUNIT_TEST_FIXTURE(ScUiCalcTest, testTdf119659)
 {
     createScDoc();
@@ -2299,6 +2337,32 @@ CPPUNIT_TEST_FIXTURE(ScUiCalcTest, testTdf138710)
     dispatchCommand(mxComponent, u".uno:Undo"_ustr, {});
 
     CPPUNIT_ASSERT_EQUAL(u"Total"_ustr, pDoc->GetString(ScAddress(0, 0, 1)));
+}
+
+CPPUNIT_TEST_FIXTURE(ScUiCalcTest, testTdf173608_relative_references_when_copying_sheets)
+{
+    createScDoc();
+    ScDocument* pDoc = getScDoc();
+
+    insertStringToCell(u"A1"_ustr, u"1");
+    insertStringToCell(u"A2"_ustr, u"2");
+
+    insertNewSheet(*pDoc);
+
+    insertStringToCell(u"A1"_ustr, u"=$Sheet1.A1+1");
+    insertStringToCell(u"A2"_ustr, u"=Sheet1.A2+1");
+
+    CPPUNIT_ASSERT_EQUAL(u"2"_ustr, pDoc->GetString(ScAddress(0, 0, 1)));
+    CPPUNIT_ASSERT_EQUAL(u"3"_ustr, pDoc->GetString(ScAddress(0, 1, 1)));
+
+    dispatchCommand(mxComponent, u".uno:DuplicateSheet"_ustr, {});
+    CPPUNIT_ASSERT_EQUAL(static_cast<SCTAB>(3), pDoc->GetTableCount());
+
+    CPPUNIT_ASSERT_EQUAL(u"2"_ustr, pDoc->GetString(ScAddress(0, 0, 2)));
+    // Without the fix in place, this test would have failed with
+    // - Expected: 4
+    // - Actual  : 3
+    CPPUNIT_ASSERT_EQUAL(u"4"_ustr, pDoc->GetString(ScAddress(0, 1, 2)));
 }
 
 CPPUNIT_TEST_FIXTURE(ScUiCalcTest, testTdf128914)

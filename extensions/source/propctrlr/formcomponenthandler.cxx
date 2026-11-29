@@ -1859,8 +1859,14 @@ namespace pcr
                 OUString sImageURL;
                 impl_getPropertyValue_throw( PROPERTY_IMAGE_URL ) >>= sImageURL;
 
+                // tdf#119988 - enable scaling for an embedded image without an url
+                Reference<graphic::XGraphic> xGraphic;
+                if (sImageURL.isEmpty() && m_xComponent
+                    && impl_componentHasProperty_throw(PROPERTY_GRAPHIC))
+                    m_xComponent->getPropertyValue(PROPERTY_GRAPHIC) >>= xGraphic;
+
                 _rxInspectorUI->enablePropertyUI( impl_getPropertyNameFromId_nothrow( _nPropId ),
-                    ( !sControlSource.isEmpty() ) || ( !sImageURL.isEmpty() )
+                    ( !sControlSource.isEmpty() ) || ( !sImageURL.isEmpty() || xGraphic )
                 );
             }
             break;  // case PROPERTY_ID_SCALEIMAGE, PROPERTY_ID_SCALE_MODE
@@ -2746,7 +2752,7 @@ namespace pcr
         ::sfx2::FileDialogHelper aFileDlg(
                 ui::dialogs::TemplateDescription::FILEOPEN_LINK_PREVIEW,
                 FileDialogFlags::Graphic, pWin);
-        aFileDlg.SetContext(sfx2::FileDialogHelper::FormsInsertImage);
+        aFileDlg.SetContext(sfx2::FileDialogHelper::Context::FormsInsertImage);
         aFileDlg.SetTitle(aStrTrans);
         // non-linked images ( e.g. those located in the document
         // stream ) only if document is available

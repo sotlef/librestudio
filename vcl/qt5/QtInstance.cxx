@@ -404,7 +404,7 @@ void QtInstance::DestroyFrame(SalFrame* pFrame)
     }
 }
 
-SalObject* QtInstance::CreateObject(SalFrame* pParent, SystemWindowData* pWindowData, bool bShow)
+SalObject* QtInstance::CreateObject(SalFrame* pParent, SystemWindowData* pWindowData)
 {
     SolarMutexGuard aGuard;
 
@@ -418,7 +418,7 @@ SalObject* QtInstance::CreateObject(SalFrame* pParent, SystemWindowData* pWindow
 
     SalObject* pRet(nullptr);
     RunInMainThread(
-        [&]() { pRet = new QtObject(static_cast<QtFrame*>(pParent), bShow, bWidgetHost); });
+        [&]() { pRet = new QtObject(static_cast<QtFrame*>(pParent), bWidgetHost); });
     assert(pRet);
     return pRet;
 }
@@ -447,7 +447,7 @@ std::unique_ptr<SalMenu> QtInstance::CreateMenu(bool bMenuBar, Menu* pVCLMenu)
 
 std::unique_ptr<SalMenuItem> QtInstance::CreateMenuItem(const SalItemParams& rItemData)
 {
-    return std::unique_ptr<SalMenuItem>(new QtMenuItem(&rItemData));
+    return std::unique_ptr<SalMenuItem>(new QtMenuItem(rItemData));
 }
 
 SalTimer* QtInstance::CreateSalTimer()
@@ -456,7 +456,7 @@ SalTimer* QtInstance::CreateSalTimer()
     return m_pTimer;
 }
 
-SalSystem* QtInstance::CreateSalSystem() { return new QtSystem; }
+std::unique_ptr<SalSystem> QtInstance::CreateSalSystem() { return std::make_unique<QtSystem>(); }
 
 bool QtInstance::ImplYield(bool bWait, bool bHandleAllCurrentEvents)
 {
@@ -588,11 +588,10 @@ QtInstance::createPicker(css::uno::Reference<css::uno::XComponentContext> const&
     return new QtFilePicker(context, eMode);
 }
 
-css::uno::Reference<css::ui::dialogs::XFilePicker2>
+css::uno::Reference<css::ui::dialogs::XFilePicker3>
 QtInstance::createFilePicker(const css::uno::Reference<css::uno::XComponentContext>& context)
 {
-    return css::uno::Reference<css::ui::dialogs::XFilePicker2>(
-        createPicker(context, QFileDialog::ExistingFile));
+    return createPicker(context, QFileDialog::ExistingFile);
 }
 
 css::uno::Reference<css::ui::dialogs::XFolderPicker2>
@@ -659,7 +658,6 @@ Platform QtInstance::GetPlatform() const
     if (sPlatformName == u"cocoa")
         return Platform::Mac;
 
-    assert(false && "Unsupported qt VCL platform");
     return Platform::Other;
 }
 
@@ -947,7 +945,7 @@ std::unique_ptr<weld::Builder> QtInstance::CreateInterimBuilder(vcl::Window* pPa
     winData.bClipUsingNativeWidget = true;
 
     VclPtr<SystemChildWindow> pEmbedWindow
-        = VclPtr<SystemChildWindow>::Create(pParent, 0, &winData, false);
+        = VclPtr<SystemChildWindow>::Create(pParent, &winData);
     pEmbedWindow->Show(true, ShowFlags::NoActivate);
     pEmbedWindow->set_expand(true);
 

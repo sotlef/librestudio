@@ -155,6 +155,38 @@ void collectUIInformation(const OUString& rAction, const OUString& aParameters)
 
 sal_uInt32 MakeAllOutlineContentTemporarilyVisible::nLock = 0;
 
+MakeAllOutlineContentTemporarilyVisible::MakeAllOutlineContentTemporarilyVisible(SwDoc* pDoc, bool bScrollToCursor)
+{
+    ++nLock;
+    if (nLock > 1)
+        return;
+    if (SwDocShell* pDocSh = pDoc->GetDocShell())
+        if ((m_pWrtSh = pDocSh->GetWrtShell()) && m_pWrtSh->GetViewOptions() &&
+                m_pWrtSh->GetViewOptions()->IsShowOutlineContentVisibilityButton())
+        {
+            m_pWrtSh->LockView(true);
+            m_pWrtSh->LockPaint(LockPaintReason::OutlineFolding);
+            m_pWrtSh->MakeAllFoldedOutlineContentVisible();
+            m_bScrollToCursor = bScrollToCursor;
+            m_bDone = true;
+        }
+}
+
+MakeAllOutlineContentTemporarilyVisible::~MakeAllOutlineContentTemporarilyVisible() COVERITY_NOEXCEPT_FALSE
+{
+    --nLock;
+    if (nLock > 0)
+        return;
+    if (m_bDone && m_pWrtSh)
+    {
+        m_pWrtSh->MakeAllFoldedOutlineContentVisible(false);
+        m_pWrtSh->UnlockPaint();
+        m_pWrtSh->LockView(false);
+        if (m_bScrollToCursor)
+            m_pWrtSh->UpdateCursor(SwCursorShell::SCROLLWIN);
+    }
+}
+
 static bool lcl_IsAllowed(const SwWrtShell* rSh)
 {
     if (rSh->GetViewOptions()->IsShowOutlineContentVisibilityButton() && rSh->IsEndPara())
@@ -1708,7 +1740,7 @@ void SwWrtShell::NumOrBulletOn(bool bNum)
         const SwTextNode *const pTextNode = sw::GetParaPropsNode(*GetLayout(),
                 GetCursor()->GetPoint()->GetNode());
         const SwTwips nWidthOfTabs = pTextNode
-                                     ? pTextNode->GetWidthOfLeadingTabs()
+                                     ? pTextNode->GetWidthOfLeadingTabs().as_twip<SwTwips>()
                                      : 0;
         GetDoc()->getIDocumentContentOperations().RemoveLeadingWhiteSpace(*GetCursor());
 
@@ -1777,7 +1809,7 @@ void SwWrtShell::NumOrBulletOn(bool bNum)
              ePosAndSpaceMode == SvxNumberFormat::LABEL_ALIGNMENT )
         {
 
-            const SwTwips nTextNodeIndent = pTextNode->GetAdditionalIndentForStartingNewList();
+            const SwTwips nTextNodeIndent = pTextNode->GetAdditionalIndentForStartingNewList().as_twip<SwTwips>();
             if ( ( nTextNodeIndent + nWidthOfTabs ) != 0 )
             {
                 // #i111172#/fdo#85666

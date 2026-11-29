@@ -1061,9 +1061,8 @@ void RtfAttributeOutput::TablePositioning(const SwFrameFormat* pFlyFormat)
             m_aRowDefs.append(LO_STRING_SVTOOLS_RTF_TPOSXR);
             break;
         default:
-            SwTwips nTPosX = pFlyFormat->GetHoriOrient().GetPos();
             m_aRowDefs.append(LO_STRING_SVTOOLS_RTF_TPOSX);
-            m_aRowDefs.append(static_cast<sal_Int32>(nTPosX));
+            m_aRowDefs.append(pFlyFormat->GetHoriOrient().getPosition().as_twip<sal_Int32>());
             break;
     }
 
@@ -1083,9 +1082,8 @@ void RtfAttributeOutput::TablePositioning(const SwFrameFormat* pFlyFormat)
             m_aRowDefs.append(LO_STRING_SVTOOLS_RTF_TPOSYB);
             break;
         default:
-            SwTwips nTPosY = pFlyFormat->GetVertOrient().GetPos();
             m_aRowDefs.append(LO_STRING_SVTOOLS_RTF_TPOSY);
-            m_aRowDefs.append(static_cast<sal_Int32>(nTPosY));
+            m_aRowDefs.append(pFlyFormat->GetVertOrient().getPosition().as_twip<sal_Int32>());
             break;
     }
 
@@ -1127,8 +1125,11 @@ void RtfAttributeOutput::TableDefinition(
     TableHeight(pTableTextNodeInfoInner);
     TableCanSplit(pTableTextNodeInfoInner);
 
-    // Write table positioning properties in case this is a floating table.
-    TablePositioning(pTable->GetTableNode()->GetFlyFormat());
+    // Write table positioning properties in case this is a floating table. Tables nested in it
+    // are not positioned.
+    const SwTableNode* pTableNode = pTable->GetTableNode();
+    if (pTableNode->StartOfSectionNode()->GetStartNodeType() == SwFlyStartNode)
+        TablePositioning(pTableNode->GetFlyFormat());
 
     // Cell margins
     const SvxBoxItem& rBox = pFormat->GetBox();
@@ -2448,6 +2449,9 @@ void RtfAttributeOutput::writeTextFrame(const ww8::Frame& rFrame, bool bTextBox)
         m_rExport.m_pTableInfo = std::make_shared<ww8::WW8TableInfo>();
         std::unique_ptr<SwWriteTable> pTableWrt(std::move(m_pTableWrt));
         sal_uInt32 nTableDepth = m_nTableDepth;
+        OStringBuffer aRowDefs = std::exchange(m_aRowDefs, {});
+        std::vector<OString> aTables = std::exchange(m_aTables, {});
+        OStringBuffer aAfterRuns = std::exchange(m_aAfterRuns, {});
 
         m_nTableDepth = 0;
         /*
@@ -2484,6 +2488,9 @@ void RtfAttributeOutput::writeTextFrame(const ww8::Frame& rFrame, bool bTextBox)
         m_rExport.m_pTableInfo = std::move(pTableInfoOrig);
         m_pTableWrt = std::move(pTableWrt);
         m_nTableDepth = nTableDepth;
+        m_aRowDefs = std::move(aRowDefs);
+        m_aTables = std::move(aTables);
+        m_aAfterRuns = std::move(aAfterRuns);
     }
 
     m_rExport.m_pParentFrame = nullptr;
@@ -2539,8 +2546,10 @@ void RtfAttributeOutput::OutputFlyFrame_Impl(const ww8::Frame& rFrame, const Poi
     if (rFrameFormat.GetFlySplit().GetValue())
     {
         // The frame can split: this was originally from a floating table, write it back as
-        // such.
+        // such. In a table cell it is a nested table, one level deeper than the cell.
         SaveRunState aState(*this);
+        ww8::WW8TableInfo::Pointer_t pTableInfoOrig = std::exchange(
+            m_rExport.m_pTableInfo, std::make_shared<ww8::WW8TableInfo>(m_nTableDepth));
         const SwNodeIndex* pNodeIndex = rFrameFormat.GetContent().GetContentIdx();
         SwNodeOffset nStt = pNodeIndex ? pNodeIndex->GetIndex() + 1 : SwNodeOffset(0);
         SwNodeOffset nEnd
@@ -2548,6 +2557,14 @@ void RtfAttributeOutput::OutputFlyFrame_Impl(const ww8::Frame& rFrame, const Poi
         m_rExport.SaveData(nStt, nEnd);
         GetExport().WriteText();
         m_rExport.RestoreData();
+        m_rExport.m_pTableInfo = std::move(pTableInfoOrig);
+        // The rest of the paragraph is back in the cell.
+        if (m_nTableDepth > 0)
+            m_rExport.Strm()
+                .WriteOString(OOO_STRING_SVTOOLS_RTF_PARD OOO_STRING_SVTOOLS_RTF_INTBL
+                                  OOO_STRING_SVTOOLS_RTF_ITAP)
+                .WriteNumberAsString(m_nTableDepth)
+                .WriteChar(' ');
         return;
     }
 
@@ -4114,12 +4131,13 @@ void RtfAttributeOutput::FormatVertOrientation(const SwFormatVertOrient& rFlyVer
             break;
     }
 
+    const SwTwips nVerticalPosition = rFlyVert.getPosition().as_twip<SwTwips>();
     m_rExport.Strm().WriteOString(OOO_STRING_SVTOOLS_RTF_SHPTOP);
-    m_rExport.Strm().WriteNumberAsString(rFlyVert.GetPos());
+    m_rExport.Strm().WriteNumberAsString(nVerticalPosition);
     if (m_pFlyFrameSize)
     {
         m_rExport.Strm().WriteOString(OOO_STRING_SVTOOLS_RTF_SHPBOTTOM);
-        m_rExport.Strm().WriteNumberAsString(rFlyVert.GetPos() + m_pFlyFrameSize->Height());
+        m_rExport.Strm().WriteNumberAsString(nVerticalPosition + m_pFlyFrameSize->Height());
     }
 }
 
@@ -4161,12 +4179,13 @@ void RtfAttributeOutput::FormatHorizOrientation(const SwFormatHoriOrient& rFlyHo
             break;
     }
 
+    const SwTwips nHorizontalPosition = rFlyHori.getPosition().as_twip<SwTwips>();
     m_rExport.Strm().WriteOString(OOO_STRING_SVTOOLS_RTF_SHPLEFT);
-    m_rExport.Strm().WriteNumberAsString(rFlyHori.GetPos());
+    m_rExport.Strm().WriteNumberAsString(nHorizontalPosition);
     if (m_pFlyFrameSize)
     {
         m_rExport.Strm().WriteOString(OOO_STRING_SVTOOLS_RTF_SHPRIGHT);
-        m_rExport.Strm().WriteNumberAsString(rFlyHori.GetPos() + m_pFlyFrameSize->Width());
+        m_rExport.Strm().WriteNumberAsString(nHorizontalPosition + m_pFlyFrameSize->Width());
     }
 }
 

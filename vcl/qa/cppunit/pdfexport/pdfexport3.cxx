@@ -84,7 +84,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf157397)
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"PDF_export_with_formcontrol.fodt");
     skipValidation();
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 
     // Parse the export result.
     SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);
@@ -95,11 +95,8 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf157397)
     CPPUNIT_ASSERT_EQUAL(size_t(1), aPages.size());
 
     vcl::filter::PDFObjectElement* pDocument(nullptr);
-    for (const auto& rDocElement : aDocument.GetElements())
+    for (auto* pObject1 : aDocument.GetObjects())
     {
-        auto pObject1 = dynamic_cast<vcl::filter::PDFObjectElement*>(rDocElement.get());
-        if (!pObject1)
-            continue;
         auto pType1 = dynamic_cast<vcl::filter::PDFNameElement*>(pObject1->Lookup("Type"_ostr));
         if (pType1 && pType1->GetValue() == "StructElem")
         {
@@ -414,7 +411,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf135192)
 
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"tdf135192-1.fodp");
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 
     // Parse the export result.
     SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);
@@ -425,11 +422,8 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf135192)
     CPPUNIT_ASSERT_EQUAL(size_t(1), aPages.size());
 
     int nTable(0);
-    for (const auto& rDocElement : aDocument.GetElements())
+    for (auto* pObject1 : aDocument.GetObjects())
     {
-        auto pObject1 = dynamic_cast<vcl::filter::PDFObjectElement*>(rDocElement.get());
-        if (!pObject1)
-            continue;
         auto pType1 = dynamic_cast<vcl::filter::PDFNameElement*>(pObject1->Lookup("Type"_ostr));
         if (pType1 && pType1->GetValue() == "StructElem")
         {
@@ -546,7 +540,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf154955)
     aMediaDescriptor[u"FilterData"_ustr] <<= aFilterData;
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"grouped-shape.fodt");
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 
     // Parse the export result.
     SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);
@@ -624,11 +618,8 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf154955)
     CPPUNIT_ASSERT_GREATEREQUAL(1, nArtifacts);
 
     int nFigure(0);
-    for (const auto& rDocElement : aDocument.GetElements())
+    for (auto* pObject : aDocument.GetObjects())
     {
-        auto pObject = dynamic_cast<vcl::filter::PDFObjectElement*>(rDocElement.get());
-        if (!pObject)
-            continue;
         auto pType = dynamic_cast<vcl::filter::PDFNameElement*>(pObject->Lookup("Type"_ostr));
         if (pType && pType->GetValue() == "StructElem")
         {
@@ -681,7 +672,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf155190)
 
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"tdf155190.odt");
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 
     // Parse the export result.
     SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);
@@ -693,11 +684,8 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf155190)
 
     int nDiv(0);
     int nFigure(0);
-    for (const auto& rDocElement : aDocument.GetElements())
+    for (auto* pObject1 : aDocument.GetObjects())
     {
-        auto pObject1 = dynamic_cast<vcl::filter::PDFObjectElement*>(rDocElement.get());
-        if (!pObject1)
-            continue;
         auto pType1 = dynamic_cast<vcl::filter::PDFNameElement*>(pObject1->Lookup("Type"_ostr));
 
         auto pS1 = dynamic_cast<vcl::filter::PDFNameElement*>(pObject1->Lookup("S"_ostr));
@@ -771,7 +759,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testMediaShapeAnnot)
 
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"vid.odt");
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 
     // Parse the export result.
     SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);
@@ -829,11 +817,8 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testMediaShapeAnnot)
 
     // check ParentTree to find StructElem
     int nRoots(0);
-    for (const auto& rDocElement : aDocument.GetElements())
+    for (auto* pObject1 : aDocument.GetObjects())
     {
-        auto pObject1 = dynamic_cast<vcl::filter::PDFObjectElement*>(rDocElement.get());
-        if (!pObject1)
-            continue;
         auto pType1 = dynamic_cast<vcl::filter::PDFNameElement*>(pObject1->Lookup("Type"_ostr));
         if (pType1 && pType1->GetValue() == "StructTreeRoot")
         {
@@ -911,7 +896,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testFlyFrameHyperlinkAnnot)
 
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"image-hyperlink-alttext.fodt");
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 
     // Parse the export result.
     SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);
@@ -952,11 +937,8 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testFlyFrameHyperlinkAnnot)
 
     // check ParentTree to find StructElem
     int nRoots(0);
-    for (const auto& rDocElement : aDocument.GetElements())
+    for (auto* pObject1 : aDocument.GetObjects())
     {
-        auto pObject1 = dynamic_cast<vcl::filter::PDFObjectElement*>(rDocElement.get());
-        if (!pObject1)
-            continue;
         auto pType1 = dynamic_cast<vcl::filter::PDFNameElement*>(pObject1->Lookup("Type"_ostr));
         if (pType1 && pType1->GetValue() == "StructTreeRoot")
         {
@@ -1047,7 +1029,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testFormControlAnnot)
 
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"formcontrol.fodt");
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 
     // Parse the export result.
     SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);
@@ -1090,11 +1072,8 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testFormControlAnnot)
 
     // check ParentTree to find StructElem
     int nRoots(0);
-    for (const auto& rDocElement : aDocument.GetElements())
+    for (auto* pObject1 : aDocument.GetObjects())
     {
-        auto pObject1 = dynamic_cast<vcl::filter::PDFObjectElement*>(rDocElement.get());
-        if (!pObject1)
-            continue;
         auto pType1 = dynamic_cast<vcl::filter::PDFNameElement*>(pObject1->Lookup("Type"_ostr));
         if (pType1 && pType1->GetValue() == "StructTreeRoot")
         {
@@ -1182,7 +1161,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf142129)
         comphelper::InitPropertySequence({ { "ExportBookmarks", uno::Any(true) } }));
     comphelper::SequenceAsHashMap aMediaDescriptor;
     aMediaDescriptor[u"FilterData"_ustr] <<= aFilterData;
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 
     // Parse the export result.
     vcl::filter::PDFDocument aDocument;
@@ -1273,7 +1252,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testPdfImageRotate180)
     xText->insertTextContent(xCursor->getStart(), xTextContent, /*bAbsorb=*/false);
 
     // Save as PDF.
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     // Parse the export result.
     std::unique_ptr<vcl::pdf::PDFiumDocument> pPdfDocument
@@ -1318,7 +1297,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf144222)
 // Assume Windows has the font for U+4E2D
 #ifdef _WIN32
     loadFromFile(u"tdf144222.ods");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
     std::unique_ptr<vcl::pdf::PDFiumDocument> pPdfDocument
         = parsePDFExport(vcl::pdf::PDFiumLibrary::get());
 
@@ -1359,7 +1338,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf145873)
 {
     // Import the bugdoc and export as PDF.
     loadFromFile(u"tdf145873.pptx");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     std::unique_ptr<vcl::pdf::PDFiumDocument> pPdfDocument
         = parsePDFExport(vcl::pdf::PDFiumLibrary::get());
@@ -1395,7 +1374,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testPdfImageHyperlink)
     // Given a Draw file, containing a PDF image, which has a hyperlink in it:
     // When saving to PDF:
     loadFromFile(u"pdf-image-hyperlink.odg");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     // Then make sure that link is preserved:
     std::unique_ptr<vcl::pdf::PDFiumDocument> pPdfDocument
@@ -1525,7 +1504,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testURIs)
         xCursorProps->setPropertyValue(u"HyperLinkName"_ustr, uno::Any(u"Testname"_ustr));
 
         // Save as PDF.
-        save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+        save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 
         // Use the filter rather than the pdfium route, as per the tdf105093 test, it's
         // easier to parse the annotations
@@ -1575,7 +1554,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testPdfImageAnnots)
     // Given a document with a PDF image that has 2 comments (popup, text) and a hyperlink:
     // When saving to PDF:
     loadFromFile(u"pdf-image-annots.odg");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     // Then make sure only the hyperlink is kept, since Draw itself has its own comments:
     std::unique_ptr<vcl::pdf::PDFiumDocument> pPdfDocument
@@ -1587,6 +1566,35 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testPdfImageAnnots)
     // - Actual  : 3
     // i.e. not only the hyperlink but also the 2 comments were exported, leading to duplication.
     CPPUNIT_ASSERT_EQUAL(1, pPdfPage->getAnnotationCount());
+}
+
+CPPUNIT_TEST_FIXTURE(PdfExportTest3, testPdfImageEncryptedStrings)
+{
+    // Given a document with a PDF image whose annotations carry a hyperlink:
+    loadFromFile(u"pdf-image-annots.odg");
+
+    // When saving as encrypted PDF:
+    save(TestFilter::PDF, /*rParams*/ {}, /*pPassword*/ "secret");
+
+    std::unique_ptr<vcl::pdf::PDFiumDocument> pPdfDocument
+        = parsePDFExport(vcl::pdf::PDFiumLibrary::get(), "secret"_ostr);
+
+    // Then make sure the hyperlink copied out of the image reads back through the password,
+    // which a string encrypted against the wrong object would not:
+    std::unique_ptr<vcl::pdf::PDFiumPage> pPdfPage = pPdfDocument->openPage(0);
+    CPPUNIT_ASSERT(pPdfPage);
+    int nLinkIndex = 0;
+    std::unique_ptr<vcl::pdf::PDFiumLink> pLink
+        = pPdfPage->enumerateLink(&nLinkIndex, pPdfDocument.get());
+    CPPUNIT_ASSERT(pLink);
+    // the target the fixture's embedded PDF carries
+    CPPUNIT_ASSERT_EQUAL(u"https://www.example.com/"_ustr, pLink->getURIPath());
+
+    // Without the accompanying fix the copier wrote the string out as it read it, so it
+    // stood in the file unenciphered and came back out of the decryption as noise
+    const std::string_view aFile(static_cast<const char*>(maMemory.GetData()), maMemory.GetSize());
+    CPPUNIT_ASSERT(aFile.find("/Encrypt") != std::string_view::npos);
+    CPPUNIT_ASSERT_EQUAL(std::string_view::npos, aFile.find("www.example.com"));
 }
 
 CPPUNIT_TEST_FIXTURE(PdfExportTest3, testPdfImageEncryption)
@@ -1607,7 +1615,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testPdfImageEncryption)
     xText->insertTextContent(xCursor->getStart(), xTextContent, /*bAbsorb=*/false);
 
     // When saving as encrypted PDF:
-    save(TestFilter::PDF_WRITER, /*rParams*/ {}, /*pPassword*/ "secret");
+    save(TestFilter::PDF, /*rParams*/ {}, /*pPassword*/ "secret");
 
     // Then make sure that the image is not lost:
     std::unique_ptr<vcl::pdf::PDFiumDocument> pPdfDocument
@@ -1636,7 +1644,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testBitmapScaledown)
     // Given a document with an upscaled and rotated barcode bitmap in it:
     // When saving as PDF:
     loadFromFile(u"bitmap-scaledown.odt");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     // Then verify that the bitmap is not downscaled:
     std::unique_ptr<vcl::pdf::PDFiumDocument> pPdfDocument
@@ -1667,7 +1675,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf139627)
 {
 #if HAVE_MORE_FONTS
     loadFromFile(u"justified-arabic-kashida.odt");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
     std::unique_ptr<vcl::pdf::PDFiumDocument> pPdfDocument
         = parsePDFExport(vcl::pdf::PDFiumLibrary::get());
 
@@ -1745,7 +1753,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testRexportRefToKids)
     // Load the PDF and save as PDF
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"ref-to-kids.pdf");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     // Parse the export result.
     SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);
@@ -1783,7 +1791,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testRexportFilterSingletonArray)
     // Load the PDF and save as PDF
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"ref-to-kids.pdf");
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 
     // Parse the export result.
     SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);
@@ -1829,7 +1837,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testRexportMediaBoxOrigin)
     // Load the PDF and save as PDF
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"ref-to-kids.pdf");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     // Parse the export result.
     SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);
@@ -1889,7 +1897,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testRexportResourceItemReference)
     // Load the PDF and save as PDF
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"ref-to-kids.pdf");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     // Parse the export result.
     SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);
@@ -1933,7 +1941,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf152246)
     aMediaDescriptor[u"FilterData"_ustr] <<= aFilterData;
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"content-control-rtl.docx");
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 
     // Parse the export result.
     SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);
@@ -1985,7 +1993,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf155161)
 {
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"tdf155161.odt");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     // Parse the export result.
     SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);
@@ -1993,11 +2001,8 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf155161)
 
     // Check that all fonts in the document are not Type 3 fonts.
     std::set<OString> aFontNames;
-    for (const auto& aElement : aDocument.GetElements())
+    for (auto* pObject : aDocument.GetObjects())
     {
-        auto pObject = dynamic_cast<vcl::filter::PDFObjectElement*>(aElement.get());
-        if (!pObject)
-            continue;
         auto pType = dynamic_cast<vcl::filter::PDFNameElement*>(pObject->Lookup("Type"_ostr));
         if (pType && pType->GetValue() == "Font")
         {
@@ -2023,17 +2028,14 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTrueTypeCompositeFont)
     // that the subset no longer needs a cmap of our own making.
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"SimpleTestDocument.fodt");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
     SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);
     CPPUNIT_ASSERT(aDocument.Read(aStream));
 
     vcl::filter::PDFObjectElement* pType0 = nullptr;
     vcl::filter::PDFObjectElement* pCIDFont = nullptr;
-    for (const auto& aElement : aDocument.GetElements())
+    for (auto* pObject : aDocument.GetObjects())
     {
-        auto pObject = dynamic_cast<vcl::filter::PDFObjectElement*>(aElement.get());
-        if (!pObject)
-            continue;
         auto pType = dynamic_cast<vcl::filter::PDFNameElement*>(pObject->Lookup("Type"_ostr));
         if (!pType || pType->GetValue() != "Font")
             continue;
@@ -2091,16 +2093,13 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testPDFA1CIDSet)
 
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"tdf171869.odt");
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
     SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);
     CPPUNIT_ASSERT(aDocument.Read(aStream));
 
     vcl::filter::PDFObjectElement* pCIDFont = nullptr;
-    for (const auto& aElement : aDocument.GetElements())
+    for (auto* pObject : aDocument.GetObjects())
     {
-        auto pObject = dynamic_cast<vcl::filter::PDFObjectElement*>(aElement.get());
-        if (!pObject)
-            continue;
         auto pSubtype = dynamic_cast<vcl::filter::PDFNameElement*>(pObject->Lookup("Subtype"_ostr));
         if (pSubtype && pSubtype->GetValue() == "CIDFontType0")
             pCIDFont = pObject;
@@ -2139,16 +2138,13 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testNoCIDSetWithoutPDFA1)
     // Not PDF/A-1, so no CIDSet.
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"tdf171869.odt");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
     SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);
     CPPUNIT_ASSERT(aDocument.Read(aStream));
 
     bool bSawDescriptor = false;
-    for (const auto& aElement : aDocument.GetElements())
+    for (auto* pObject : aDocument.GetObjects())
     {
-        auto pObject = dynamic_cast<vcl::filter::PDFObjectElement*>(aElement.get());
-        if (!pObject)
-            continue;
         auto pType = dynamic_cast<vcl::filter::PDFNameElement*>(pObject->Lookup("Type"_ostr));
         if (!pType || pType->GetValue() != "FontDescriptor")
             continue;
@@ -2163,7 +2159,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf171869)
     // Document using an embedded CID-keyed font (a Source Han Sans subset)
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"tdf171869.odt");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     // Parse the export result.
     SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);
@@ -2173,11 +2169,8 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf171869)
     vcl::filter::PDFObjectElement* pType0 = nullptr;
     vcl::filter::PDFObjectElement* pCIDFont = nullptr;
     int nFonts = 0;
-    for (const auto& aElement : aDocument.GetElements())
+    for (auto* pObject : aDocument.GetObjects())
     {
-        auto pObject = dynamic_cast<vcl::filter::PDFObjectElement*>(aElement.get());
-        if (!pObject)
-            continue;
         auto pType = dynamic_cast<vcl::filter::PDFNameElement*>(pObject->Lookup("Type"_ostr));
         if (!pType || pType->GetValue() != "Font")
             continue;
@@ -2252,11 +2245,39 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf171869)
     CPPUNIT_ASSERT_EQUAL(u"世솅"_ustr, aActualText);
 }
 
+CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf173919)
+{
+// The embedded font has a CBDT table and no glyf or CFF table. Windows and macOS reject such fonts.
+#if !defined MACOSX && !defined _WIN32
+    vcl::filter::PDFDocument aDocument;
+    loadFromFile(u"tdf173919-bitmap-font-space.fodt");
+    save(TestFilter::PDF);
+    SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);
+    CPPUNIT_ASSERT(aDocument.Read(aStream));
+
+    // The space has no bitmap, but it must still go into the Type 3 font with the emoji. Without
+    // the fix in place, the space would go into a TrueType font subset with no glyf table,
+    // which PDF readers fail to load.
+    int nFonts = 0;
+    for (auto* pObject : aDocument.GetObjects())
+    {
+        auto pType = dynamic_cast<vcl::filter::PDFNameElement*>(pObject->Lookup("Type"_ostr));
+        if (!pType || pType->GetValue() != "Font")
+            continue;
+        nFonts++;
+        auto pSubtype = dynamic_cast<vcl::filter::PDFNameElement*>(pObject->Lookup("Subtype"_ostr));
+        CPPUNIT_ASSERT(pSubtype);
+        CPPUNIT_ASSERT_EQUAL("Type3"_ostr, pSubtype->GetValue());
+    }
+    CPPUNIT_ASSERT_EQUAL(1, nFonts);
+#endif
+}
+
 CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf48707_1)
 {
     // Import the bugdoc and export as PDF.
     loadFromFile(u"tdf48707-1.fodt");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     // Parse the export result with pdfium.
     std::unique_ptr<vcl::pdf::PDFiumDocument> pPdfDocument
@@ -2288,7 +2309,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf48707_2)
 {
     // Import the bugdoc and export as PDF.
     loadFromFile(u"tdf48707-2.fodt");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     // Parse the export result with pdfium.
     std::unique_ptr<vcl::pdf::PDFiumDocument> pPdfDocument
@@ -2322,7 +2343,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf48707_2)
 CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf156528)
 {
     loadFromFile(u"wide_page1.fodt");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
     std::unique_ptr<vcl::pdf::PDFiumDocument> pPdfDocument
         = parsePDFExport(vcl::pdf::PDFiumLibrary::get());
 
@@ -2389,7 +2410,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf113866)
     rDocAccess.setPrintData(aDocPrintData);
 
     // Export to pdf
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     // Parse the export result with pdfium.
     std::unique_ptr<vcl::pdf::PDFiumDocument> pPdfDocument
@@ -2426,7 +2447,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf159817)
     comphelper::SequenceAsHashMap aMediaDescriptor;
     aMediaDescriptor[u"FilterData"_ustr] <<= aFilterData;
     loadFromFile(u"tdf159817.fodt");
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 
     std::unique_ptr<vcl::pdf::PDFiumDocument> pPdfDocument
         = parsePDFExport(vcl::pdf::PDFiumLibrary::get());
@@ -2502,7 +2523,7 @@ void GetPdfPageTextObjectsAndBounds(std::unique_ptr<vcl::pdf::PDFiumDocument> pP
 CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf61444)
 {
     loadFromFile(u"tdf61444.odt");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     std::vector<OUString> aText;
     std::vector<basegfx::B2DRectangle> aRect;
@@ -2527,7 +2548,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf61444)
 CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf124116TrackUntrack)
 {
     loadFromFile(u"tdf124116-hebrew-track-untrack.odt");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     std::vector<OUString> aText;
     std::vector<basegfx::B2DRectangle> aRect;
@@ -2561,7 +2582,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf124116TrackUntrack)
 CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf134226)
 {
     loadFromFile(u"tdf134226-shadda-in-hidden-span.fodt");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     std::vector<OUString> aText;
     std::vector<basegfx::B2DRectangle> aRect;
@@ -2596,7 +2617,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf134226)
 CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf71956)
 {
     loadFromFile(u"tdf71956-styled-diacritics.fodt");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     std::vector<OUString> aText;
     std::vector<basegfx::B2DRectangle> aRect;
@@ -2606,13 +2627,13 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf71956)
     CPPUNIT_ASSERT_EQUAL(size_t(12), aText.size());
 
     CPPUNIT_ASSERT_EQUAL(u"ه"_ustr, aText[0].trim());
-    CPPUNIT_ASSERT_EQUAL(u"ل\r\n\u064e\u0651\u0670"_ustr, aText[1].trim());
+    CPPUNIT_ASSERT_EQUAL(u"ل\u0670\u0651\u064e"_ustr, aText[1].trim());
     CPPUNIT_ASSERT_EQUAL(u""_ustr, aText[2].trim());
     CPPUNIT_ASSERT_EQUAL(u""_ustr, aText[3].trim());
     CPPUNIT_ASSERT_EQUAL(u""_ustr, aText[4].trim());
     CPPUNIT_ASSERT_EQUAL(u"ل"_ustr, aText[5].trim());
     CPPUNIT_ASSERT_EQUAL(u"ل"_ustr, aText[6].trim());
-    CPPUNIT_ASSERT_EQUAL(u"ل\u064e\u0651\u0670"_ustr, aText[7].trim());
+    CPPUNIT_ASSERT_EQUAL(u"ل\u0670\u0651\u064e"_ustr, aText[7].trim());
     CPPUNIT_ASSERT_EQUAL(u""_ustr, aText[8].trim());
     CPPUNIT_ASSERT_EQUAL(u""_ustr, aText[9].trim());
     CPPUNIT_ASSERT_EQUAL(u""_ustr, aText[10].trim());
@@ -2637,7 +2658,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf71956)
 CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf101686)
 {
     loadFromFile(u"tdf101686.fodt");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
     std::unique_ptr<vcl::pdf::PDFiumDocument> pPdfDocument
         = parsePDFExport(vcl::pdf::PDFiumLibrary::get());
 
@@ -2684,7 +2705,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testRexportXnViewColorspace)
     // Load the PDF and save as PDF
     vcl::filter::PDFDocument aDocument;
     loadFromFile(u"xnview-colorspace.pdf");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     // Parse the export result.
     SvFileStream aStream(maTempFile.GetURL(), StreamMode::READ);
@@ -2741,7 +2762,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testRexportXnViewColorspace)
 CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf157390)
 {
     loadFromFile(u"tdf157390-overlapping-kanji.fodt");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     auto pPdfDocument = parsePDFExport(vcl::pdf::PDFiumLibrary::get());
     CPPUNIT_ASSERT_EQUAL(1, pPdfDocument->getPageCount());
@@ -2795,7 +2816,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf157390)
 CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf162205Ltr)
 {
     loadFromFile(u"tdf162205-ltr.fodt");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     std::vector<OUString> aText;
     std::vector<basegfx::B2DRectangle> aRect;
@@ -2829,7 +2850,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf162205Ltr)
 CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf162205Rtl)
 {
     loadFromFile(u"tdf162205-rtl.fodt");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     std::vector<OUString> aText;
     std::vector<basegfx::B2DRectangle> aRect;
@@ -2863,7 +2884,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf162205Rtl)
 CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf162194SoftHyphen)
 {
     loadFromFile(u"tdf162194-soft-hyphen.fodt");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     std::vector<OUString> aText;
     std::vector<basegfx::B2DRectangle> aRect;
@@ -2882,7 +2903,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf162194SoftHyphen)
 CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf160786)
 {
     loadFromFile(u"tdf160786.fods");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     std::vector<OUString> aText;
     std::vector<basegfx::B2DRectangle> aRect;
@@ -2910,7 +2931,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf160786)
 CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf151748KashidaSpace)
 {
     loadFromFile(u"tdf151748.fodt");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     std::vector<OUString> aText;
     std::vector<basegfx::B2DRectangle> aRect;
@@ -2920,19 +2941,19 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf151748KashidaSpace)
     CPPUNIT_ASSERT_EQUAL(size_t(17), aText.size());
 
     // Box 1: Not enough room for kashida
-    CPPUNIT_ASSERT_EQUAL(u"تخوردگی خط"_ustr, aText.at(0).trim());
+    CPPUNIT_ASSERT_EQUAL(u"خط تخوردگی"_ustr, aText.at(0).trim());
     CPPUNIT_ASSERT_EQUAL(u"وتوسط"_ustr, aText.at(1).trim());
 
     // Box 2: One kashida toward end
     CPPUNIT_ASSERT_EQUAL(u"وردگی"_ustr, aText.at(2).trim());
     CPPUNIT_ASSERT_EQUAL(u""_ustr, aText.at(3).trim()); // Kashida
-    CPPUNIT_ASSERT_EQUAL(u"تخ خط"_ustr, aText.at(4).trim());
+    CPPUNIT_ASSERT_EQUAL(u"خط تخ"_ustr, aText.at(4).trim());
     CPPUNIT_ASSERT_EQUAL(u"وتوسط"_ustr, aText.at(5).trim());
 
     // Box 3: Two kashida
     CPPUNIT_ASSERT_EQUAL(u"وردگی"_ustr, aText.at(6).trim());
     CPPUNIT_ASSERT_EQUAL(u""_ustr, aText.at(7).trim()); // Kashida
-    CPPUNIT_ASSERT_EQUAL(u"تخ ط"_ustr, aText.at(8).trim());
+    CPPUNIT_ASSERT_EQUAL(u"ط تخ"_ustr, aText.at(8).trim());
     CPPUNIT_ASSERT_EQUAL(u""_ustr, aText.at(9).trim()); // Kashida
     CPPUNIT_ASSERT_EQUAL(u"خ"_ustr, aText.at(10).trim());
     CPPUNIT_ASSERT_EQUAL(u"وتوسط"_ustr, aText.at(11).trim());
@@ -2949,7 +2970,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf151748KashidaSpace)
 CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf163105SwKashidaSpaceExpansion)
 {
     loadFromFile(u"tdf163105-kashida-spaces.fodt");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     std::vector<OUString> aText;
     std::vector<basegfx::B2DRectangle> aRect;
@@ -2960,7 +2981,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf163105SwKashidaSpaceExpansion)
 
     CPPUNIT_ASSERT_EQUAL(u"یده"_ustr, aText.at(0).trim());
     CPPUNIT_ASSERT_EQUAL(u""_ustr, aText.at(1).trim());
-    CPPUNIT_ASSERT_EQUAL(u"کش ه"_ustr, aText.at(2).trim()); // This span is whitespace justified
+    CPPUNIT_ASSERT_EQUAL(u"ه کش"_ustr, aText.at(2).trim()); // This span is whitespace justified
     CPPUNIT_ASSERT_EQUAL(u""_ustr, aText.at(3).trim());
     CPPUNIT_ASSERT_EQUAL(u"نویس"_ustr, aText.at(4).trim());
 
@@ -2972,7 +2993,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf163105SwKashidaSpaceExpansion)
 CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf163105Writer)
 {
     loadFromFile(u"tdf163105-writer.fodt");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     std::vector<OUString> aText;
     std::vector<basegfx::B2DRectangle> aRect;
@@ -2985,7 +3006,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf163105Writer)
 
     CPPUNIT_ASSERT_EQUAL(u"ارسی"_ustr, aText.at(0).trim());
     CPPUNIT_ASSERT_EQUAL(u""_ustr, aText.at(1).trim());
-    CPPUNIT_ASSERT_EQUAL(u"ف تن"_ustr, aText.at(2).trim()); // This span is whitespace justified
+    CPPUNIT_ASSERT_EQUAL(u"تن ف"_ustr, aText.at(2).trim()); // This span is whitespace justified
     CPPUNIT_ASSERT_EQUAL(u""_ustr, aText.at(3).trim());
     CPPUNIT_ASSERT_EQUAL(u"م"_ustr, aText.at(4).trim());
 
@@ -2997,7 +3018,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf163105Writer)
 CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf163105Editeng)
 {
     loadFromFile(u"tdf163105-editeng.fodt");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     std::vector<OUString> aText;
     std::vector<basegfx::B2DRectangle> aRect;
@@ -3010,7 +3031,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf163105Editeng)
 
     CPPUNIT_ASSERT_EQUAL(u"ارسی"_ustr, aText.at(0).trim());
     CPPUNIT_ASSERT_EQUAL(u""_ustr, aText.at(1).trim());
-    CPPUNIT_ASSERT_EQUAL(u"ف تن"_ustr, aText.at(2).trim()); // This span is whitespace justified
+    CPPUNIT_ASSERT_EQUAL(u"تن ف"_ustr, aText.at(2).trim()); // This span is whitespace justified
     CPPUNIT_ASSERT_EQUAL(u""_ustr, aText.at(3).trim());
     CPPUNIT_ASSERT_EQUAL(u"م"_ustr, aText.at(4).trim());
 
@@ -3020,7 +3041,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf163105Editeng)
 CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf140767SyriacJustification)
 {
     loadFromFile(u"tdf140767.odt");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     std::vector<OUString> aText;
     std::vector<basegfx::B2DRectangle> aRect;
@@ -3033,7 +3054,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf140767SyriacJustification)
     CPPUNIT_ASSERT_EQUAL(u"ܛܺ"_ustr, aText.at(1).trim());
     CPPUNIT_ASSERT_EQUAL(u""_ustr, aText.at(2).trim());
     CPPUNIT_ASSERT_EQUAL(u""_ustr, aText.at(3).trim());
-    CPPUNIT_ASSERT_EQUAL(u"ܚܰ"_ustr, aText.at(4).trim());
+    CPPUNIT_ASSERT_EQUAL(u"ܰܚ"_ustr, aText.at(4).trim());
     CPPUNIT_ASSERT_EQUAL(u"ܕ"_ustr, aText.at(5).trim()); // This span is whitespace justified
     CPPUNIT_ASSERT_EQUAL(u""_ustr, aText.at(6).trim());
     CPPUNIT_ASSERT_EQUAL(u"ܓܰ"_ustr, aText.at(7).trim());
@@ -3048,7 +3069,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf140767SyriacJustification)
 CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf36709FirstLineIndentEm)
 {
     loadFromFile(u"tdf36709.fodt");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     std::vector<OUString> aText;
     std::vector<basegfx::B2DRectangle> aRect;
@@ -3099,7 +3120,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf36709FirstLineIndentEm)
 CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf163913LeftRightMarginEm)
 {
     loadFromFile(u"tdf163913.fodt");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     std::vector<OUString> aText;
     std::vector<basegfx::B2DRectangle> aRect;
@@ -3147,7 +3168,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testFormRoundtrip)
     aMediaDescriptor["FilterData"] <<= aFilterData;
 
     loadFromFile(u"FilledUpForm.pdf");
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList());
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList());
 
     // Parse the round-tripped document with PDFium
     auto pPdfDocument = parsePDFExport(vcl::pdf::PDFiumLibrary::get());
@@ -3194,7 +3215,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testFormRoundtrip)
 CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf162750SmallCapsLigature)
 {
     loadFromFile(u"tdf162750.fodt");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     auto pPdfDocument = parsePDFExport(vcl::pdf::PDFiumLibrary::get());
     CPPUNIT_ASSERT_EQUAL(1, pPdfDocument->getPageCount());
@@ -3231,7 +3252,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf162750SmallCapsLigature)
 CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf164106SplitReorderedClusters)
 {
     loadFromFile(u"tdf164106.fodt");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     std::vector<OUString> aText;
     std::vector<basegfx::B2DRectangle> aRect;
@@ -3268,7 +3289,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testPDFAttachmentsWithEncryptedFile)
     aMediaDescriptor["FilterData"] <<= aFilterData;
 
     loadFromFile(u"SimpleTestDocument.fodt");
-    save(TestFilter::PDF_WRITER, aMediaDescriptor.getAsConstPropertyValueList(),
+    save(TestFilter::PDF, aMediaDescriptor.getAsConstPropertyValueList(),
          /*pPassword*/ "secret");
 
     // Parse the round-tripped document with PDFium
@@ -3328,7 +3349,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTextBoxRuby)
     // as the feature is refined.
 
     loadFromFile(u"textbox-ruby.fodt");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     std::vector<OUString> aText;
     std::vector<basegfx::B2DRectangle> aRect;
@@ -3393,7 +3414,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTextBoxRuby)
 CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf166044ContFootnoteOnlyOnePgNum)
 {
     loadFromFile(u"tdf166044-cont-footnote-one-pgnum.fodt");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     auto pPdfDocument = parsePDFExport(vcl::pdf::PDFiumLibrary::get());
     CPPUNIT_ASSERT_EQUAL(2, pPdfDocument->getPageCount());
@@ -3424,7 +3445,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf166044ContFootnoteOnlyOnePgNum)
 CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf118350StartEndParaAlign)
 {
     loadFromFile(u"tdf118350-start-end-para-align.fodt");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     std::vector<OUString> aText;
     std::vector<basegfx::B2DRectangle> aRect;
@@ -3495,7 +3516,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf118350StartEndParaAlign)
 CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf72640LabelAlignIgnoresDirOff)
 {
     loadFromFile(u"tdf72640-label-align-ignores-dir-off.fodt");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     std::vector<OUString> aText;
     std::vector<basegfx::B2DRectangle> aRect;
@@ -3526,7 +3547,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf72640LabelAlignIgnoresDirOff)
 CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf72640LabelAlignIgnoresDirOn)
 {
     loadFromFile(u"tdf72640-label-align-ignores-dir-on.fodt");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     std::vector<OUString> aText;
     std::vector<basegfx::B2DRectangle> aRect;
@@ -3557,7 +3578,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf72640LabelAlignIgnoresDirOn)
 CPPUNIT_TEST_FIXTURE(PdfExportTest3, tdf150076BackgroundPdf)
 {
     loadFromFile(u"tdf150076.odt");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     // Parse the export result.
     std::unique_ptr<vcl::pdf::PDFiumDocument> pPdfDocument
@@ -3578,7 +3599,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, tdf150076BackgroundPdf)
 CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf155557UnderlineKashidaPortion)
 {
     loadFromFile(u"tdf155557-underline-kashida-portion.fodt");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     std::unique_ptr<vcl::pdf::PDFiumDocument> pPdfDocument
         = parsePDFExport(vcl::pdf::PDFiumLibrary::get());
@@ -3618,7 +3639,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf155557UnderlineKashidaPortion)
 CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf117941RtlStrikeoutChars)
 {
     loadFromFile(u"tdf117941-rtl-strike-chars.fodt");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     std::vector<OUString> aText;
     std::vector<basegfx::B2DRectangle> aRect;
@@ -3656,7 +3677,7 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testTdf117941RtlStrikeoutChars)
 CPPUNIT_TEST_FIXTURE(PdfExportTest3, testDropCapPaint)
 {
     loadFromFile(u"drop_fly_paint.fodt");
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     std::vector<OUString> aText;
     std::vector<basegfx::B2DRectangle> aRect;
@@ -3696,6 +3717,97 @@ CPPUNIT_TEST_FIXTURE(PdfExportTest3, testDropCapPaint)
     // margin, confirming wrap="parallel" is actually pushing text aside.
     CPPUNIT_ASSERT(aRect.at(4).getMinX() > aRect.at(0).getMinX() + 10.0);
     CPPUNIT_ASSERT_DOUBLES_EQUAL(114.53, aRect.at(4).getMinX(), /*delta*/ 2.0);
+}
+
+/// The cells of each row of the only table, with their spans and scopes.
+OString getImpressTableCells(vcl::filter::PDFDocument& rDocument)
+{
+    vcl::filter::PDFObjectElement* pTable = nullptr;
+    for (auto* pObject : rDocument.GetObjects())
+    {
+        auto pType = dynamic_cast<vcl::filter::PDFNameElement*>(pObject->Lookup("S"_ostr));
+        if (pType && pType->GetValue() == "Table")
+            pTable = pObject;
+    }
+    CPPUNIT_ASSERT(pTable);
+
+    OStringBuffer aCells;
+    auto pRows = dynamic_cast<vcl::filter::PDFArrayElement*>(pTable->Lookup("K"_ostr));
+    CPPUNIT_ASSERT(pRows);
+    for (auto* pRowElement : pRows->GetElements())
+    {
+        auto pRow = dynamic_cast<vcl::filter::PDFReferenceElement*>(pRowElement);
+        CPPUNIT_ASSERT(pRow);
+        CPPUNIT_ASSERT(pRow->LookupObject());
+        auto pCells
+            = dynamic_cast<vcl::filter::PDFArrayElement*>(pRow->LookupObject()->Lookup("K"_ostr));
+        CPPUNIT_ASSERT(pCells);
+        for (auto* pCellElement : pCells->GetElements())
+        {
+            auto pCell = dynamic_cast<vcl::filter::PDFReferenceElement*>(pCellElement);
+            CPPUNIT_ASSERT(pCell);
+            CPPUNIT_ASSERT(pCell->LookupObject());
+            auto pType = dynamic_cast<vcl::filter::PDFNameElement*>(
+                pCell->LookupObject()->Lookup("S"_ostr));
+            CPPUNIT_ASSERT(pType);
+            aCells.append(pType->GetValue());
+            // the Layout attributes and the Table ones are each a dictionary of their own
+            std::vector<vcl::filter::PDFDictionaryElement*> aAttributes;
+            vcl::filter::PDFElement* pA = pCell->LookupObject()->Lookup("A"_ostr);
+            if (auto pDictionary = dynamic_cast<vcl::filter::PDFDictionaryElement*>(pA))
+                aAttributes.push_back(pDictionary);
+            else if (auto pArray = dynamic_cast<vcl::filter::PDFArrayElement*>(pA))
+                for (auto* pElement : pArray->GetElements())
+                    if (auto pOwner = dynamic_cast<vcl::filter::PDFDictionaryElement*>(pElement))
+                        aAttributes.push_back(pOwner);
+            for (auto* pAttributes : aAttributes)
+            {
+                for (const OString& rSpan : { "ColSpan"_ostr, "RowSpan"_ostr })
+                    if (auto pValue = dynamic_cast<vcl::filter::PDFNumberElement*>(
+                            pAttributes->LookupElement(rSpan)))
+                        aCells.append("/" + rSpan + OString::number(pValue->GetValue()));
+                if (auto pScope = dynamic_cast<vcl::filter::PDFNameElement*>(
+                        pAttributes->LookupElement("Scope"_ostr)))
+                    aCells.append("/" + pScope->GetValue());
+            }
+            aCells.append(" ");
+        }
+        aCells.append("| ");
+    }
+    return aCells.makeStringAndClear();
+}
+
+CPPUNIT_TEST_FIXTURE(PdfExportTest3, testImpressTableSpans)
+{
+    // a table with a header row, a cell that spans two columns and one that spans two rows
+    loadFromFile(u"table-span.fodp");
+    uno::Sequence aFilterData{ comphelper::makePropertyValue(u"UseTaggedPDF"_ustr, true) };
+    save(TestFilter::PDF, { comphelper::makePropertyValue(u"FilterData"_ustr, aFilterData) });
+
+    vcl::filter::PDFDocument aDocument;
+    CPPUNIT_ASSERT(aDocument.Read(*maTempFile.GetStream(StreamMode::READ)));
+
+    // Without the fix the merged cells had no span and each covered cell was an empty TD:
+    // "TH TH TH | TD TD TD | TD TD TD | TD TD TD | ".
+    CPPUNIT_ASSERT_EQUAL(
+        "TH/Column TH/Column TH/Column | TD TD/ColSpan2 | TD/RowSpan2 TD TD | TD TD | "_ostr,
+        getImpressTableCells(aDocument));
+}
+
+CPPUNIT_TEST_FIXTURE(PdfExportTest3, testImpressTableFirstColumn)
+{
+    // a table with "Header row" and "First column" set
+    loadFromFile(u"table-first-column.fodp");
+    uno::Sequence aFilterData{ comphelper::makePropertyValue(u"UseTaggedPDF"_ustr, true) };
+    save(TestFilter::PDF, { comphelper::makePropertyValue(u"FilterData"_ustr, aFilterData) });
+
+    vcl::filter::PDFDocument aDocument;
+    CPPUNIT_ASSERT(aDocument.Read(*maTempFile.GetStream(StreamMode::READ)));
+
+    // Without the fix the first column was not tagged as row headers:
+    // "TH/Column TH/Column TH/Column | TD TD TD | TD TD TD | ".
+    CPPUNIT_ASSERT_EQUAL("TH/Column TH/Column TH/Column | TH/Row TD TD | TH/Row TD TD | "_ostr,
+                         getImpressTableCells(aDocument));
 }
 
 } // end anonymous namespace

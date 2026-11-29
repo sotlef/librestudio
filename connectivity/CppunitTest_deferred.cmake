@@ -47,9 +47,10 @@
 
 # --- connectivity_commontools --------------------------------------------------
 #
-# CppunitTest_connectivity_commontools.mk, re-checked directly: 3 sources
+# CppunitTest_connectivity_commontools.mk, re-checked directly: 4 sources
 # (connectivity/qa/connectivity/commontools/FValue_test, DBTypeConversion_
-# test, SQLCommentTest), set_include (-Iconnectivity/source/inc $$(INCLUDE)),
+# test, SQLCommentTest, DriversConfig_test), set_include (-Iconnectivity/
+# source/inc $$(INCLUDE)),
 # use_external(boost_headers), use_ure + use_vcl (plain, headless) -> 3
 # protector pairs, use_sdk_api (normal), use_libraries (cppu dbtools sal test
 # unotest -- "test" -> test_fixtures), use_components (configmgr/source/
@@ -60,6 +61,7 @@ librestudio_add_cppunit_test(connectivity_commontools
         connectivity/qa/connectivity/commontools/FValue_test
         connectivity/qa/connectivity/commontools/DBTypeConversion_test
         connectivity/qa/connectivity/commontools/SQLCommentTest
+        connectivity/qa/connectivity/commontools/DriversConfig_test
     LIBRARIES
         cppu dbtools sal test_fixtures unotest
         Boost::boost

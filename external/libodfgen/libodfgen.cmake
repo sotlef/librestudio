@@ -23,12 +23,12 @@ function(librestudio_vendor_odfgen)
     # UnpackedTarball_libodfgen.mk's own patch list, default patchlevel 0.
     # rpath.patch conditional on librevenge having been vendored;
     # libodfgen-bundled-soname.patch.0's own non-MACOSX/non-WNT guard
-    # always taken here.
+    # always taken here.  Upstream dropped ellipticalarc,
+    # 0001-const-up-libodfgen and 0001-Missing-include -- their files are
+    # gone from external/libodfgen -- and added multi-colour-gradients.
     set(_libodfgen_patches
-        ellipticalarc.patch
-        0001-const-up-libodfgen.patch.1
-        0001-Missing-include.patch.1
-        libodfgen-bundled-soname.patch.0)
+        libodfgen-bundled-soname.patch.0
+        multi-colour-gradients.patch.1)
     if (NOT LIBRESTUDIO_REVENGE_FOUND)
         list(APPEND _libodfgen_patches rpath.patch)
     endif ()

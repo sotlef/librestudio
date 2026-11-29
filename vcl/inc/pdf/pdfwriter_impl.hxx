@@ -34,6 +34,7 @@
 #include <pdf/ResourceDict.hxx>
 #include <pdf/BitmapID.hxx>
 #include <pdf/Matrix3.hxx>
+#include <impglyphitem.hxx>
 
 #include <com/sun/star/lang/Locale.hpp>
 #include <com/sun/star/util/XURLTransformer.hpp>
@@ -61,10 +62,11 @@
 #include <vcl/settings.hxx>
 #include <pdf/ExternalPDFStreams.hxx>
 #include <pdf/pdfbuildin_fonts.hxx>
-#include <salgdi.hxx>
 
 class FontSubsetInfo;
 class ZCodec;
+
+typedef sal_Unicode sal_Ucs; // TODO: use sal_UCS4 instead of sal_Unicode
 
 namespace vcl::pdf
 {
@@ -347,16 +349,16 @@ struct FontSubset
 struct FontSubsetKey
 {
     const vcl::font::PhysicalFontFace* m_pFace;
-    const std::vector<vcl::font::Variation>& m_rVariations;
+    std::vector<vcl::font::Variation> m_aVariations;
     size_t m_nHash;
 
     FontSubsetKey(const vcl::font::PhysicalFontFace* pFace, const LogicalFontInstance* pFont)
         : m_pFace(pFace)
-        , m_rVariations(pFont->GetVariations())
+        , m_aVariations(pFont->GetVariations())
         , m_nHash(0)
     {
-        o3tl::hash_combine(m_nHash, m_rVariations.size());
-        for (const auto& rVar : m_rVariations)
+        o3tl::hash_combine(m_nHash, m_aVariations.size());
+        for (const auto& rVar : m_aVariations)
         {
             o3tl::hash_combine(m_nHash, rVar.nTag);
             o3tl::hash_combine(m_nHash, rVar.fValue);
@@ -667,6 +669,29 @@ struct StreamRedirect
     ResourceDict    m_aResourceDict;
 };
 
+/** Where the cross-reference has to point to reach an object.
+
+    ISO 32000-2 7.5.8.3 Table 18 calls these the type 1 and type 2 entries: an object written
+    into the file has a byte offset, one written into an object stream names that stream and its
+    index in it.
+ */
+struct ObjectLocation
+{
+    sal_uInt64 m_nOffset = SAL_MAX_UINT64;
+    /// the object stream holding it, 0 when the object stands in the file
+    sal_Int32 m_nObjectStream = 0;
+    sal_Int32 m_nIndex = 0;
+
+    bool isCompressed() const { return m_nObjectStream != 0; }
+};
+
+/// An object built but not yet written, held until its object stream is full.
+struct PendingObject
+{
+    sal_Int32 m_nObject;
+    OString m_aBody;
+};
+
 // graphics state
 struct GraphicsState
 {
@@ -738,8 +763,10 @@ private:
     MapMode                             m_aMapMode; // PDFWriterImpl scaled units
     StyleSettings                       m_aWidgetStyleSettings;
     std::vector< PDFPage >              m_aPages;
-    /* maps object numbers to file offsets (needed for xref) */
-    std::vector< sal_uInt64 >           m_aObjects;
+    /* maps object numbers to where they were written (needed for xref) */
+    std::vector<ObjectLocation> m_aObjects;
+    /* objects waiting to be flushed into an object stream, with their numbers */
+    std::vector<PendingObject> m_aCompressedObjects;
     /* contains Bitmaps until they are written to the
      *  file stream as XObjects*/
     std::list< BitmapEmit >             m_aBitmaps;
@@ -832,7 +859,7 @@ private:
         AlphaMask m_aAlphaMask;
     };
 
-    /// Cache some most recent bitmaps we've exported, in case we encounter them again..
+    /// Cache some most recent bitmaps we've exported, in case we encounter them again.
     o3tl::lru_map<BitmapChecksum, std::optional<PDFBmpCacheEntry>> m_aPDFBmpCache;
 
     sal_Int32                           m_nCurrentPage;
@@ -899,6 +926,9 @@ private:
     /// The name the element carries: the alias, or the first indexed name beside it that
     /// no standard type and no other alias has taken.
     [[nodiscard]] OString claimRoleName(const OString& rAlias, vcl::pdf::StructElement eType);
+
+    void appendStringObject(OStringBuffer& rLine, std::string_view aBytes,
+                            sal_Int32 nObject) override;
 
     void checkAndEnableStreamEncryption( sal_Int32 nObject ) override;
 
@@ -1067,6 +1097,23 @@ private:
     sal_Int32 emitEncrypt();
     // writes xref and trailer
     bool emitTrailer();
+    /// whether this file may carry object streams and a cross-reference stream
+    bool useObjectStreams() const;
+    /// what encrypts a string as an object is built, and nothing for an object bound for a stream
+    std::shared_ptr<pdf::IPDFEncryptor> getStringEncryptor(sal_Int32 nObject);
+#ifndef NDEBUG
+    /// objects whose strings went in plain, checked once the last object stream is flushed
+    std::unordered_set<sal_Int32> m_aPlainStringObjects;
+#endif
+    /// writes a whole object, into an object stream where the file may have one; a body
+    /// holding strings takes its encryptor from getStringEncryptor
+    bool writeObject(sal_Int32 nObject, std::string_view aBody);
+    /// writes an object's body into the pending object stream rather than into the file
+    bool writeCompressedObject(sal_Int32 nObject, std::string_view aBody);
+    /// flushes the objects waiting in m_aCompressedObjects as one /Type/ObjStm
+    bool emitObjectStream();
+    /// writes the cross-reference as a stream, the only form that can reach an object stream
+    bool emitXRefStream(std::string_view aTrailerEntries);
     // emits info dict (if applicable)
     sal_Int32 emitInfoDict( );
 

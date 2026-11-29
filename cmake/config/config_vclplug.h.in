@@ -26,6 +26,16 @@ list and its fallback list under these macros, so a back end that is linked but
 not named here will never be loaded.  ENABLE_HEADLESS is off because there is no
 headless plug-in library in this tree: the headless back end lives inside libvcl
 itself, under USE_HEADLESS_CODE above.
+
+QT6_USING_X11 is not about which desktop is in use but about how the Qt6 plug-in
+has to defend itself.  It is what makes vcl/inc/qt5/QtFrame.hxx's
+"#if CHECK_ANY_QT_USING_X11" #undef the X11 macro names Xlib brings in through
+vcl/inc/unx/sessioninhibitor.hxx -- None, Status, Bool, KeyPress, Unsorted and
+the rest -- and without those #undef the first enum member that reuses one of
+those names stops parsing.  configure.ac defines it from USING_X11 inside its
+Qt6 block (~14405), and only the Qt plug-in's own sources read it (QtTools.hxx,
+QtFrame.cxx, QtInstance.cxx, QtX11Support.cxx), so it cannot mislead the rest of
+the tree when no Qt plug-in is built.
 */
 
 #ifndef CONFIG_VCLPLUG_H
@@ -49,6 +59,6 @@ itself, under USE_HEADLESS_CODE above.
 #define ENABLE_QT6_MULTIMEDIA 0
 #define QT5_HAVE_GOBJECT 0
 #define QT5_USING_X11 0
-#define QT6_USING_X11 0
+#define QT6_USING_X11 @QT6_USING_X11_CONFIG@
 
 #endif

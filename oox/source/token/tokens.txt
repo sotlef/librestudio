@@ -706,6 +706,7 @@ audioCd
 audioFile
 author
 authorId
+authorLst
 authors
 auto
 autoAdjust
@@ -1040,7 +1041,10 @@ bwnormal
 bwpure
 bx
 by
+byChar
+byObject
 byPosition
+byWord
 byte
 c
 c15
@@ -1357,6 +1361,8 @@ command
 commandType
 comment
 commentEx
+commentExtensible
+commentId
 commentList
 commentPr
 commentRangeEnd
@@ -1364,6 +1370,8 @@ commentRangeStart
 commentReference
 comments
 commentsEx
+commentsExtensible
+commentsIds
 comp
 compact
 compactData
@@ -1740,6 +1748,7 @@ dateOlderThan
 dateOlderThanOrEqual
 dateTime
 dateTimeGrouping
+dateUtc
 day
 dayLong
 dayShort
@@ -2059,6 +2068,7 @@ dtr
 duotone
 duplicateValues
 dur
+durableId
 duration
 dvAspect
 dx
@@ -3900,6 +3910,7 @@ openDmnd
 operator
 optimizeForBrowser
 optimizeMemory
+option
 orange
 orangeRed
 orchid
@@ -3958,6 +3969,8 @@ owners
 p
 p14
 p15
+p159
+p188
 pBdr
 pLen
 pPos
@@ -4470,6 +4483,8 @@ repeat
 repeatCount
 repeatDur
 repl
+reply
+replyLst
 resId
 reservationPassword
 resizeGraphics
@@ -5894,6 +5909,8 @@ w
 w10
 w14
 w15
+w16cex
+w16cid
 wAfter
 wArH
 wBefore

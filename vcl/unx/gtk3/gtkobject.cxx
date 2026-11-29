@@ -30,7 +30,7 @@ GtkSalObjectBase::GtkSalObjectBase(GtkSalFrame* pParent)
 {
 }
 
-GtkSalObject::GtkSalObject(GtkSalFrame* pParent, bool bShow)
+GtkSalObject::GtkSalObject(GtkSalFrame* pParent)
     : GtkSalObjectBase(pParent)
 {
     if (!m_pParent)
@@ -38,7 +38,7 @@ GtkSalObject::GtkSalObject(GtkSalFrame* pParent, bool bShow)
 
     // our plug window
     m_pSocket = gtk_grid_new();
-    Show( bShow );
+    Show(false);
     // insert into container
     gtk_fixed_put( pParent->getFixedContainer(),
                    m_pSocket,
@@ -62,18 +62,11 @@ void GtkSalObjectBase::Init()
     // unless its explicitly needed
     m_aSystemData.pSalFrame     = nullptr;
     m_aSystemData.pWidget       = m_pSocket;
-    m_aSystemData.nScreen       = m_pParent->getXScreenNumber().getXScreen();
 #if !GTK_CHECK_VERSION(4, 0, 0)
-    GdkScreen* pScreen = gtk_widget_get_screen(m_pParent->getWindow());
-    GdkVisual* pVisual = gdk_screen_get_system_visual(pScreen);
-
-#if defined(GDK_WINDOWING_X11)
     GdkDisplay *pDisplay = GtkSalFrame::getGdkDisplay();
+#if defined(GDK_WINDOWING_X11) && USING_X11
     if (DLSYM_GDK_IS_X11_DISPLAY(pDisplay))
-    {
         m_aSystemData.pDisplay = gdk_x11_display_get_xdisplay(pDisplay);
-        m_aSystemData.pVisual = gdk_x11_visual_get_xvisual(pVisual);
-    }
 #endif
 #if defined(GDK_WINDOWING_WAYLAND)
     if (DLSYM_GDK_IS_WAYLAND_DISPLAY(pDisplay))
@@ -277,7 +270,7 @@ void GtkSalObjectBase::SetForwardKey( bool bEnable )
 #endif
 }
 
-GtkSalObjectWidgetClip::GtkSalObjectWidgetClip(GtkSalFrame* pParent, bool bShow)
+GtkSalObjectWidgetClip::GtkSalObjectWidgetClip(GtkSalFrame* pParent)
     : GtkSalObjectBase(pParent)
     , m_pScrolledWindow(nullptr)
     , m_pViewPort(nullptr)
@@ -327,7 +320,7 @@ GtkSalObjectWidgetClip::GtkSalObjectWidgetClip(GtkSalFrame* pParent, bool bShow)
 #endif
     gtk_widget_set_visible(m_pSocket, true);
 
-    Show(bShow);
+    Show(false);
 
     Init();
 

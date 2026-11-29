@@ -14,6 +14,7 @@
 #include <com/sun/star/document/XDocumentPropertiesSupplier.hpp>
 #include <com/sun/star/graphic/XGraphic.hpp>
 #include <com/sun/star/style/ParagraphAdjust.hpp>
+#include <com/sun/star/text/GraphicCrop.hpp>
 #include <com/sun/star/text/TextContentAnchorType.hpp>
 #include <com/sun/star/text/XTextDocument.hpp>
 #include <com/sun/star/text/XTextFrame.hpp>
@@ -26,6 +27,7 @@
 #include <svx/svdpage.hxx>
 
 #include <docsh.hxx>
+#include <frameformats.hxx>
 #include <drawdoc.hxx>
 #include <IDocumentDrawModelAccess.hxx>
 #include <IDocumentMarkAccess.hxx>
@@ -39,6 +41,8 @@
 #include <formatflysplit.hxx>
 #include <fmtwrapinfluenceonobjpos.hxx>
 #include <fmtftntx.hxx>
+#include <fmtanchr.hxx>
+#include <node.hxx>
 
 namespace
 {
@@ -287,6 +291,18 @@ DECLARE_WW8EXPORT_TEST(testTdf173671_textlineTop, "tdf173671_textlineTop.doc")
                          getProperty<sal_Int16>(xShape, u"VertOrientRelation"_ustr));
     CPPUNIT_ASSERT_EQUAL(css::text::VertOrientation::LINE_TOP,
                          getProperty<sal_Int16>(xShape, u"VertOrient"_ustr));
+}
+
+DECLARE_WW8EXPORT_TEST(testTdf139998_cropOverflow, "tdf139998_cropOverflow.doc")
+{
+    // Without the fix in place, this test would have failed with
+    // - Expected: -49
+    // - Actual  : -115648
+    // i.e. the padding crop overflowed due to the large image
+    const text::GraphicCrop aCrop
+        = getProperty<text::GraphicCrop>(getShape(1), u"GraphicCrop"_ustr);
+    CPPUNIT_ASSERT_EQUAL(sal_Int32(-49), aCrop.Left);
+    CPPUNIT_ASSERT_EQUAL(sal_Int32(-49), aCrop.Right);
 }
 
 DECLARE_WW8EXPORT_TEST(testTdf90408, "tdf90408.doc")
@@ -880,6 +896,23 @@ DECLARE_WW8EXPORT_TEST(testTdf117636, "tdf117636.doc")
     // Expected: 1 or 2
     // Actual:   6
     CPPUNIT_ASSERT_LESS(3, countXPathNodes(pXmlDoc, "//SwLinePortion"));
+}
+
+CPPUNIT_TEST_FIXTURE(Test, testFloattableInCellDOCExport)
+{
+    // Given a table cell holding a floating table:
+    createSwDoc("floattable-in-cell.docx");
+
+    // When saving to DOC and loading it back:
+    saveAndReload(TestFilter::DOC);
+
+    // Then the floating table is still anchored in the cell:
+    sw::FrameFormats<sw::SpzFrameFormat*>* pFlys = getSwDoc()->GetSpzFrameFormats();
+    CPPUNIT_ASSERT_EQUAL(static_cast<size_t>(1), pFlys->size());
+    SwNode* pAnchorNode = (*pFlys)[0]->GetAnchor().GetAnchorNode();
+    // Without the accompanying fix in place, this test would have failed, i.e. the floating table
+    // was written at the depth of the outer table and was anchored after it.
+    CPPUNIT_ASSERT(pAnchorNode->FindTableNode());
 }
 
 } // end of anonymous namespace

@@ -5081,6 +5081,12 @@
           </info>
           <value>-1</value>
       </prop>
+      <prop oor:name="AllowUndockWinPerMouse" oor:type="xs:boolean" oor:nillable="false">
+        <info>
+          <desc>Determines whether docked tool windows such as Navigator or Sidebar can be undocked per mouse.</desc>
+        </info>
+        <value>true</value>
+      </prop>
       <prop oor:name="QuerySetInsMode" oor:type="xs:boolean" oor:nillable="false">
         <info>
           <desc>Determines whether to query when switching into the overwrite mode.</desc>
@@ -5335,7 +5341,7 @@
       </prop>
       <prop oor:name="UseVerticalNotebookbar" oor:type="xs:boolean" oor:nillable="false">
         <info>
-          <desc>Defines whether to show tabs vertically or horizontallyin a notebookbar.</desc>
+          <desc>Defines whether to show tabs vertically or horizontally in a notebookbar.</desc>
           <label>Vertical tabs in dialogs</label>
         </info>
         <value>true</value>

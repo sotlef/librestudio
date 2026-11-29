@@ -32,6 +32,7 @@
 #include <com/sun/star/awt/Size.hpp>
 #include <com/sun/star/chart/XChartDocument.hpp>
 #include <com/sun/star/style/VerticalAlignment.hpp>
+#include <com/sun/star/chart2/XChartDocument.hpp>
 
 #include <set>
 #include <vcl/BitmapReadAccess.hxx>
@@ -44,8 +45,12 @@
 #include <svtools/embedhlp.hxx>
 
 #include <unonames.hxx>
+#include <charthelper.hxx>
+#include <compiler.hxx>
 #include <convuno.hxx>
 #include <postit.hxx>
+#include <reftokenhelper.hxx>
+#include <token.hxx>
 
 #include <fapihelper.hxx>
 #include <xcl97esc.hxx>
@@ -166,7 +171,7 @@ void lcl_SetFromToClamped( sal_Int32 nRow, sal_Int32 nCol, sal_Int32 nColOff, sa
 void lcl_GetFromTo( const XclExpRoot& rRoot, const tools::Rectangle &aRect, sal_Int32 nTab, tools::Rectangle &aFrom, tools::Rectangle &aTo, bool bInEMU = false )
 {
     sal_Int32 nCol = 0, nRow = 0;
-    sal_Int32 nColOff = 0, nRowOff= 0;
+    sal_Int32 nColOff = 0, nRowOff = 0;
 
     const bool bRTL = rRoot.GetDoc().IsNegativePage( nTab );
     if (!bRTL)
@@ -324,6 +329,46 @@ const char* lcl_GetDrawingUnderline(FontLineStyle eUnderline)
             return "dbl";
         default:
             return "sng";
+    }
+}
+
+// Mark the cells of each range in another document that the chart on the
+// passed object reads.
+//  Marked cells keep their cached values in the export.
+void lcl_StoreChartExternalCells( const XclExpRoot& rRoot, const SdrObject* pSdrObject )
+{
+    Reference< chart2::XChartDocument > xChartDoc( ScChartHelper::GetChartFromSdrObject( pSdrObject ) );
+    if (!xChartDoc.is()) return;
+
+    std::vector< OUString > aRangeStrings;
+    ScChartHelper::GetChartRanges( xChartDoc, aRangeStrings );
+
+    ScDocument& rDoc = rRoot.GetDoc();
+    XclExpLinkManager& rLinkManager = rRoot.GetLocalLinkManager();
+    const sal_Unicode cSeparator = ScCompiler::GetNativeSymbolChar( ocSep );
+    for (const OUString& rRangeString : aRangeStrings )
+    {
+        std::vector< ScTokenRef > aTokens;
+        ScRefTokenHelper::compileRangeRepresentation(
+            aTokens, rRangeString, rDoc, cSeparator, rDoc.GetGrammar(), true );
+
+        for (const ScTokenRef& rToken : aTokens)
+        {
+            if (!ScRefTokenHelper::isExternalRef( rToken))
+                continue;
+
+            // The addresses count from the start of the other document,
+            // so ask for them as external.
+            ScRange aRange;
+            if (!ScRefTokenHelper::getRangeFromToken( &rDoc, aRange, rToken, ScAddress(), true))
+                continue;
+
+            const sal_uInt16 nFileId = static_cast< const ScExternalToken* >( rToken.get() )->GetFileId();
+            const OUString aTableName = (rToken->GetType() == formula::svExternalSingleRef) ?
+                static_cast< const ScExternalSingleRefToken* >( rToken.get() )->GetTableName().getString() :
+                static_cast< const ScExternalDoubleRefToken* >( rToken.get() )->GetTableName().getString();
+            rLinkManager.StoreCellRange( nFileId, aTableName, aRange );
+        }
     }
 }
 
@@ -1670,8 +1715,8 @@ OUString XclExpTbxControlObj::SaveControlPropertiesXml(XclExpXmlStream& rStrm) c
         {
             const sal_Int32 nDrawing = rStrm.getNewDrawingUniqueId();
             sax_fastparser::FSHelperPtr pFormControl = rStrm.CreateOutputStream(
-                    XclXmlUtils::GetStreamName( "xl/", "ctrlProps/ctrlProps", nDrawing ),
-                    XclXmlUtils::GetStreamName( "../", "ctrlProps/ctrlProps", nDrawing ),
+                    XclXmlUtils::GetStreamName( "xl/", "ctrlProps/ctrlProp", nDrawing ),
+                    XclXmlUtils::GetStreamName( "../", "ctrlProps/ctrlProp", nDrawing ),
                     rStrm.GetCurrentStream()->getOutputStream(),
                     "application/vnd.ms-excel.controlproperties+xml",
                     oox::getRelationship(Relationship::CTRLPROP),
@@ -1715,8 +1760,8 @@ OUString XclExpTbxControlObj::SaveControlPropertiesXml(XclExpXmlStream& rStrm) c
         {
             sal_Int32 nDrawing = rStrm.getNewDrawingUniqueId();
             sax_fastparser::FSHelperPtr pFormControl = rStrm.CreateOutputStream(
-                XclXmlUtils::GetStreamName("xl/", "ctrlProps/ctrlProps", nDrawing),
-                XclXmlUtils::GetStreamName("../", "ctrlProps/ctrlProps", nDrawing),
+                XclXmlUtils::GetStreamName("xl/", "ctrlProps/ctrlProp", nDrawing),
+                XclXmlUtils::GetStreamName("../", "ctrlProps/ctrlProp", nDrawing),
                 rStrm.GetCurrentStream()->getOutputStream(),
                 "application/vnd.ms-excel.controlproperties+xml",
                 oox::getRelationship(Relationship::CTRLPROP), &sIdFormControlPr);
@@ -1857,6 +1902,8 @@ XclExpChartObj::XclExpChartObj( XclExpObjectManager& rObjMgr, Reference< XShape 
     if( SdrOle2Obj* pSdrOleObj = dynamic_cast< SdrOle2Obj* >( pSdrObj ) )
         (void)svt::EmbeddedObjectRef::TryRunningState(pSdrOleObj->GetObjRef());
 
+    lcl_StoreChartExternalCells( GetRoot(), pSdrObj );
+
     // create the chart substream object
     ScfPropertySet aShapeProp( xShape );
     css::awt::Rectangle aBoundRect;
@@ -1897,7 +1944,7 @@ void XclExpChartObj::SaveXml( XclExpXmlStream& rStrm )
         // TODO: get the correct chart number
     }
 
-    pDrawing->singleElement( FSNS( XML_xdr, XML_clientData)
+    pDrawing->singleElement( FSNS( XML_xdr, XML_clientData )
             // OOXTODO: XML_fLocksWithSheet
             // OOXTODO: XML_fPrintsWithSheet
     );
@@ -2014,7 +2061,7 @@ void XclExpNote::Save( XclExpStream& rStrm )
     {
         case EXC_BIFF5:
         {
-            // write the NOTE record directly, there may be the need to create more than one
+            // write the NOTE record directly, there may be a need to create more than one
             const char* pcBuffer = maNoteText.getStr();
             sal_uInt16 nCharsLeft = static_cast< sal_uInt16 >( maNoteText.getLength() );
 

@@ -23,7 +23,6 @@
 #include <com/sun/star/awt/XWindow.hpp>
 #include <com/sun/star/frame/XController.hpp>
 #include <com/sun/star/frame/XFrame.hpp>
-#include <com/sun/star/rendering/XSpriteCanvas.hpp>
 #include <com/sun/star/ui/XSidebar.hpp>
 #include <com/sun/star/ui/XUIElement.hpp>
 #include <com/sun/star/ui/XUIElementFactory.hpp>
@@ -46,7 +45,6 @@ namespace {
 Reference<ui::XUIElement> CreateUIElement(
     const Reference<awt::XWindow>& rxWindow,
     const OUString& rsImplementationURL,
-    const bool bWantsCanvas,
     const Context& rContext,
     const Reference<frame::XFrame>& rxFrame,
     const Reference<frame::XController>& rxCurrentController,
@@ -67,12 +65,6 @@ Reference<ui::XUIElement> CreateUIElement(
         aCreationArguments.put(u"Theme"_ustr, Theme::GetPropertySet());
         if (rxSidebar.is())
             aCreationArguments.put(u"Sidebar"_ustr, Any(rxSidebar));
-        if (bWantsCanvas)
-        {
-            Reference<rendering::XSpriteCanvas> xCanvas(
-                VCLUnoHelper::GetWindow(rxWindow)->GetOutDev()->GetSpriteCanvas());
-            aCreationArguments.put(u"Canvas"_ustr, Any(xCanvas));
-        }
 
         if (rxCurrentController.is())
         {
@@ -119,7 +111,7 @@ std::shared_ptr<Panel> CreatePanel(
                                            rContextAccess, rxFrame);
 
     Reference<ui::XUIElement> xUIElement(CreateUIElement(
-        xPanel->GetElementParentWindow(), xPanelDescriptor->msImplementationURL, xPanelDescriptor->mbWantsCanvas,
+        xPanel->GetElementParentWindow(), xPanelDescriptor->msImplementationURL,
         rContext, rxFrame, rxCurrentController, rxSidebar, pBindings));
     if (xUIElement.is())
         xPanel->SetUIElement(xUIElement);

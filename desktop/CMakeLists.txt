@@ -29,10 +29,15 @@
 # DISABLE_DYNLOADING is unset):
 #
 #   Library_deployment, Library_deploymentgui, Library_deploymentmisc,
-#   Library_offacc, Library_sofficeapp, Library_spl (ENABLE_WASM_STRIP_SPLASH
-#   and DISABLE_GUI are both off, so spl is not skipped),
+#   Library_offacc, Library_sofficeapp,
 #   Executable_soffice_bin, Executable_unopkg_bin, Library_migrationoo2,
 #   Library_migrationoo3, Library_unopkgapp, Executable_oosplash.
+#
+#   Library_spl was in that list when this port was written and is not any
+#   more: upstream deleted the library, its spl.component and the
+#   com.sun.star.frame.SplashScreen services it registered, and compiles
+#   splash.cxx and SplashScreenWindow.cxx into Library_sofficeapp instead --
+#   which is where those two sources are listed below.
 #
 # Excluded, and why:
 #   - Library_crashreport, Executable_minidump_upload: gb_Helper_optional/
@@ -322,6 +327,13 @@ set(SOFFICEAPP_SOURCES
     desktop/source/app/userinstall
     desktop/source/migration/migration
 
+    # `$(if $(or $(DISABLE_GUI),$(ENABLE_WASM_STRIP_SPLASH)),,...)` in
+    # Library_sofficeapp.mk; both are off in this port, so the two splash
+    # sources -- which used to be the whole of the spl library, deleted
+    # upstream -- are compiled in here.
+    desktop/source/splash/SplashScreenWindow
+    desktop/source/splash/splash
+
     # LibreOfficeKit bits (desktop/lokclipboard.component's implementation
     # lives in lokclipboard.cxx below). Library_sofficeapp.mk includes this
     # group whenever OS is one of ANDROID/iOS/MACOSX/WNT, or -- the branch
@@ -397,37 +409,6 @@ librestudio_add_component(sofficeapp
 librestudio_set_library_output_name(sofficeapp sofficeapp PLAIN)
 
 install(TARGETS sofficeapp LIBRARY DESTINATION program)
-
-# ---------------------------------------------------------------------------
-# spl -- the splash screen UNO services (SplashScreen, PipeSplashScreen). 2
-# sources.
-# ---------------------------------------------------------------------------
-
-set(SPL_SOURCES
-    desktop/source/splash/splash
-    desktop/source/splash/unxsplash
-)
-
-librestudio_expand_cxx(SPL_SOURCES)
-add_library(spl SHARED ${SPL_SOURCES})
-
-target_include_directories(spl PRIVATE
-    "${CMAKE_SOURCE_DIR}/desktop/inc"
-    "${udkapi_normal_HEADERS_INCLUDE_DIR}"
-    "${offapi_normal_HEADERS_INCLUDE_DIR}")
-add_dependencies(spl udkapi_normal_headers offapi_normal_headers)
-
-target_link_libraries(spl PRIVATE
-    comphelper cppu cppuhelper sal tl ucbhelper utl vcl
-    Boost::boost)
-
-librestudio_add_component(spl
-    COMPONENT "${CMAKE_SOURCE_DIR}/desktop/source/splash/spl.component"
-    LIBRARY   spl
-    LAYER     OOO)
-librestudio_set_library_output_name(spl spl OOO)
-
-install(TARGETS spl LIBRARY DESTINATION program)
 
 # ---------------------------------------------------------------------------
 # migrationoo2 -- OOo2-generation user-profile migration (Basic macros,
@@ -614,11 +595,12 @@ install(TARGETS unopkg_bin RUNTIME DESTINATION program)
 
 # ---------------------------------------------------------------------------
 # oosplash -- the small, dependency-light launcher that shows the splash
-# bitmap and execs soffice.bin. Executable_oosplash.mk: 3 C sources
-# (args, file_image_unx, splashx -- pagein.c is excluded, gb_Helper_optional
-# under ENABLE_PAGEIN, which this port does not track) plus 1 C++ source
-# (start, through librestudio_expand_cxx since add_cxxobjects is a bare
-# path).
+# bitmap and execs soffice.bin. Executable_oosplash.mk: 3 C++ sources (args,
+# file_image_unx, start -- pagein is excluded, gb_Helper_optional under
+# ENABLE_PAGEIN, which this port does not track). They were C sources with a
+# splashx.c alongside them when this port was written; upstream turned the
+# directory C++ and deleted splashx.c, so the extension is spelled out here
+# instead of going through librestudio_expand_cxx.
 #
 # start.cxx (line 261/265) reads its own bootstrap configuration via
 # SAL_CONFIGFILE("bootstrap") + rtl_bootstrap_args_open(), i.e. an
@@ -631,9 +613,8 @@ install(TARGETS unopkg_bin RUNTIME DESTINATION program)
 # ---------------------------------------------------------------------------
 
 add_executable(oosplash
-    "${CMAKE_SOURCE_DIR}/desktop/unx/source/args.c"
-    "${CMAKE_SOURCE_DIR}/desktop/unx/source/file_image_unx.c"
-    "${CMAKE_SOURCE_DIR}/desktop/unx/source/splashx.c"
+    "${CMAKE_SOURCE_DIR}/desktop/unx/source/args.cxx"
+    "${CMAKE_SOURCE_DIR}/desktop/unx/source/file_image_unx.cxx"
     "${CMAKE_SOURCE_DIR}/desktop/unx/source/start.cxx")
 
 target_link_libraries(oosplash PRIVATE comphelper sal m)

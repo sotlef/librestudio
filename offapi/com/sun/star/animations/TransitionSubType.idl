@@ -143,6 +143,21 @@ constants TransitionSubType
     const short FROMTOPRIGHT = 117;
     const short FROMBOTTOMLEFT = 118;
     const short FROMBOTTOMRIGHT = 119;
+    /** Airplane transition, used with TransitionType::MISCSHAPEWIPE.
+    */
+    const short AIRPLANE = 120;
+    /** Morph transition that matches whole objects between the two slides, used with
+        TransitionType::FADE.
+    */
+    const short MORPH = 121;
+    /** Morph transition that matches words between the two slides, used with
+        TransitionType::FADE.
+    */
+    const short MORPHBYWORD = 122;
+    /** Morph transition that matches characters between the two slides, used with
+        TransitionType::FADE.
+    */
+    const short MORPHBYCHARACTER = 123;
 };
 
 

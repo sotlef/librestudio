@@ -1,0 +1,27 @@
+/*
+This file is part of the LibreStudio project.
+
+This Source Code Form is subject to the terms of the Mozilla Public
+License, v. 2.0. If a copy of the MPL was not distributed with this
+file, You can obtain one at http://mozilla.org/MPL/2.0/.
+*/
+
+/*
+The version of the md4c this build compiles against.
+
+configure.ac:10236 AC_DEFINEs both numbers unconditionally, so they are always
+defined in a real build; the "#undef" lines in config_host/config_md4c.h.in are
+autoheader placeholders, not the emitted text.  Where the pair comes from
+differs: the system package's ModVersion when one is used (configure.ac
+~10213), otherwise the bundled tarball's version (0 and 6 for 0.6.0).  This
+port's pair is computed in cmake/LibreStudioConfigHeaders.cmake from whichever
+md4c actually gets used, so it is not something to copy from configure.ac.
+*/
+
+#ifndef CONFIG_MD4C_H
+#define CONFIG_MD4C_H
+
+#define MD4C_MAJOR @MD4C_MAJOR@
+#define MD4C_MINOR @MD4C_MINOR@
+
+#endif

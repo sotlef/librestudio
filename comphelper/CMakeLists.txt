@@ -69,11 +69,13 @@ set(COMPHELPER_SOURCES
     comphelper/source/misc/evtlistenerhlp
     comphelper/source/misc/evtmethodhelper
     comphelper/source/misc/fileurl
+    comphelper/source/misc/flatpak
     comphelper/source/misc/getexpandeduri
     comphelper/source/misc/graphicmimetype
     comphelper/source/misc/hash
     comphelper/source/misc/instancelocker
     comphelper/source/misc/interaction
+    comphelper/source/misc/invocationhelper
     comphelper/source/misc/logging
     comphelper/source/misc/lok
     comphelper/source/misc/mimeconfighelper

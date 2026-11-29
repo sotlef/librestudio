@@ -36,7 +36,7 @@
 #include <com/sun/star/datatransfer/dnd/XDragSource.hpp>
 #include <com/sun/star/datatransfer/dnd/XDropTarget.hpp>
 #include <com/sun/star/uno/XComponentContext.hpp>
-#include <com/sun/star/ui/dialogs/XFilePicker2.hpp>
+#include <com/sun/star/ui/dialogs/XFilePicker3.hpp>
 #include <com/sun/star/ui/dialogs/XFolderPicker2.hpp>
 #include <memory>
 
@@ -108,13 +108,12 @@ public:
     virtual int             SVMainRun() { return ImplSVMainRun(); };
 
     // Frame
-    // DisplayName for Unix ???
     virtual SalFrame*       CreateChildFrame( SystemParentData* pParent, SalFrameStyleFlags nStyle ) = 0;
     virtual SalFrame*       CreateFrame( SalFrame* pParent, SalFrameStyleFlags nStyle ) = 0;
     virtual void            DestroyFrame( SalFrame* pFrame ) = 0;
 
     // Object (System Child Window)
-    virtual SalObject*      CreateObject( SalFrame* pParent, SystemWindowData* pWindowData, bool bShow ) = 0;
+    virtual SalObject* CreateObject(SalFrame* pParent, SystemWindowData* pWindowData) = 0;
     virtual void            DestroyObject( SalObject* pObject ) = 0;
 
     // VirtualDevice
@@ -153,7 +152,7 @@ public:
     // SalTimer
     virtual SalTimer*       CreateSalTimer() = 0;
     // SalSystem
-    virtual SalSystem*      CreateSalSystem() = 0;
+    virtual std::unique_ptr<SalSystem> CreateSalSystem() = 0;
     // SalBitmap
     virtual std::shared_ptr<SalBitmap> CreateSalBitmap() = 0;
 
@@ -212,8 +211,11 @@ public:
     virtual bool hasNativeColorChooserDialog() const { return false; }
     virtual bool            hasNativeFileSelection() const { return false; }
     // if you override this, make sure to override hasNativeFileSelection too.
-    virtual css::uno::Reference< css::ui::dialogs::XFilePicker2 > createFilePicker( const css::uno::Reference< css::uno::XComponentContext >& )
-        { return css::uno::Reference< css::ui::dialogs::XFilePicker2 >(); }
+    virtual css::uno::Reference<css::ui::dialogs::XFilePicker3>
+    createFilePicker(const css::uno::Reference<css::uno::XComponentContext>&)
+    {
+        return {};
+    }
     virtual css::uno::Reference< css::ui::dialogs::XFolderPicker2 > createFolderPicker( const css::uno::Reference< css::uno::XComponentContext >& )
         { return css::uno::Reference< css::ui::dialogs::XFolderPicker2 >(); }
 

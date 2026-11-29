@@ -942,6 +942,8 @@ librestudio_add_cppunit_test(sw_core_accessibilitycheck
 # configuration -> plain CONFIGURATION superset -------------------------
 librestudio_add_cppunit_test(sw_a11y
     SOURCES sw/qa/extras/accessibility/basics sw/qa/extras/accessibility/dialogs
+        sw/qa/extras/accessibility/headings
+        sw/qa/extras/accessibility/repeated_content
         sw/qa/extras/accessibility/unicode sw/qa/extras/accessibility/tdf155705
     LIBRARIES sal comphelper cppu cppuhelper cui subsequenttest test_fixtures
         unotest vcl

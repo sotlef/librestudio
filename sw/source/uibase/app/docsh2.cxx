@@ -147,9 +147,9 @@ std::shared_ptr<SfxDocumentInfoDialog> SwDocShell::CreateDocumentInfoDialog(weld
         {
             SwAbstractDialogFactory* pFact = SwAbstractDialogFactory::Create();
             xDlg->AddFontTabPage();
-            xDlg->AddTabPage(u"writerstats"_ustr, TabResId(RID_TAB_STATISTICS.aLabel),
+            xDlg->AddTabPage(u"writerstats"_ustr, TabResId(RID_TAB_SWDOCINFO_STATISTICS),
                              pFact->GetTabPageCreatorFunc(RID_SW_TP_DOC_STAT),
-                             RID_L + RID_TAB_STATISTICS.sIconName);
+                             RID_L + RID_TAB_STATISTICS_IMG);
         }
     }
     return xDlg;
@@ -566,7 +566,7 @@ void SwDocShell::Execute(SfxRequest& rReq)
                     {
                         FileDialogHelper aDlgHelper(TemplateDescription::FILEOPEN_SIMPLE,
                                                     FileDialogFlags::NONE, pDialogParent);
-                        aDlgHelper.SetContext(FileDialogHelper::WriterLoadTemplate);
+                        aDlgHelper.SetContext(FileDialogHelper::Context::WriterLoadTemplate);
                         uno::Reference < XFilePicker3 > xFP = aDlgHelper.GetFilePicker();
 
                         SfxObjectFactory &rFact = GetFactory();
@@ -681,7 +681,7 @@ void SwDocShell::Execute(SfxRequest& rReq)
                         FileDialogHelper aDlgHelper(TemplateDescription::FILESAVE_AUTOEXTENSION,
                                                     FileDialogFlags::NONE,
                                                     GetView()->GetFrameWeld());
-                        aDlgHelper.SetContext(FileDialogHelper::WriterSaveHTML);
+                        aDlgHelper.SetContext(FileDialogHelper::Context::WriterSaveHTML);
                         aDlgHelper.AddFilter( pHtmlFlt->GetFilterName(), pHtmlFlt->GetDefaultExtension() );
                         aDlgHelper.SetCurrentFilter( pHtmlFlt->GetFilterName() );
                         if( ERRCODE_NONE != aDlgHelper.Execute())
@@ -769,7 +769,7 @@ void SwDocShell::Execute(SfxRequest& rReq)
                         sal_uInt8 nPara = pDlg->GetPara();
                         SwDoc* pSmryDoc = new SwDoc();
                         SfxObjectShellLock xDocSh(new SwDocShell(*pSmryDoc, SfxObjectCreateMode::STANDARD));
-                        xDocSh->DoInitNew();
+                        xDocSh->DoInitNew(SfxNewDocumentMacros::Allow);
 
                         bool bImpress = FN_ABSTRACT_STARIMPRESS == nWhich;
                         m_xDoc->Summary(*pSmryDoc, nLevel, nPara, bImpress);
@@ -939,7 +939,7 @@ void SwDocShell::Execute(SfxRequest& rReq)
 
                     FileDialogHelper aDlgHelper(TemplateDescription::FILESAVE_AUTOEXTENSION_TEMPLATE, FileDialogFlags::NONE,
                                                 GetView()->GetFrameWeld());
-                    aDlgHelper.SetContext(FileDialogHelper::WriterNewHTMLGlobalDoc);
+                    aDlgHelper.SetContext(FileDialogHelper::Context::WriterNewHTMLGlobalDoc);
 
                     const sal_Int16 nControlIds[] = {
                         CommonFilePickerElementIds::PUSHBUTTON_OK,

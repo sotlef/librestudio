@@ -1196,11 +1196,7 @@ GtkWidget *SalGtkFilePicker::getWidget( sal_Int16 nControlId, GType *pType )
 static void HackWidthToFirst(GtkComboBox *pWidget)
 {
     GtkRequisition requisition;
-#if !GTK_CHECK_VERSION(4, 0, 0)
-    gtk_widget_size_request(GTK_WIDGET(pWidget), &requisition);
-#else
     gtk_widget_get_preferred_size(GTK_WIDGET(pWidget), &requisition, nullptr);
-#endif
     gtk_widget_set_size_request(GTK_WIDGET(pWidget), requisition.width, -1);
 }
 
@@ -2155,11 +2151,10 @@ SalGtkFilePicker::~SalGtkFilePicker()
 #endif
 }
 
-uno::Reference< ui::dialogs::XFilePicker2 >
-GtkInstance::createFilePicker( const css::uno::Reference< css::uno::XComponentContext > &xMSF )
+uno::Reference<ui::dialogs::XFilePicker3>
+GtkInstance::createFilePicker(const css::uno::Reference<css::uno::XComponentContext>& xMSF)
 {
-    return uno::Reference< ui::dialogs::XFilePicker2 >(
-                new SalGtkFilePicker( xMSF ) );
+    return rtl::Reference<SalGtkFilePicker>(new SalGtkFilePicker(xMSF));
 }
 
 /* vim:set shiftwidth=4 softtabstop=4 expandtab: */

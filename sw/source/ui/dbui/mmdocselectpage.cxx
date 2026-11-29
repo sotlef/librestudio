@@ -94,7 +94,7 @@ IMPL_LINK_NOARG(SwMailMergeDocSelectPage, DocSelectHdl, weld::Toggleable&, void)
 
     if(m_xCurrentDocRB->get_active() &&
        !sDataSourceName.isEmpty() &&
-       !SwView::IsDataSourceAvailable(sDataSourceName))
+       !m_pWizard->GetSwView().IsDataSourceAvailable(sDataSourceName))
     {
         m_xDataSourceWarningFT->show();
         m_pWizard->enableButtons(WizardButtonFlags::NEXT, false);
@@ -132,7 +132,7 @@ IMPL_LINK(SwMailMergeDocSelectPage, FileSelectHdl, weld::Button&, rButton, void)
     {
         sfx2::FileDialogHelper aDlgHelper(TemplateDescription::FILEOPEN_SIMPLE,
                                           FileDialogFlags::NONE, m_pWizard->getDialog());
-        aDlgHelper.SetContext(sfx2::FileDialogHelper::WriterMailMerge);
+        aDlgHelper.SetContext(sfx2::FileDialogHelper::Context::WriterMailMerge);
         Reference < XFilePicker3 > xFP = aDlgHelper.GetFilePicker();
 
         SfxObjectFactory &rFact = m_pWizard->GetSwView().GetDocShell()->GetFactory();
@@ -179,7 +179,7 @@ IMPL_LINK_NOARG(SwMailMergeDocSelectPage, ExchangeDatabaseHdl, weld::Button&, vo
 
             if(m_xCurrentDocRB->get_active() &&
                !sDataSourceName.isEmpty() &&
-               SwView::IsDataSourceAvailable(sDataSourceName))
+               m_pWizard->GetSwView().IsDataSourceAvailable(sDataSourceName))
             {
                 m_xDataSourceWarningFT->hide();
                 m_pWizard->enableButtons(WizardButtonFlags::NEXT, true);

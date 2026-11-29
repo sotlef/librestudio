@@ -63,10 +63,15 @@
 #include <oox/ppt/presentationfragmenthandler.hxx>
 #include <oox/ppt/slidefragmenthandler.hxx>
 #include <oox/ppt/layoutfragmenthandler.hxx>
+#include <oox/ppt/moderncommentsfragmenthandler.hxx>
 #include <oox/ppt/pptimport.hxx>
 #include <oox/token/namespaces.hxx>
+#include <oox/token/relationship.hxx>
 #include <oox/token/tokens.hxx>
 #include <sax/fastattribs.hxx>
+#include <sax/tools/converter.hxx>
+#include <svx/annotation/Annotation.hxx>
+#include <o3tl/safeint.hxx>
 
 #include <com/sun/star/office/XAnnotation.hpp>
 #include <com/sun/star/office/XAnnotationAccess.hpp>
@@ -178,6 +183,56 @@ std::vector<OUString> getLayoutFragmentPaths(XmlFilterBase& rFilter,
     }
 
     return aPaths;
+}
+
+/** Turns the threaded comments of one slide into annotations on that slide.
+
+    Each entry becomes one annotation, and a reply is linked to the root it
+    hangs off. The time an entry carries is stored as the file has it.
+ */
+void lcl_insertModernComments(const std::vector<ModernComment>& rComments,
+                              const ModernCommentAuthorList& rAuthors,
+                              const uno::Reference<drawing::XDrawPage>& xSlide)
+{
+    uno::Reference<office::XAnnotationAccess> xAnnotationAccess(xSlide, uno::UNO_QUERY);
+    if (!xAnnotationAccess.is())
+        return;
+
+    std::vector<rtl::Reference<sdr::annotation::Annotation>> aInserted;
+    aInserted.reserve(rComments.size());
+    for (auto const& rComment : rComments)
+    {
+        uno::Reference<office::XAnnotation> xAnnotation(
+            xAnnotationAccess->createAndInsertAnnotation());
+        xAnnotation->setAuthor(rAuthors.getName(rComment.maAuthorId));
+        xAnnotation->setInitials(rAuthors.getInitials(rComment.maAuthorId));
+        util::DateTime aDateTime;
+        if (::sax::Converter::parseDateTime(aDateTime, rComment.maCreated))
+        {
+            // The value is a moment in UTC, so it goes in both slots: as the moment, and as the
+            // wall clock, which is the best the entry can offer for one since the file records
+            // no zone for its author.
+            xAnnotation->setDateTime(aDateTime);
+            xAnnotation->setDateTimeUTC(aDateTime);
+        }
+        uno::Reference<text::XText> xText(xAnnotation->getTextRange());
+        xText->setString(rComment.maText);
+
+        rtl::Reference<sdr::annotation::Annotation> xInserted(
+            dynamic_cast<sdr::annotation::Annotation*>(xAnnotation.get()));
+        if (xInserted.is())
+        {
+            // Every one of these comments can be replied to and resolved.
+            xInserted->SetThreaded(true);
+            if (rComment.mnParentIndex >= 0
+                && o3tl::make_unsigned(rComment.mnParentIndex) < aInserted.size()
+                && aInserted[rComment.mnParentIndex].is())
+            {
+                xInserted->SetParentId(aInserted[rComment.mnParentIndex]->GetId());
+            }
+        }
+        aInserted.push_back(xInserted);
+    }
 }
 } // end anonymous ns
 
@@ -716,6 +771,37 @@ void PresentationFragmentHandler::importSlide(sal_uInt32 nSlide, sal_Int32 nPage
                 }
             }
 
+            OUString aModernCommentPath = xSlideFragmentHandler->getFragmentPathFromFirstType(
+                getRelationship(Relationship::MODERNCOMMENTS));
+            // A file can carry both parts, so that a reader which predates the newer one still
+            // finds the comments. The newer one is the fuller record, so when it yields any
+            // comments it wins and the older one is left alone rather than adding every comment
+            // a second time. When it yields none, the older part is the only record there is.
+            if (!aModernCommentPath.isEmpty())
+            {
+                if (!mbModernCommentAuthorsRead)
+                {
+                    mbModernCommentAuthorsRead = true;
+                    OUString aAuthorsPath = getFragmentPathFromFirstType(
+                        getRelationship(Relationship::MODERNCOMMENTAUTHORS));
+                    if (!aAuthorsPath.isEmpty())
+                    {
+                        getFilter().importFragment(new ModernCommentAuthorsFragmentHandler(
+                            getFilter(), aAuthorsPath, maModernAuthorList));
+                    }
+                }
+
+                rtl::Reference<ModernCommentsFragmentHandler> xModernCommentsHandler(
+                    new ModernCommentsFragmentHandler(getFilter(), aModernCommentPath));
+                if (getFilter().importFragment(xModernCommentsHandler)
+                    && !xModernCommentsHandler->getComments().empty())
+                {
+                    lcl_insertModernComments(xModernCommentsHandler->getComments(),
+                                             maModernAuthorList, xSlide);
+                    aCommentFragmentPath.clear();
+                }
+            }
+
             if( !mbCommentAuthorsRead && !aCommentFragmentPath.isEmpty() )
             {
                 // Comments are present and commentAuthors.xml has still not been read
@@ -867,6 +953,39 @@ void PresentationFragmentHandler::finalizeImport()
     }
 }
 
+/** Keeps the attributes of the presentation element that the model has no place for. */
+static void keepPresentationAttributes(const XmlFilterBase& rFilter,
+                                       const AttributeList& rAttribs)
+{
+    const std::pair<sal_Int32, OUString> aAttributes[]
+        = { { XML_showSpecialPlsOnTitleSld, u"showSpecialPlsOnTitleSld"_ustr },
+            { XML_strictFirstAndLastChars, u"strictFirstAndLastChars"_ustr },
+            { XML_saveSubsetFonts, u"saveSubsetFonts"_ustr },
+            { XML_autoCompressPictures, u"autoCompressPictures"_ustr } };
+
+    comphelper::SequenceAsHashMap aStated;
+    for (const auto& [nToken, rName] : aAttributes)
+    {
+        if (const std::optional<bool> oValue = rAttribs.getBool(nToken))
+            aStated[rName] <<= *oValue;
+    }
+    if (aStated.empty())
+        return;
+
+    try
+    {
+        uno::Reference<beans::XPropertySet> xDocProps(rFilter.getModel(), uno::UNO_QUERY_THROW);
+        comphelper::SequenceAsHashMap aGrabBag(xDocProps->getPropertyValue(u"InteropGrabBag"_ustr));
+        aGrabBag[u"OOXPresentationAttributes"_ustr] <<= aStated.getAsConstPropertyValueList();
+        xDocProps->setPropertyValue(u"InteropGrabBag"_ustr,
+                                    uno::Any(aGrabBag.getAsConstPropertyValueList()));
+    }
+    catch (const uno::Exception&)
+    {
+        TOOLS_WARN_EXCEPTION("oox", "keepPresentationAttributes");
+    }
+}
+
 // CT_Presentation
 ::oox::core::ContextHandlerRef PresentationFragmentHandler::onCreateContext( sal_Int32 aElementToken, const AttributeList& rAttribs )
 {
@@ -874,6 +993,7 @@ void PresentationFragmentHandler::finalizeImport()
     {
     case PPT_TOKEN( presentation ):
         mbEmbedTrueTypeFonts = rAttribs.getBool(XML_embedTrueTypeFonts, false);
+        keepPresentationAttributes(getFilter(), rAttribs);
         return this;
     case PPT_TOKEN( sldMasterIdLst ):
     case PPT_TOKEN( notesMasterIdLst ):

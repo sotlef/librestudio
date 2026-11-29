@@ -33,16 +33,16 @@ function(librestudio_vendor_etonyek)
     librestudio_fetch_tarball(libetonyek libetonyek-0.1.13.tar.xz
         032b71cb597edd92a0b270b916188281bc35be55296b263f6817b29adbcb1709)
 
-    # UnpackedTarball_libetonyek.mk's own 5 patches, default patchlevel 0
-    # (win_build.patch.1/mdds3.0.patch.1 carry their own ".1" suffix).
+    # UnpackedTarball_libetonyek.mk's own patch list, default patchlevel 0
+    # (win_build.patch.1 carries its own ".1" suffix).  It is three entries
+    # now: upstream dropped ubsan, enumarith and mdds3.0 -- their files are
+    # gone from external/libetonyek -- and added the bundled-soname one.
     # rpath.patch here is applied UNCONDITIONALLY (not gated on
     # $(SYSTEM_REVENGE) -- re-checked directly, same as libwpg's own).
     set(_libetonyek_patches
         win_build.patch.1
-        ubsan.patch
         rpath.patch
-        enumarith.patch
-        mdds3.0.patch.1)
+        libetonyek-bundled-soname.patch.0)
     librestudio_apply_patches(libetonyek "${libetonyek_SOURCE_DIR}" "${_librestudio_driver_dir}" 0 ${_libetonyek_patches})
     unset(_libetonyek_patches)
 

@@ -146,7 +146,7 @@ public:
     virtual void            SetRepresentedURL( const OUString& );
     virtual void            SetMenu( SalMenu *pSalMenu ) = 0;
 
-    virtual void            SetExtendedFrameStyle( SalExtStyle nExtStyle ) = 0;
+    virtual void SetExtendedFrameStyle(SalExtStyle nExtStyle);
 
     // Before the window is visible, a resize event
     // must be sent with the correct size
@@ -158,6 +158,10 @@ public:
     virtual void            SetMaxClientSize( tools::Long nWidth, tools::Long nHeight ) = 0;
     virtual void            SetPosSize( tools::Long nX, tools::Long nY, tools::Long nWidth, tools::Long nHeight, sal_uInt16 nFlags ) = 0;
     static OUString DumpSetPosSize(tools::Long nX, tools::Long nY, tools::Long nWidth, tools::Long nHeight, sal_uInt16 nFlags);
+
+    // Start interactive move of the window if the platform/toolkit supports it.
+    virtual bool StartSystemMove() { return false; }
+
     virtual Size GetClientSize() = 0;
     virtual void            GetWorkArea( AbsoluteScreenPixelRectangle& rRect ) = 0;
     virtual SalFrame*       GetParent() const = 0;
@@ -227,7 +231,7 @@ public:
     // get current modifier, button mask and mouse position
     struct SalPointerState
     {
-        sal_Int32 mnState;
+        sal_Int32 mnState = 0;
         Point     maPos;      // in frame coordinates
     };
 

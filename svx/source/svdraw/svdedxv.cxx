@@ -32,6 +32,8 @@
 #include <svx/sdtfchim.hxx>
 #include <svx/selectioncontroller.hxx>
 #include <svx/svdedxv.hxx>
+#include <svx/diagram/DiagramHelper_svx.hxx>
+#include <svx/svdogrp.hxx>
 #include <svx/svdetc.hxx>
 #include <svx/svdotable.hxx>
 #include <svx/svdotext.hxx>
@@ -233,6 +235,22 @@ SdrPageView* SdrObjEditView::ShowSdrPage(SdrPage* pPage)
     }
 
     return pPageView;
+}
+
+namespace
+{
+// the Diagram whose shape rObject is, groups in between looked through, or nothing
+SdrObjGroup* diagramOfShape(const SdrObject& rObject)
+{
+    for (SdrObject* pAbove = rObject.getParentSdrObjectFromSdrObject(); pAbove;
+         pAbove = pAbove->getParentSdrObjectFromSdrObject())
+    {
+        auto pDiagram = dynamic_cast<SdrObjGroup*>(pAbove);
+        if (pDiagram && pDiagram->isDiagram() && pDiagram->getDiagramHelper())
+            return pDiagram;
+    }
+    return nullptr;
+}
 }
 
 namespace
@@ -1305,6 +1323,12 @@ bool SdrObjEditView::SdrBeginTextEdit(SdrObject* pObj_, SdrPageView* pPV, vcl::W
     if (!pObj)
         return false; // currently only possible with text objects
 
+    // An object of a diagram that is edited one object at a time becomes the diagram's
+    // sub-selection when its text is edited, as what is done to the diagram next goes by that.
+    if (SdrObject::useAdvancedDiagramFeatures())
+        if (SdrObjGroup* pDiagram = diagramOfShape(*pObj))
+            pDiagram->getDiagramHelper()->markDirectDiagramSubSelection(*pObj);
+
     if (bGrabFocus && pWin)
     {
         // attention, this call may cause an EndTextEdit() call to this view
@@ -1774,6 +1798,12 @@ SdrEndTextEditKind SdrObjEditView::SdrEndTextEdit(bool bDontDeleteReally)
                 BegUndo(SvxResId(STR_UndoObjSetText), aObjName);
             }
 
+            // a shape of a Diagram still holds its text from before here
+            SdrObjGroup* pDiagram(SdrObject::useAdvancedDiagramFeatures() ? diagramOfShape(*pTEObj)
+                                                                          : nullptr);
+            if (pDiagram)
+                pDiagram->getDiagramHelper()->textEditEnding(*pTEObj);
+
             pTEObj->EndTextEdit(*pTEOutliner);
 
             if ((pTEObj->GetRotateAngle() != 0_deg100) || (pTEObj && pTEObj->IsFontwork()))
@@ -1832,6 +1862,14 @@ SdrEndTextEditKind SdrObjEditView::SdrEndTextEdit(bool bDontDeleteReally)
             else if (bDelObj)
             { // for Writer: the app has to do the deletion itself.
                 eRet = SdrEndTextEditKind::ShouldBeDeleted;
+            }
+
+            // the Diagram goes by the new text, in the same undo as the text; the layout makes
+            // new shapes, so the edited one is no longer marked
+            if (pDiagram && eRet == SdrEndTextEditKind::Changed)
+            {
+                pDiagram->getDiagramHelper()->textEditEnded(*pTEObj, GetModel(), bUndo);
+                CheckMarked();
             }
 
             if (bUndo)
@@ -2262,21 +2300,20 @@ bool SdrObjEditView::ImpIsTextEditAllSelected() const
         if (SdrTextObj::HasTextImpl(mpTextEditOutliner.get()))
         {
             const sal_Int32 nParaCnt = mpTextEditOutliner->GetParagraphCount();
-            Paragraph* pLastPara
-                = mpTextEditOutliner->GetParagraph(nParaCnt > 1 ? nParaCnt - 1 : 0);
+            sal_Int32 nLastPara = nParaCnt > 1 ? nParaCnt - 1 : 0;
 
             ESelection aESel(mpTextEditOutlinerView->GetSelection());
             if (aESel.start.nPara == 0 && aESel.start.nIndex == 0
                 && aESel.end.nPara == (nParaCnt - 1))
             {
-                if (mpTextEditOutliner->GetText(pLastPara).getLength() == aESel.end.nIndex)
+                if (mpTextEditOutliner->GetText(nLastPara).getLength() == aESel.end.nIndex)
                     bRet = true;
             }
             // in case the selection was done backwards
             if (!bRet && aESel.end.nPara == 0 && aESel.end.nIndex == 0
                 && aESel.start.nPara == (nParaCnt - 1))
             {
-                if (mpTextEditOutliner->GetText(pLastPara).getLength() == aESel.start.nIndex)
+                if (mpTextEditOutliner->GetText(nLastPara).getLength() == aESel.start.nIndex)
                     bRet = true;
             }
         }
@@ -2878,13 +2915,14 @@ bool SdrObjEditView::SupportsFormatPaintbrush(SdrInventor nObjectInventor,
 static const WhichRangesContainer& GetFormatRangeImpl(bool bTextOnly, bool withParagraphAttr = true)
 {
     static const WhichRangesContainer gFull(
-        svl::Items<XATTR_LINE_FIRST, XATTR_LINE_LAST, XATTR_FILL_FIRST, XATTRSET_FILL,
+        svl::Items<XATTR_LINE_FIRST, XATTR_LINE_LAST, XATTR_FILL_FIRST, XATTR_FILL_LAST,
                    SDRATTR_SHADOW_FIRST, SDRATTR_SHADOW_LAST, SDRATTR_MISC_FIRST,
                    SDRATTR_MISC_LAST, // table cell formats
                    SDRATTR_GRAF_FIRST, SDRATTR_GRAF_LAST, SDRATTR_TABLE_FIRST, SDRATTR_TABLE_LAST,
                    SDRATTR_GLOW_FIRST, SDRATTR_GLOW_LAST, SDRATTR_SOFTEDGE_FIRST,
                    SDRATTR_SOFTEDGE_LAST, SDRATTR_GLOW_TEXT_FIRST, SDRATTR_GLOW_TEXT_LAST,
-                   EE_PARA_START, EE_PARA_END, EE_CHAR_START, EE_CHAR_END>);
+                   SDRATTR_REFLECTION_FIRST, SDRATTR_REFLECTION_LAST, EE_PARA_START, EE_PARA_END,
+                   EE_CHAR_START, EE_CHAR_END>);
 
     static const WhichRangesContainer gTextOnly(
         svl::Items<SDRATTR_MISC_FIRST, SDRATTR_MISC_LAST, EE_CHAR_START, EE_CHAR_END>);
@@ -2992,9 +3030,8 @@ void SdrObjEditView::ApplyFormatPaintBrushToText(SfxItemSet const& rFormatSet, S
         aSet.Put(CreatePaintSet(GetFormatRangeImpl(true), *aSet.GetPool(), rFormatSet, aSet,
                                 bNoCharacterFormats, bNoParagraphFormats));
         rOutliner.SetParaAttribs(nPara, aSet);
-        Paragraph* pParagraph = rOutliner.GetParagraph(nPara);
         if (nDepth > -2)
-            rOutliner.SetDepth(pParagraph, nDepth);
+            rOutliner.SetDepth(nPara, nDepth);
     }
 
     std::optional<OutlinerParaObject> pTemp = rOutliner.CreateParaObject(0, nParaCount);

@@ -27,15 +27,19 @@
 #include <drawingml/textrun.hxx>
 #include <oox/drawingml/shape.hxx>
 #include <com/sun/star/beans/XPropertyState.hpp>
+#include <com/sun/star/container/XEnumerationAccess.hpp>
+#include <com/sun/star/text/XTextRange.hpp>
+#include <basegfx/numeric/ftools.hxx>
 #include <com/sun/star/drawing/FillStyle.hpp>
 #include <com/sun/star/drawing/LineStyle.hpp>
+#include <com/sun/star/drawing/TextFitToSizeType.hpp>
 #include <com/sun/star/drawing/XShapes.hpp>
 #include <editeng/unoprnms.hxx>
 #include <oox/token/namespaces.hxx>
+#include <oox/token/properties.hxx>
 #include <oox/export/drawingml.hxx>
 #include <sax/fastattribs.hxx>
 #include <oox/export/shapes.hxx>
-#include <boost/property_tree/ptree.hpp>
 
 #include <unordered_set>
 
@@ -59,6 +63,64 @@ Shape* DiagramData_oox::getOrCreateAssociatedShape(const svx::diagram::Point& rP
     }
 
     return rShapePtr.get();
+}
+
+void DiagramData_oox::fillTextBodiesFromXShapes()
+{
+    for (const rtl::Reference<svx::diagram::Point>& rPoint : getPoints())
+    {
+        if (!rPoint.is() || svx::diagram::TypeConstant::XML_node != rPoint->mnXMLType)
+            continue;
+
+        // a shape that shows several Points holds the text of this one in its paragraphs from
+        // nParagraph on
+        sal_Int32 nParagraph(-1);
+        uno::Reference<container::XEnumerationAccess> xAccess(
+            getMasterXShapeForPoint(*rPoint, nParagraph), uno::UNO_QUERY);
+        if (!xAccess)
+            continue;
+
+        // the text properties an empty bodyPr gives on import
+        TextBodyPtr pTextBody(std::make_shared<TextBody>());
+        PropertyMap& rTextProperties(pTextBody->getTextProperties().maPropertyMap);
+        rTextProperties.setProperty(PROP_TextWordWrap, true);
+        rTextProperties.setProperty(PROP_FromWordArt, false);
+        rTextProperties.setProperty(PROP_TextAutoGrowHeight, false);
+        rTextProperties.setProperty(PROP_TextFitToSize, drawing::TextFitToSizeType_NONE);
+        bool bHasText(false);
+        uno::Reference<container::XEnumeration> xParagraphs(xAccess->createEnumeration());
+        for (sal_Int32 nIndex(0); xParagraphs.is() && xParagraphs->hasMoreElements(); nIndex++)
+        {
+            uno::Reference<text::XTextRange> xParagraph(xParagraphs->nextElement(),
+                                                        uno::UNO_QUERY);
+            if (!xParagraph
+                || (nParagraph >= 0
+                    && (nIndex < nParagraph || nIndex >= nParagraph + rPoint->mnParagraphCount)))
+                continue;
+
+            TextParagraph& rParagraph(pTextBody->addParagraph());
+            const OUString aText(xParagraph->getString());
+            if (aText.isEmpty())
+                continue;
+
+            // only a text set by hand keeps its size, the others take the Diagram's font
+            TextRunPtr pRun(std::make_shared<TextRun>());
+            pRun->getText() = aText;
+            // the size where the paragraph starts, the paragraph itself answers with a default
+            uno::Reference<beans::XPropertySet> xProperties(xParagraph->getStart(),
+                                                            uno::UNO_QUERY);
+            float fHeight(0.0);
+            if (rPoint->mbCustomText && xProperties
+                && (xProperties->getPropertyValue(u"CharHeight"_ustr) >>= fHeight)
+                && fHeight > 0.0)
+                pRun->getTextCharacterProperties().moHeight = basegfx::fround(fHeight * 100.0);
+            rParagraph.addRun(pRun);
+            bHasText = true;
+        }
+
+        if (bHasText)
+            getOrCreateAssociatedShape(*rPoint, true)->setTextBody(pTextBody);
+    }
 }
 
 void DiagramData_oox::writeDiagramReplacement(DrawingML& rOriginalDrawingML, const sax_fastparser::FSHelperPtr& rTarget)
@@ -104,7 +166,7 @@ void DiagramData_oox::writeDiagramReplacement(DrawingML& rOriginalDrawingML, con
                 // do *not* write BackgroundShape. MSO has BG infos just as fill properties
                 // as part of the OOXData DomTree
                 SdrObject* pTarget(SdrObject::getSdrObjectFromXShape(xShape));
-                if (nullptr == pTarget || getBackgroundShapeModelID() == pTarget->getDiagramDataModelID())
+                if (nullptr == pTarget || pTarget->isDiagramBackgroundShape())
                     continue;
 
                 // write Shape & sub-shapes
@@ -118,7 +180,7 @@ void DiagramData_oox::writeDiagramReplacement(DrawingML& rOriginalDrawingML, con
     rTarget->endDocument();
 }
 
-void DiagramData_oox::writeDiagramData(DrawingML& rOriginalDrawingML, const sax_fastparser::FSHelperPtr& rTarget, std::u16string_view rDrawingRelId)
+void DiagramData_oox::writeDiagramData(DrawingML& rOriginalDrawingML, const sax_fastparser::FSHelperPtr& rTarget, std::u16string_view rDrawingRelId, bool bReducedData)
 {
     if (!rTarget)
         return;
@@ -132,106 +194,139 @@ void DiagramData_oox::writeDiagramData(DrawingML& rOriginalDrawingML, const sax_
         FSNS(XML_xmlns, XML_a), aNsDml);
 
     // need to use a full ShapeExport to get the correct DocumentType support if SW export
-    ShapeExport aShapeExport(XML_dsp, rTarget, nullptr, pOriginalFB, rOriginalDrawingML.GetDocumentType(), rOriginalDrawingML.GetTextExport(), true);
-    aShapeExport.setDiagaramExport(true);
+    std::unique_ptr<ShapeExport> aShapeExport;
+
+    if (!bReducedData)
+    {
+        aShapeExport.reset(new ShapeExport(XML_dsp, rTarget, nullptr, pOriginalFB, rOriginalDrawingML.GetDocumentType(), rOriginalDrawingML.GetTextExport(), true));
+        aShapeExport->setDiagaramExport(true);
+    }
 
     // write PointList
     rTarget->startElementNS(XML_dgm, XML_ptLst);
-    for (auto& rPoint : getPoints())
+    for (const rtl::Reference<svx::diagram::Point>& rPoint : getPoints())
     {
         rtl::Reference<sax_fastparser::FastAttributeList> pAttributeList(sax_fastparser::FastSerializerHelper::createAttrList());
 
-        pAttributeList->add(XML_modelId, rPoint.msModelId);
-        addTypeConstantToFastAttributeList(rPoint.mnXMLType, pAttributeList, true);
-        if (!rPoint.msCnxId.isEmpty())
-            pAttributeList->add(XML_cxnId, rPoint.msCnxId);
+        pAttributeList->add(XML_modelId, rPoint->msModelId);
+        addTypeConstantToFastAttributeList(rPoint->mnXMLType, pAttributeList, true);
+        if (!rPoint->msCnxId.isEmpty())
+            pAttributeList->add(XML_cxnId, rPoint->msCnxId);
         rTarget->startElementNS(XML_dgm, XML_pt, pAttributeList);
 
         // write basic Point infos
-        rPoint.writeDiagramData_data(rTarget);
+        rPoint->writeDiagramData_data(rTarget);
 
-        // we need to find a XShape related to this Node (rPoint). Not
-        // all Nodes have an associated XShape. First try direct find,
-        // that will work e.g. for Objects in the Background (NOT our
-        // own BGShape) that have no text, but might have a fill
-        uno::Reference<drawing::XShape> xAssociatedShape(getXShapeByModelID(rPoint.msModelId));
-        uno::Reference<beans::XPropertySet> xProps;
-        bool bWriteFill(false);
-        bool bWriteText(false);
-
-        if (xAssociatedShape)
+        if (!bReducedData)
         {
-            // only for those mentioned BgShapes because for TextNodes
-            // (presName="textNode") the fill is written to the associated
-            // text node (phldrT="[Text]")
-            if (u"bgShp"_ustr == rPoint.msPresentationLayoutStyleLabel)
+            // we need to find a XShape related to this Node (rPoint). Not
+            // all Nodes have an associated XShape. First try direct find,
+            // that will work e.g. for Objects in the Background (NOT our
+            // own BGShape) that have no text, but might have a fill
+            uno::Reference<drawing::XShape> xAssociatedShape(getXShapeByModelID(rPoint->msModelId));
+            uno::Reference<beans::XPropertySet> xProps;
+            bool bWriteFill(false);
+            bool bWriteLine(false);
+            bool bWriteText(false);
+
+            // which paragraph of the shape represents this Point, -1 for all of them
+            sal_Int32 nTextParagraph(-1);
+
+            if (rPoint->mnXMLType == TypeConstant::XML_doc)
             {
-                // check for fill
-                xProps = uno::Reference<beans::XPropertySet>(xAssociatedShape, uno::UNO_QUERY);
-                bWriteFill = xProps->getPropertyValue(u"FillStyle"_ustr) != drawing::FillStyle_NONE;
+                // this is the root point (see DiagramData_svx::getRootPoint())
+                // for this MSO does not write fill or text at all, so suppress it.
+                // Only an empty <dgm:spPr/> will be written (see else in
+                // bWriteFill below)
             }
-        }
-        else
-        {
-            // for TextShapes it's more complex: this Node (rPoint) may be the
-            // Node holding the text, but the XShape referencing it is associated
-            // with a Node that references this by using presAssocID. Use
-            // getMasterXShapeForPoint that uses that association and try
-            // to access the XShape containing the Text ModelData
-            xAssociatedShape = getMasterXShapeForPoint(rPoint);
-
-            if (xAssociatedShape)
+            else if (xAssociatedShape)
             {
-                // check for text
-                uno::Reference<text::XText> xText(xAssociatedShape, uno::UNO_QUERY);
-                bWriteText= xText && !xText->getString().isEmpty();
+                // only for those mentioned BgShapes because for TextNodes
+                // (presName="textNode") the fill is written to the associated
+                // text node (phldrT="[Text]")
+                if (u"bgShp"_ustr == rPoint->getPresentation().msPresentationLayoutStyleLabel)
+                {
+                    // check for fill
+                    xProps = uno::Reference<beans::XPropertySet>(xAssociatedShape, uno::UNO_QUERY);
+                    bWriteFill = xProps->getPropertyValue(u"FillStyle"_ustr) != drawing::FillStyle_NONE;
 
-                // check for fill. This is the associated TextNode (phldrT="[Text]")
-                // and the fill is added here, *not* at the XShape/Model node
-                xProps = uno::Reference<beans::XPropertySet>(xAssociatedShape, uno::UNO_QUERY);
-                bWriteFill = xProps->getPropertyValue(u"FillStyle"_ustr) != drawing::FillStyle_NONE;
+                    // check for line, BGShapes can have that
+                    bWriteLine = xProps->getPropertyValue(u"LineStyle"_ustr) != drawing::LineStyle_NONE;
+                }
             }
-        }
+            else
+            {
+                // for TextShapes it's more complex: this Node (rPoint) may be the
+                // Node holding the text, but the XShape referencing it is associated
+                // with a Node that references this by using presAssocID. Use
+                // getMasterXShapeForPoint that uses that association and try
+                // to access the XShape containing the Text ModelData
+                xAssociatedShape = getMasterXShapeForPoint(*rPoint, nTextParagraph);
 
-        // <spPr> element is before <t> element
-        if (bWriteFill)
-        {
-            rTarget->startElementNS(XML_dgm, XML_spPr);
-            aShapeExport.WriteFill( xProps, xAssociatedShape->getSize());
+                if (xAssociatedShape)
+                {
+                    // check for text
+                    uno::Reference<text::XText> xText(xAssociatedShape, uno::UNO_QUERY);
+                    bWriteText= xText && !xText->getString().isEmpty();
 
-            rTarget->endElementNS(XML_dgm, XML_spPr);
-        }
-        else
-        {
-            // write empty fill
-            rTarget->singleElementNS(XML_dgm, XML_spPr);
-        }
+                    // check for fill. This is the associated TextNode (phldrT="[Text]")
+                    // and the fill is added here, *not* at the XShape/Model node
+                    xProps = uno::Reference<beans::XPropertySet>(xAssociatedShape, uno::UNO_QUERY);
+                    bWriteFill = xProps->getPropertyValue(u"FillStyle"_ustr) != drawing::FillStyle_NONE;
 
-        if (bWriteText)
-        {
-            rTarget->startElementNS(XML_dgm, XML_t);
-            aShapeExport.WriteText(xAssociatedShape, false, true, XML_a);
-            rTarget->endElementNS(XML_dgm, XML_t);
-        }
-        else
-        {
-            const bool bWriteEmptyText(
-                TypeConstant::XML_parTrans == rPoint.mnXMLType ||
-                TypeConstant::XML_sibTrans == rPoint.mnXMLType ||
-                "textNode" == rPoint.msPresentationLayoutName);
+                    // check for line.
+                    bWriteLine = xProps->getPropertyValue(u"LineStyle"_ustr) != drawing::LineStyle_NONE;
+                }
+            }
 
-            // empty text is written by MSO, but may not be needed. For now, just do it
-            static bool bSuppressEmptyText(false);
+            // write <spPr> element if bWriteFill or bWriteLine, it's before <t> element
+            if (bWriteFill || bWriteLine)
+            {
+                rTarget->startElementNS(XML_dgm, XML_spPr);
 
-            if (bWriteEmptyText && !bSuppressEmptyText)
+                if (bWriteFill)
+                    aShapeExport->WriteFill( xProps, xAssociatedShape->getSize());
+
+                if (bWriteLine)
+                    aShapeExport->WriteOutline( xProps );
+
+                rTarget->endElementNS(XML_dgm, XML_spPr);
+            }
+            else
+            {
+                // write empty fill
+                rTarget->singleElementNS(XML_dgm, XML_spPr);
+            }
+
+            if (bWriteText)
             {
                 rTarget->startElementNS(XML_dgm, XML_t);
-                rTarget->singleElementNS(XML_a, XML_bodyPr);
-                rTarget->singleElementNS(XML_a, XML_lstStyle);
-                rTarget->startElementNS(XML_a, XML_p);
-                rTarget->singleElementNS(XML_a, XML_endParaRPr, XML_lang, "en-US");
-                rTarget->endElementNS(XML_a, XML_p);
+                aShapeExport->setDiagramModelTextExport(true, nTextParagraph,
+                                                        rPoint->mnParagraphCount);
+                aShapeExport->WriteText(xAssociatedShape, false, true, XML_a);
+                aShapeExport->setDiagramModelTextExport(false);
                 rTarget->endElementNS(XML_dgm, XML_t);
+            }
+            else
+            {
+                const bool bWriteEmptyText(
+                    TypeConstant::XML_parTrans == rPoint->mnXMLType ||
+                    TypeConstant::XML_sibTrans == rPoint->mnXMLType ||
+                    "textNode" == rPoint->getPresentation().msPresentationLayoutName);
+
+                // empty text is written by MSO, but may not be needed. For now, just do it
+                static bool bSuppressEmptyText(false);
+
+                if (bWriteEmptyText && !bSuppressEmptyText)
+                {
+                    rTarget->startElementNS(XML_dgm, XML_t);
+                    rTarget->singleElementNS(XML_a, XML_bodyPr);
+                    rTarget->singleElementNS(XML_a, XML_lstStyle);
+                    rTarget->startElementNS(XML_a, XML_p);
+                    rTarget->singleElementNS(XML_a, XML_endParaRPr, XML_lang, "en-US");
+                    rTarget->endElementNS(XML_a, XML_p);
+                    rTarget->endElementNS(XML_dgm, XML_t);
+                }
             }
         }
 
@@ -242,68 +337,70 @@ void DiagramData_oox::writeDiagramData(DrawingML& rOriginalDrawingML, const sax_
 
     // write ConnectorList
     rTarget->startElementNS(XML_dgm, XML_cxnLst);
-    for (auto& rConnection : getConnections())
-        rConnection.writeDiagramData(rTarget);
+    for (const rtl::Reference<svx::diagram::Connection>& rConnection : getConnections())
+        rConnection->writeDiagramData_connection(rTarget);
     rTarget->endElementNS(XML_dgm, XML_cxnLst);
 
-    // write BGFill
-    rTarget->startElementNS(XML_dgm, XML_bg);
-
-    // there is *no* export for oox::drawingml::FillProperties which we have in mpBackgroundShapeFillProperties.
-    // searching for 'XML_.*XML_noFill' shows that there is also a pretty direct export for FillStyle in Chart2,
-    // maybe that could be adapted for general use.
-    // But there is DrawingML::WriteFill, that needs the XShape, sax_fastparser::FSHelper and a XmlFilterBase. We
-    // can organize all that and then export from XShape model data.
-    // For The BGShape it is okay since in MSO Diagram data no shape for that exists anyways, it's just
-    // FillAttributes and a XShape for BG needs to exist in DrawObject model anytime anyways, see
-    // Diagram::createShapeHierarchyFromModel. This will also allow to use existing stuff like standard dialogs
-    // and more for later offering changing the Background of a Diagram.
-    // Note that an incarnation of BG as XShape is also needed to 'carry' the correct Size for that Diagram.
-    uno::Reference<drawing::XShape> xBgShape(getXShapeByModelID(getBackgroundShapeModelID()));
-
-    if (xBgShape.is())
+    if (!bReducedData)
     {
-        // use created temporary ShapeExport with correct DocumentType
-        uno::Reference<beans::XPropertySet> xProps(xBgShape, uno::UNO_QUERY);
-        aShapeExport.WriteFill( xProps, xBgShape->getSize());
-    }
+        // write BGFill
+        rTarget->startElementNS(XML_dgm, XML_bg);
 
-    rTarget->endElementNS(XML_dgm, XML_bg);
+        // there is *no* export for oox::drawingml::FillProperties which we have in mpBackgroundShapeFillProperties.
+        // searching for 'XML_.*XML_noFill' shows that there is also a pretty direct export for FillStyle in Chart2,
+        // maybe that could be adapted for general use.
+        // But there is DrawingML::WriteFill, that needs the XShape, sax_fastparser::FSHelper and a XmlFilterBase. We
+        // can organize all that and then export from XShape model data.
+        // For The BGShape it is okay since in MSO Diagram data no shape for that exists anyways, it's just
+        // FillAttributes and a XShape for BG needs to exist in DrawObject model anytime anyways, see
+        // Diagram::createShapeHierarchyFromModel. This will also allow to use existing stuff like standard dialogs
+        // and more for later offering changing the Background of a Diagram.
+        // Note that an incarnation of BG as XShape is also needed to 'carry' the correct Size for that Diagram.
+        uno::Reference<drawing::XShape> xBgShape(getXShapeByModelID(EMPTY_OUSTRING));
 
-    bool bBGLineStyleWritten(false);
-    if (xBgShape.is())
-    {
-        uno::Reference<beans::XPropertySet> xProps(xBgShape, uno::UNO_QUERY);
-        bBGLineStyleWritten = xProps->getPropertyValue(u"LineStyle"_ustr) != drawing::LineStyle_NONE;
-
-        if (bBGLineStyleWritten)
+        if (xBgShape.is())
         {
-            rTarget->startElementNS(XML_dgm, XML_whole);
-            aShapeExport.WriteOutline( xProps );
-            // aShapeExport.WriteLineArrow( xProps, false);
-            rTarget->endElementNS(XML_dgm, XML_whole);
+            // use created temporary ShapeExport with correct DocumentType
+            uno::Reference<beans::XPropertySet> xProps(xBgShape, uno::UNO_QUERY);
+            aShapeExport->WriteFill( xProps, xBgShape->getSize());
         }
-    }
 
-    if (!bBGLineStyleWritten)
-        rTarget->singleElementNS(XML_dgm, XML_whole);
+        rTarget->endElementNS(XML_dgm, XML_bg);
 
-    // write ExtList & it's contents
-    // Note: I *tried* to use XML_dsp and xmlns:dsp, but these are not defined, thus
-    // for this case where the only relevant data is the 'relId' entry I will allow
-    // to construct the XML statement by own string concatenation
-    rTarget->startElementNS(XML_dgm, XML_extLst);
-    const OUString rNsDsp(pOriginalFB->getNamespaceURL(OOX_NS(dsp)));
-    rTarget->startElementNS(XML_a, XML_ext, XML_uri, rNsDsp);
-    OUString aDspLine(u"<dsp:dataModelExt xmlns:dsp=\""_ustr + rNsDsp + u"\" "_ustr);
-    if (!rDrawingRelId.empty())
-    {
-        aDspLine += u"relId=\""_ustr + rDrawingRelId + u"\" "_ustr;
+        bool bBGLineStyleWritten(false);
+        if (xBgShape.is())
+        {
+            uno::Reference<beans::XPropertySet> xProps(xBgShape, uno::UNO_QUERY);
+            bBGLineStyleWritten = xProps->getPropertyValue(u"LineStyle"_ustr) != drawing::LineStyle_NONE;
+
+            if (bBGLineStyleWritten)
+            {
+                rTarget->startElementNS(XML_dgm, XML_whole);
+                aShapeExport->WriteOutline( xProps );
+                rTarget->endElementNS(XML_dgm, XML_whole);
+            }
+        }
+
+        if (!bBGLineStyleWritten)
+            rTarget->singleElementNS(XML_dgm, XML_whole);
+
+        // write ExtList & its contents
+        // Note: I *tried* to use XML_dsp and xmlns:dsp, but these are not defined, thus
+        // for this case where the only relevant data is the 'relId' entry I will allow
+        // to construct the XML statement by own string concatenation
+        rTarget->startElementNS(XML_dgm, XML_extLst);
+        const OUString rNsDsp(pOriginalFB->getNamespaceURL(OOX_NS(dsp)));
+        rTarget->startElementNS(XML_a, XML_ext, XML_uri, rNsDsp);
+        OUString aDspLine(u"<dsp:dataModelExt xmlns:dsp=\""_ustr + rNsDsp + u"\" "_ustr);
+        if (!rDrawingRelId.empty())
+        {
+            aDspLine += u"relId=\""_ustr + rDrawingRelId + u"\" "_ustr;
+        }
+        aDspLine += u"minVer=\""_ustr + aNsDmlDiagram + u"\"/>"_ustr;
+        rTarget->write(aDspLine);
+        rTarget->endElementNS(XML_a, XML_ext);
+        rTarget->endElementNS(XML_dgm, XML_extLst);
     }
-    aDspLine += u"minVer=\""_ustr + aNsDmlDiagram + u"\"/>"_ustr;
-    rTarget->write(aDspLine);
-    rTarget->endElementNS(XML_a, XML_ext);
-    rTarget->endElementNS(XML_dgm, XML_extLst);
 
     rTarget->endElementNS(XML_dgm, XML_dataModel);
     rTarget->endDocument();
@@ -321,13 +418,6 @@ DiagramData_oox::DiagramData_oox(DiagramData_oox const& rSource)
 , mpBackgroundShapeFillProperties(rSource.mpBackgroundShapeFillProperties)
 , mpBackgroundShapeLineProperties(rSource.mpBackgroundShapeLineProperties)
 , maPointShapeMap()
-{
-}
-
-DiagramData_oox::DiagramData_oox(const boost::property_tree::ptree& rDiagramModel)
-: svx::diagram::DiagramData_svx(rDiagramModel)
-, mpBackgroundShapeFillProperties( std::make_shared<FillProperties>() )
-, mpBackgroundShapeLineProperties( std::make_shared<LineProperties>() )
 {
 }
 
@@ -350,14 +440,21 @@ static void Point_dump(const svx::diagram::Point& rPoint, const uno::Reference<d
 {
     SAL_INFO("oox.drawingml", "PT: " << rXShape.is() << ", cnxId " << rPoint.msCnxId << ", modelId " << rPoint.msModelId << ", type " << rPoint.mnXMLType);
 
-    SAL_INFO("oox.drawingml", "  PRS_0: " << rPoint.msColorTransformCategoryId << "," << rPoint.msColorTransformTypeId << "," << rPoint.msLayoutCategoryId << "," << rPoint.msLayoutTypeId << "," << rPoint.msPlaceholderText);
-    SAL_INFO("oox.drawingml", "  PRS_1: " << rPoint.msPresentationAssociationId << "," << rPoint.msPresentationLayoutName << "," << rPoint.msPresentationLayoutStyleLabel << "," << rPoint.msQuickStyleCategoryId << "," << rPoint.msQuickStyleTypeId);
-    SAL_INFO("oox.drawingml", "  PRS_2: " << rPoint.mnCustomAngle << "," << rPoint.mnPercentageNeighbourWidth << "," << rPoint.mnPercentageNeighbourHeight << "," << rPoint.mnPercentageOwnWidth << "," << rPoint.mnPercentageOwnHeight);
-    SAL_INFO("oox.drawingml", "  PRS_3: " << rPoint.mnIncludeAngleScale<< rPoint.mnRadiusScale << "," << rPoint.mnWidthScale << "," << rPoint.mnHeightScale << "," << rPoint.mnWidthOverride << "," << rPoint.mnHeightOverride << "," <<  rPoint.mnLayoutStyleCount << "," << rPoint.mnLayoutStyleIndex);
-    SAL_INFO("oox.drawingml", "  PRS_4: " << rPoint.mbCoherent3DOffset << "," << rPoint.mbCustomHorizontalFlip << "," << rPoint.mbCustomVerticalFlip << "," << rPoint.mbCustomText << "," << rPoint.mbIsPlaceholder);
+    const svx::diagram::RootValues& rRootVals(rPoint.getRoot());
+    const svx::diagram::PreservedValues& rPres(rPoint.getPreserved());
+    SAL_INFO("oox.drawingml", "  PRS_0: " << rRootVals.msColorTransformCategoryId << "," << rRootVals.msColorTransformTypeId << "," << rRootVals.msLayoutCategoryId << "," << rRootVals.msLayoutTypeId << "," << rPoint.msPlaceholderText);
+    SAL_INFO("oox.drawingml", "  PRS_1: " << rPoint.getPresentation().msPresentationAssociationId << "," << rPoint.getPresentation().msPresentationLayoutName << "," << rPoint.getPresentation().msPresentationLayoutStyleLabel << "," << rRootVals.msQuickStyleCategoryId << "," << rRootVals.msQuickStyleTypeId);
+    SAL_INFO("oox.drawingml", "  PRS_2: " << rPres.mnCustomAngle << "," << rPres.mnPercentageNeighbourWidth << "," << rPres.mnPercentageNeighbourHeight << "," << rPres.mnPercentageOwnWidth << "," << rPres.mnPercentageOwnHeight);
+    SAL_INFO("oox.drawingml", "  PRS_3: " << rPres.mnIncludeAngleScale<< rPres.mnRadiusScale << "," << rPres.mnWidthScale << "," << rPres.mnHeightScale << "," << rPres.mnWidthOverride << "," << rPres.mnHeightOverride << "," <<  rPoint.getPresentation().mnLayoutStyleCount << "," << rPoint.getPresentation().mnLayoutStyleIndex);
+    SAL_INFO("oox.drawingml", "  PRS_4: " << rPres.mbCoherent3DOffset << "," << rPres.mbCustomHorizontalFlip << "," << rPres.mbCustomVerticalFlip << "," << rPoint.mbCustomText << "," << rPres.mbIsPlaceholder << "," << rPoint.mnParagraphCount);
 
-    SAL_INFO("oox.drawingml", "  PLV_0: " << rPoint.msResizeHandles << "," << rPoint.mnMaxChildren << "," << rPoint.mnPreferredChildren << "," << rPoint.mnDirection << "," << rPoint.mbOrgChartEnabled << "," << rPoint.mbBulletEnabled);
-    SAL_INFO("oox.drawingml", "  PLV_1: " << (rPoint.moHierarchyBranch.has_value() ? rPoint.moHierarchyBranch.value() : 0));
+    const svx::diagram::PresentationLayoutVariables& rVars(rPoint.getLayoutVariables());
+    SAL_INFO("oox.drawingml", "  PLV_0: " << rVars.msResizeHandles << ","
+             << rVars.mnMaxChildren << "," << rVars.mnPreferredChildren << ","
+             << rVars.mnDirection << "," << rVars.mbOrgChartEnabled << ","
+             << rVars.mbBulletEnabled);
+    SAL_INFO("oox.drawingml", "  PLV_1: "
+             << (rVars.moHierarchyBranch.has_value() ? rVars.moHierarchyBranch.value() : 0));
 
 }
 
@@ -366,19 +463,19 @@ void DiagramData_oox::dump() const
     size_t a = maConnections.size();
     SAL_INFO("oox.drawingml", "Dgm: DiagramData_oox # of cnx: " << a );
     a = 0;
-    for (const auto& rConnection : maConnections)
+    for (const rtl::Reference<svx::diagram::Connection>& rConnection : maConnections)
     {
         SAL_INFO("oox.drawingml", "cnx #" << a++ << ":");
-        Connection_dump(rConnection);
+        Connection_dump(*rConnection);
     }
 
     a = maPoints.size();
     SAL_INFO("oox.drawingml", "Dgm: DiagramData_oox # of pt: " << a );
     a = 0;
-    for (const auto& rPoint : maPoints)
+    for (const rtl::Reference<svx::diagram::Point>& rPoint : maPoints)
     {
         SAL_INFO("oox.drawingml", "pt #" << a++ << ":");
-        Point_dump(rPoint, getXShapeByModelID(rPoint.msModelId));
+        Point_dump(*rPoint, getXShapeByModelID(rPoint->msModelId));
     }
 }
 #endif
@@ -391,6 +488,14 @@ void DiagramData_oox::buildDiagramDataModel(bool bClearOoxShapes)
         maPointShapeMap.clear();
     }
 
+    // the paragraphs of each Point's text, as the file gives them
+    if (!bClearOoxShapes)
+        for (const rtl::Reference<svx::diagram::Point>& rPoint : getPoints())
+            if (const Shape* pShape = getOrCreateAssociatedShape(*rPoint);
+                pShape && pShape->getTextBody())
+                rPoint->mnParagraphCount = std::max<sal_Int32>(
+                    1, pShape->getTextBody()->getParagraphs().size());
+
     // call parent
     svx::diagram::DiagramData_svx::buildDiagramDataModel(bClearOoxShapes);
 
@@ -399,11 +504,11 @@ void DiagramData_oox::buildDiagramDataModel(bool bClearOoxShapes)
         // re-create all existing oox::drawingml::Shape
         svx::diagram::Points& rPoints = getPoints();
 
-        for (auto & point : rPoints)
+        for (const rtl::Reference<svx::diagram::Point>& point : rPoints)
         {
             // Create/get shape. Re-create here, that may also set needed
             // and available data from the Diagram ModelData at the Shape
-            getOrCreateAssociatedShape(point, true);
+            getOrCreateAssociatedShape(*point, true);
         }
     }
 }

@@ -76,7 +76,20 @@ set_target_properties(ulingu PROPERTIES POSITION_INDEPENDENT_CODE ON)
 # it there would look for a header that does not exist. See that driver's
 # own header comment.
 
-librestudio_pkgconfig(NAME LIBEXTTEXTCAT MODULES libexttextcat VERSION 3.4.1)
+# The version floor is not a policy choice: 783917bf3c64 "update libexttextcat
+# to 3.4.9 and use its new functions to list, enable and disable languages
+# instead of a copy of its private textcat_t struct" made
+# lingucomponent/source/languageguessing/simpleguesser.cxx's
+# GetManagedLanguages() call textcat_GetLanguageCount,
+# textcat_IsLanguageEnabled and textcat_GetLanguageName, which only exist from
+# 3.4.9, and it left no version-conditional fallback behind -- the file's single
+# #ifdef is the SYSTEM_LIBEXTTEXTCAT header-path one above.  A gate that
+# accepts an older system package therefore asks for a translation unit that
+# cannot compile: this host's installed libexttextcat is 3.4.6, whose textcat.h
+# declares none of the three, which is how this surfaced ("was not declared in
+# this scope").  Reaching 3.4.9 here means the vendored build, whose pin the
+# driver keeps at the same version.
+librestudio_pkgconfig(NAME LIBEXTTEXTCAT MODULES libexttextcat VERSION 3.4.9)
 
 set(GUESSLANG_SOURCES
     lingucomponent/source/languageguessing/guess

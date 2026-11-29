@@ -7,7 +7,7 @@
 # Vendoring driver for libexttextcat, invoked by librestudio_pkgconfig()
 # (cmake/LibreStudioTarballs.cmake, called from lingucomponent/CMakeLists.txt
 # -- the only real consumer, via guesslang) only when no system
-# libexttextcat >= 3.4.1 was found.
+# libexttextcat >= 3.4.9 was found.
 #
 # Same shape as external/hunspell/hunspell.cmake: Module_libexttextcat.mk
 # registers ExternalProject_libexttextcat on every non-MSC platform
@@ -29,12 +29,18 @@
 set(_librestudio_driver_dir "${CMAKE_CURRENT_LIST_DIR}")
 
 function(librestudio_vendor_libexttextcat)
-    message(STATUS "libexttextcat: no system package found -- building libexttextcat 3.4.8 from source")
+    message(STATUS "libexttextcat: no system package found -- building libexttextcat 3.4.9 from source")
 
     # download.lst's own LIBEXTTEXTCAT_TARBALL/LIBEXTTEXTCAT_SHA256SUM,
-    # verified directly (grep -n libexttextcat download.lst).
-    librestudio_fetch_tarball(libexttextcat libexttextcat-3.4.8.tar.xz
-        93eb89fd4fc8f565806354e100e778b3ac9a24e5fc04c24e6a83fb1e9b6c9d59)
+    # verified directly (grep -n libexttextcat download.lst).  3.4.9 is the
+    # version upstream moved to in 783917bf3c64, whose new
+    # textcat_GetLanguageCount/textcat_IsLanguageEnabled/textcat_GetLanguageName
+    # are what lingucomponent/source/languageguessing/simpleguesser.cxx now
+    # calls, so the pin cannot stay behind the version gate in
+    # lingucomponent/CMakeLists.txt -- the gate rejects a system package older
+    # than this precisely because nothing older can compile that file.
+    librestudio_fetch_tarball(libexttextcat libexttextcat-3.4.9.tar.xz
+        71e9a3cc6c4a270efd61d76281664341e1fb0412b591f1939516413a992d1e87)
 
     # UnpackedTarball_libexttextcat.mk: no patches (grepped external/
     # libexttextcat/ -- no .patch files exist there at all).
