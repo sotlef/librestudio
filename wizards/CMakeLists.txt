@@ -323,7 +323,7 @@ install(FILES
     source/scriptforge/SF_FileSystem.xba
     source/scriptforge/SF_L10N.xba
     source/scriptforge/SF_Platform.xba
-    source/scriptforge/SF_PythonHelper.xba
+    source/scriptforge/SF_Python.xba
     source/scriptforge/SF_Region.xba
     source/scriptforge/SF_Root.xba
     source/scriptforge/SF_Services.xba
@@ -362,7 +362,7 @@ librestudio_add_package_mirror(wizards_basicsrvscriptforge
         "${CMAKE_CURRENT_SOURCE_DIR}/source/scriptforge/SF_FileSystem.xba:${LIBRESTUDIO_SHARE_DIR}/basic/ScriptForge"
         "${CMAKE_CURRENT_SOURCE_DIR}/source/scriptforge/SF_L10N.xba:${LIBRESTUDIO_SHARE_DIR}/basic/ScriptForge"
         "${CMAKE_CURRENT_SOURCE_DIR}/source/scriptforge/SF_Platform.xba:${LIBRESTUDIO_SHARE_DIR}/basic/ScriptForge"
-        "${CMAKE_CURRENT_SOURCE_DIR}/source/scriptforge/SF_PythonHelper.xba:${LIBRESTUDIO_SHARE_DIR}/basic/ScriptForge"
+        "${CMAKE_CURRENT_SOURCE_DIR}/source/scriptforge/SF_Python.xba:${LIBRESTUDIO_SHARE_DIR}/basic/ScriptForge"
         "${CMAKE_CURRENT_SOURCE_DIR}/source/scriptforge/SF_Region.xba:${LIBRESTUDIO_SHARE_DIR}/basic/ScriptForge"
         "${CMAKE_CURRENT_SOURCE_DIR}/source/scriptforge/SF_Root.xba:${LIBRESTUDIO_SHARE_DIR}/basic/ScriptForge"
         "${CMAKE_CURRENT_SOURCE_DIR}/source/scriptforge/SF_Services.xba:${LIBRESTUDIO_SHARE_DIR}/basic/ScriptForge"

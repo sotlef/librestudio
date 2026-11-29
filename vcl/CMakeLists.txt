@@ -426,7 +426,9 @@ set(VCL_SOURCES
     vcl/source/filter/idxf/dxf2mtf
     vcl/source/filter/idxf/dxfblkrd
     vcl/source/filter/idxf/dxfentrd
+    vcl/source/filter/idxf/dxfgeom
     vcl/source/filter/idxf/dxfgrprd
+    vcl/source/filter/idxf/dxfmtext
     vcl/source/filter/idxf/dxfreprd
     vcl/source/filter/idxf/dxftblrd
     vcl/source/filter/idxf/dxfvec
@@ -660,6 +662,7 @@ if (USE_HEADLESS_CODE)
         vcl/headless/svpgdi
         vcl/headless/SvpGraphicsBackend
         vcl/headless/CairoCommon
+        vcl/headless/cairohelper
         vcl/headless/BitmapHelper
         vcl/headless/svpdummies
         vcl/headless/svpinst

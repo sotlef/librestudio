@@ -169,6 +169,7 @@ set(XO_SOURCES
     xmloff/source/draw/ximpcustomshape
     xmloff/source/draw/ximpgrp
     xmloff/source/draw/ximplink
+    xmloff/source/draw/ximpdiagram
     xmloff/source/draw/ximpnote
     xmloff/source/draw/ximppage
     xmloff/source/draw/ximpshap

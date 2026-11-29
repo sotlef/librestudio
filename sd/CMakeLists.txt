@@ -137,6 +137,7 @@ set(SD_SOURCES
     sd/source/filter/eppt/pptx-text
     sd/source/filter/ppt/ppt97animations
     sd/source/filter/ppt/pptatom
+    sd/source/filter/ppt/pptcrypt
     sd/source/filter/ppt/pptin
     sd/source/filter/ppt/pptinanimations
     sd/source/filter/ppt/propread
@@ -308,10 +309,10 @@ set(SD_SOURCES
     sd/source/ui/sidebar/SlideBackground
     sd/source/ui/sidebar/SlideMasterPagesAllToolBoxControl
     sd/source/ui/slideshow/PaneHider
+    sd/source/ui/slideshow/SlideShowController
     sd/source/ui/slideshow/SlideShowRestarter
     sd/source/ui/slideshow/showwin
     sd/source/ui/slideshow/slideshow
-    sd/source/ui/slideshow/slideshowimpl
     sd/source/ui/slideshow/slideshowviewimpl
     sd/source/ui/slidesorter/cache/SlsBitmapCache
     sd/source/ui/slidesorter/cache/SlsBitmapCompressor

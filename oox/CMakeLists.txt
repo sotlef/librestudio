@@ -335,6 +335,7 @@ set(OOX_SOURCES
     oox/source/ppt/EmbeddedFontListContext
     oox/source/ppt/headerfootercontext
     oox/source/ppt/layoutfragmenthandler
+    oox/source/ppt/moderncommentsfragmenthandler
     oox/source/ppt/pptfilterhelpers
     oox/source/ppt/pptgraphicshapecontext
     oox/source/ppt/pptimport
