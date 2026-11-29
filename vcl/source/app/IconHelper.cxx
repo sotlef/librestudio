@@ -29,9 +29,7 @@ OUString IconHelper::GetAppName(sal_uInt16 nIcon)
             return u"base"_ustr;
         case SV_ICON_ID_FORMULA:
             return u"math"_ustr;
-        // The name of Scribe, this fork's own text editor.  GTK looks the name up
-        // in the desktop's icon themes, not in images_<theme>.zip, so the art has
-        // to be installed in one (its source is sysui/desktop/icons/hicolor).
+        // The name of Scribe, this fork's own text editor.
         case SV_ICON_ID_TEXT_EDITOR:
             return u"librestudio-scribe"_ustr;
         default:
@@ -41,6 +39,14 @@ OUString IconHelper::GetAppName(sal_uInt16 nIcon)
 
 OUString IconHelper::GetAppIconName(sal_uInt16 nIcon)
 {
+    // Scribe's art is installed under its own name in the desktop's icon themes
+    // (its source is sysui/desktop/icons/hicolor), outside the "libreoffice-"
+    // namespace every other name here is built in, so it must not take the
+    // prefix: GtkSalFrame::SetIcon() hands the result to GTK as an icon name,
+    // and a prefixed one resolves to nothing -- the window is left with no icon.
+    if (nIcon == SV_ICON_ID_TEXT_EDITOR)
+        return GetAppName(nIcon);
+
     const OUString sAppName = GetAppName(nIcon);
     if (comphelper::flatpak::isFlatpak())
     {
