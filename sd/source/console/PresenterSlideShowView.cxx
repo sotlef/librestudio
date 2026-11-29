@@ -48,18 +48,20 @@ using namespace ::com::sun::star::uno;
 
 namespace {
 /** Return the slide show controller of a running presentation that has
-    the same document as the given framework controller.
+    the same document as the given DrawController.
     @return
         When no presentation is running this method returns an empty reference.
 */
-Reference<presentation::XSlideShowController> lcl_GetSlideShowController (
-    const Reference<frame::XController>& rxController)
+Reference<presentation::XSlideShowController>
+lcl_GetSlideShowController(const rtl::Reference<sd::DrawController>& rpController)
 {
     Reference<presentation::XSlideShowController> xSlideShowController;
 
-    if( rxController.is() ) try
+    if (rpController.is())
+        try
         {
-            Reference<css::presentation::XPresentationSupplier> xPS ( rxController->getModel(), UNO_QUERY_THROW);
+            Reference<css::presentation::XPresentationSupplier> xPS(rpController->getModel(),
+                                                                    UNO_QUERY_THROW);
 
             Reference<css::presentation::XPresentation2> xPresentation(xPS->getPresentation(), UNO_QUERY_THROW);
 
@@ -649,11 +651,8 @@ void PresenterSlideShowView::PaintOuterWindow (const awt::Rectangle& rRepaintBox
             {
                 geometry::AffineMatrix2D( aBitmapSize.Width,0,0, 0,aBitmapSize.Height,0),
                 1,
-                0,
                 xBackgroundBitmap,
                 nullptr,
-                nullptr,
-                rendering::StrokeAttributes(),
                 rendering::TexturingMode::REPEAT,
                 rendering::TexturingMode::REPEAT
             }
@@ -723,8 +722,8 @@ void PresenterSlideShowView::PaintEndSlide (const awt::Rectangle& rRepaintBox)
         const rendering::StringContext aContext (
             msClickToExitPresentationText, 0, msClickToExitPresentationText.getLength());
         pFont->PrepareFont(mxCanvas);
-        const Reference<rendering::XTextLayout> xLayout (
-            pFont->mxFont->createTextLayout(aContext,rendering::TextDirection::WEAK_LEFT_TO_RIGHT,0));
+        const Reference<rendering::XTextLayout> xLayout(pFont->mxFont->createTextLayout(
+            aContext, rendering::TextDirection::WEAK_LEFT_TO_RIGHT));
         mxCanvas->drawTextLayout(
             xLayout,
             aViewState,

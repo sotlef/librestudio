@@ -687,7 +687,7 @@ IMPL_LINK(SwGlossaryDlg, MenuHdl, const OUString&, rItemIdent, void)
         // call the FileOpenDialog do find WinWord - Files with templates
         FileDialogHelper aDlgHelper(TemplateDescription::FILEOPEN_SIMPLE,
                                     FileDialogFlags::NONE, m_xDialog.get());
-        aDlgHelper.SetContext(FileDialogHelper::WriterImportAutotext);
+        aDlgHelper.SetContext(FileDialogHelper::Context::WriterImportAutotext);
         uno::Reference < XFilePicker3 > xFP = aDlgHelper.GetFilePicker();
 
         SfxFilterMatcher aMatcher( SwDocShell::Factory().GetFactoryName() );
@@ -1100,7 +1100,8 @@ void SwGlossaryDlg::DeleteEntry()
         if (!aTitle.isEmpty() && m_pGlossaryHdl->DelGlossary(aShortName))
         {
             OSL_ENSURE(xChild, "entry not found!");
-            m_xCategoryBox->select(*xParent);
+            if (xParent)
+                m_xCategoryBox->select(*xParent);
             m_xCategoryBox->remove(*xChild);
             m_xNameED->set_text(OUString());
             NameModify(*m_xNameED);

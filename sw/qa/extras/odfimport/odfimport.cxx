@@ -63,6 +63,7 @@
 #include <olmenu.hxx>
 #include <hintids.hxx>
 #include <docsh.hxx>
+#include <frameformats.hxx>
 #include <fmtcntnt.hxx>
 #include <ndgrf.hxx>
 #include <ndole.hxx>
@@ -129,6 +130,22 @@ CPPUNIT_TEST_FIXTURE(Test, testDrawObjectLinkDeferred)
     // If this is false, the link was either not deferred or was completed despite NO_UPDATE.
     CPPUNIT_ASSERT_MESSAGE("OLE link should be deferred, not created during import",
                            pOLENode->HasDeferredLink());
+}
+
+CPPUNIT_TEST_FIXTURE(Test, testDrawObjectLinkDeferredSave)
+{
+    // A linked object that was never updated keeps its link when the document is saved.
+    uno::Sequence<beans::PropertyValue> aParams = {
+        comphelper::makePropertyValue(u"UpdateDocMode"_ustr,
+                                      sal_Int16(document::UpdateDocMode::NO_UPDATE)),
+    };
+    loadFromFile(u"draw-object-link.fodt", aParams);
+
+    save(TestFilter::ODT);
+
+    xmlDocUniquePtr pXmlDoc = parseExport(u"content.xml"_ustr);
+    assertXPath(pXmlDoc, "//draw:frame/draw:object", "href", u"http://192.0.2.1:12345/probe");
+    assertXPath(pXmlDoc, "//draw:frame/draw:object-ole", 0);
 }
 
 CPPUNIT_TEST_FIXTURE(Test, testLinkedOLEExport)
@@ -435,6 +452,21 @@ CPPUNIT_TEST_FIXTURE(Test, testPageStyleLayoutDefault)
     uno::Reference<beans::XPropertySet> xPropertySet(getStyles(u"PageStyles"_ustr)->getByName(u"Standard"_ustr), uno::UNO_QUERY);
     // This was style::PageStyleLayout_MIRRORED.
     CPPUNIT_ASSERT_EQUAL(style::PageStyleLayout_ALL, getProperty<style::PageStyleLayout>(xPropertySet, u"PageStyleLayout"_ustr));
+}
+
+CPPUNIT_TEST_FIXTURE(Test, testFormControlImplementationOutsideForms)
+{
+    // a form with two controls: one names a form component service, the other names a form
+    // component by an implementation name outside the form namespaces
+    createSwDoc("form-control-implementation.fodt");
+    uno::Reference<drawing::XDrawPageSupplier> const xDPS(mxComponent, uno::UNO_QUERY_THROW);
+    uno::Reference<form::XFormsSupplier> const xFS(xDPS->getDrawPage(), uno::UNO_QUERY_THROW);
+    uno::Reference<container::XIndexContainer> const xForms(xFS->getForms(), uno::UNO_QUERY_THROW);
+    CPPUNIT_ASSERT_EQUAL(sal_Int32(1), xForms->getCount());
+    uno::Reference<container::XNameAccess> const xForm(xForms->getByIndex(0), uno::UNO_QUERY_THROW);
+    // only the control named by a form component service is imported
+    CPPUNIT_ASSERT_EQUAL(sal_Int32(1), uno::Reference<container::XIndexAccess>(xForm, uno::UNO_QUERY_THROW)->getCount());
+    CPPUNIT_ASSERT(xForm->hasByName(u"TextBox"_ustr));
 }
 
 CPPUNIT_TEST_FIXTURE(Test, testTimeFormFormats)

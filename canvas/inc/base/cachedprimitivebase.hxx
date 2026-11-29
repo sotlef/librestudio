@@ -20,7 +20,6 @@
 #pragma once
 
 #include <com/sun/star/uno/Reference.hxx>
-#include <com/sun/star/lang/XServiceInfo.hpp>
 #include <com/sun/star/rendering/XCachedPrimitive.hpp>
 #include <com/sun/star/rendering/ViewState.hpp>
 #include <comphelper/compbase.hxx>
@@ -33,14 +32,11 @@ namespace com::sun::star::rendering { class XCanvas; }
 
 namespace canvas
 {
-    typedef comphelper::WeakComponentImplHelper< css::rendering::XCachedPrimitive,
-                                           css::lang::XServiceInfo > CachedPrimitiveBase_Base;
-
     /** Base class, providing common functionality for implementers of
         the XCachedPrimitive interface.
      */
-    class CANVASTOOLS_DLLPUBLIC CachedPrimitiveBase:
-        public CachedPrimitiveBase_Base
+    class CANVASTOOLS_DLLPUBLIC CachedPrimitiveBase
+        : public comphelper::WeakComponentImplHelper<css::rendering::XCachedPrimitive>
     {
     public:
 
@@ -59,12 +55,7 @@ namespace canvas
         virtual void disposing(std::unique_lock<std::mutex>& rGuard) override;
 
         // XCachedPrimitive
-        virtual ::sal_Int8 SAL_CALL redraw( const css::rendering::ViewState& aState ) override;
-
-        // XServiceInfo
-        virtual OUString SAL_CALL getImplementationName(  ) override;
-        virtual sal_Bool SAL_CALL supportsService( const OUString& ServiceName ) override;
-        virtual css::uno::Sequence< OUString > SAL_CALL getSupportedServiceNames(  ) override;
+        virtual sal_Bool SAL_CALL redraw(const css::rendering::ViewState& aState) override;
 
     protected:
         virtual ~CachedPrimitiveBase() override; // we're a ref-counted UNO class. _We_ destroy ourselves.
@@ -90,10 +81,10 @@ namespace canvas
             @param bSameViewTransform
             When true, rNewState and rOldState have the same transformation.
          */
-        virtual ::sal_Int8 doRedraw( const css::rendering::ViewState&  rNewState,
-                                     const css::rendering::ViewState&  rOldState,
-                                     const css::uno::Reference< css::rendering::XCanvas >&    rTargetCanvas,
-                                     bool                              bSameViewTransform ) = 0;
+        virtual bool doRedraw(const css::rendering::ViewState& rNewState,
+                              const css::rendering::ViewState& rOldState,
+                              const css::uno::Reference<css::rendering::XCanvas>& rTargetCanvas,
+                              bool bSameViewTransform) = 0;
 
         css::rendering::ViewState                         maUsedViewState;
         css::uno::Reference< css::rendering::XCanvas >    mxTarget;

@@ -37,6 +37,7 @@ namespace com::sun::star{
         class XColumnsSupplier;
     }
 }
+class SwDBManager;
 class SwMailMergeAddressBlockPage;
 
 struct AddressUserData_Impl;
@@ -68,6 +69,7 @@ class SwAddressListDialog : public SfxDialogController
     std::unique_ptr<weld::TreeIter> m_xIter;
 
     void DetectTablesAndQueries(int Select, bool bWidthDialog);
+    SwDBManager& GetDBManager() const;
 
     DECL_LINK(FilterHdl_Impl, weld::Button&, void);
     DECL_LINK(LoadHdl_Impl, weld::Button&, void);
@@ -78,8 +80,6 @@ class SwAddressListDialog : public SfxDialogController
     DECL_LINK(TableSelectHdl_Impl, weld::Button&, void);
     void TableSelectHdl(const weld::Button* pButton);
     DECL_LINK(OKHdl_Impl, weld::Button&, void);
-
-    DECL_LINK(StaticListBoxSelectHdl_Impl, void*, void);
 
 public:
     SwAddressListDialog(SwMailMergeAddressBlockPage* pParent);

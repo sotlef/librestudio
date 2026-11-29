@@ -28,15 +28,11 @@
 
 #include <window.h>
 
-#include <comphelper/OAccessible.hxx>
 #include <comphelper/diagnose_ex.hxx>
 #include <vcl/commandevent.hxx>
 #include <vcl/event.hxx>
 #include <vcl/toolkit/floatwin.hxx>
 #include <vcl/qt/QtUtils.hxx>
-
-#include <com/sun/star/accessibility/XAccessible.hpp>
-#include <com/sun/star/accessibility/XAccessibleEditableText.hpp>
 
 #include <QtCore/QMimeData>
 #include <QtGui/QDrag>
@@ -114,13 +110,7 @@ void QtWidget::handleMouseButtonEvent(const QMouseEvent* pEvent) const
     m_rFrame.CallCallback(nEventType, &aEvent);
 }
 
-void QtWidget::mousePressEvent(QMouseEvent* pEvent)
-{
-    handleMouseButtonEvent(pEvent);
-    if (m_rFrame.isPopup()
-        && !geometry().translated(geometry().topLeft() * -1).contains(pEvent->pos()))
-        closePopup();
-}
+void QtWidget::mousePressEvent(QMouseEvent* pEvent) { handleMouseButtonEvent(pEvent); }
 
 void QtWidget::mouseReleaseEvent(QMouseEvent* pEvent) { handleMouseButtonEvent(pEvent); }
 
@@ -520,14 +510,15 @@ void QtWidget::closePopup()
     }
 }
 
-void QtWidget::focusOutEvent(QFocusEvent*)
+void QtWidget::focusOutEvent(QFocusEvent* pEvent)
 {
 #if CHECK_ANY_QT_USING_X11
     m_rFrame.m_nKeyModifiers = ModKeyFlags::NONE;
 #endif
     endExtTextInput();
     m_rFrame.CallCallback(SalEvent::LoseFocus, nullptr);
-    closePopup();
+    if (pEvent->reason() != Qt::FocusReason::PopupFocusReason)
+        closePopup();
 }
 
 QtWidget::QtWidget(QtFrame& rFrame, Qt::WindowFlags f)

@@ -83,7 +83,7 @@ namespace oox::ppt {
                 aProps.setProperty( PROP_TransitionDuration, mfTransitionDurationInSeconds);
             aProps.setProperty( PROP_TransitionFadeColor, mnTransitionFadeColor);
             if( mnAdvanceTime != -1 ) {
-                aProps.setProperty( PROP_Duration, mnAdvanceTime/1000);
+                aProps.setProperty( PROP_HighResDuration, mnAdvanceTime / 1000.0);
                 aProps.setProperty( PROP_Change, static_cast<sal_Int32>(1));
             }
         }
@@ -443,6 +443,21 @@ namespace oox::ppt {
             mnTransitionType = TransitionType::SLIDEWIPE;
             mnTransitionSubType = ooxToOdpCornerDirections( param1 );
             break;
+        case P159_TOKEN(morph):
+            mnTransitionType = TransitionType::FADE;
+            switch (param1)
+            {
+                case XML_byWord:
+                    mnTransitionSubType = TransitionSubType::MORPHBYWORD;
+                    break;
+                case XML_byChar:
+                    mnTransitionSubType = TransitionSubType::MORPHBYCHARACTER;
+                    break;
+                default:
+                    mnTransitionSubType = TransitionSubType::MORPH;
+                    break;
+            }
+            break;
         default:
             mnTransitionType = 0;
             break;
@@ -455,6 +470,11 @@ namespace oox::ppt {
         {
             mnTransitionType = TransitionType::MISCSHAPEWIPE;
             mnTransitionSubType = TransitionSubType::LEFTTORIGHT;
+        }
+        else if (sPresetTransition == u"airplane")
+        {
+            mnTransitionType = TransitionType::MISCSHAPEWIPE;
+            mnTransitionSubType = TransitionSubType::AIRPLANE;
         }
         else
         {

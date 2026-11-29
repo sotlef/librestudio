@@ -55,6 +55,23 @@
 
 #define TEXT_DRAW_ELLIPSIS  (DrawTextFlags::EndEllipsis | DrawTextFlags::PathEllipsis | DrawTextFlags::NewsEllipsis)
 
+OUString OutputDevice::GetFontReplacement(const OUString& sMissingFontName)
+{
+    if (getenv("SAL_NON_APPLICATION_FONT_USE") == nullptr)
+    {
+        vcl::Font aOldFont(GetFont());
+        vcl::Font aFont(sMissingFontName, Size(0, 12));
+        aFont.SetLanguageTag(Application::GetSettings().GetLanguageTag());
+        SetFont(aFont);
+        const LogicalFontInstance* pFontInstance = GetFontInstance();
+        const vcl::font::PhysicalFontFace* aFontFace = pFontInstance->GetFontFace();
+        SetFont(aOldFont);
+        return aFontFace->GetName(vcl::font::NAME_ID_FULL_NAME);
+    }
+    else
+        return sMissingFontName;
+}
+
 void OutputDevice::SetLayoutMode( vcl::text::ComplexTextLayoutFlags nTextLayoutMode )
 {
     if( mpMetaFile )
@@ -655,9 +672,12 @@ double OutputDevice::GetTextHeightDouble() const
     if (!InitFont())
         return 0;
 
-    tools::Long nHeight = mpFontInstance->mnLineHeight + mnEmphasisAscent + mnEmphasisDescent;
+    const tools::Long nHeight = mpFontInstance->mnLineHeight + mnEmphasisAscent + mnEmphasisDescent;
 
-    return ImplDevicePixelToLogicHeightDouble(nHeight);
+    if (!mpMapper->IsMapModeEnabled())
+        return nHeight;
+
+    return mpMapper->ViewToLogicDistanceDoubleY(nHeight);
 }
 
 float OutputDevice::approximate_char_width() const
@@ -671,6 +691,21 @@ float OutputDevice::approximate_char_width() const
 float OutputDevice::approximate_digit_width() const
 {
     return GetTextWidth(u"0123456789"_ustr) / 10.0;
+}
+
+static std::unique_ptr<SalLayout>
+ImplPartialLayout(const OutputDevice& rDevice, const OUString& rStr, sal_Int32 nIndex,
+                  sal_Int32 nLen, sal_Int32 nPartIndex, sal_Int32 nPartLen, const Point& rLogicPos,
+                  KernArraySpan aKernArray, std::span<const sal_Bool> pKashidaArray,
+                  SalLayoutFlags flags, vcl::text::TextLayoutCache const* pLayoutCache,
+                  const SalLayoutGlyphs* pGlyphs)
+{
+    // Adding the UnclusteredGlyphs flag during layout enables per-glyph styling.
+    return rDevice.ImplLayout(rStr, nIndex, nLen, rLogicPos, 0, aKernArray, pKashidaArray,
+                              flags | SalLayoutFlags::UnclusteredGlyphs, pLayoutCache, pGlyphs,
+                              /*pivot cluster*/ nPartIndex,
+                              /*min cluster*/ nPartIndex,
+                              /*end cluster*/ nPartIndex + nPartLen);
 }
 
 void OutputDevice::DrawPartialTextArray(const Point& rStartPt, const OUString& rStr,
@@ -710,13 +745,9 @@ void OutputDevice::DrawPartialTextArray(const Point& rStartPt, const OUString& r
     if (mbOutputClipped)
         return;
 
-    // Adding the UnclusteredGlyphs flag during layout enables per-glyph styling.
     std::unique_ptr<SalLayout> pSalLayout
-        = ImplLayout(rStr, nIndex, nLen, rStartPt, 0, pDXArray, pKashidaArray,
-                     flags | SalLayoutFlags::UnclusteredGlyphs, nullptr, pLayoutCache,
-                     /*pivot cluster*/ nPartIndex,
-                     /*min cluster*/ nPartIndex,
-                     /*end cluster*/ nPartIndex + nPartLen);
+        = ImplPartialLayout(*this, rStr, nIndex, nLen, nPartIndex, nPartLen, rStartPt, pDXArray,
+                            pKashidaArray, flags, nullptr, pLayoutCache);
 
     if (pSalLayout)
     {
@@ -798,11 +829,9 @@ OutputDevice::GetPartialTextArray(const OUString& rStr, KernArray* pKernArray, s
     }
     else
     {
-        pSalLayout = ImplLayout(rStr, nIndex, nLen, Point{ 0, 0 }, 0, {}, {}, eDefaultLayout,
-                                pLayoutCache, pSalLayoutCache,
-                                /*pivot cluster*/ nPartIndex,
-                                /*min cluster*/ nPartIndex,
-                                /*end cluster*/ nPartIndex + nPartLen);
+        pSalLayout = ImplPartialLayout(*this, rStr, nIndex, nLen, nPartIndex, nPartLen,
+                                       Point{ 0, 0 }, {}, {}, eDefaultLayout, pLayoutCache,
+                                       pSalLayoutCache);
     }
 
     if( !pSalLayout )
@@ -861,7 +890,7 @@ OutputDevice::GetPartialTextArray(const OUString& rStr, KernArray* pKernArray, s
         if (mpMapper->IsMapModeEnabled())
         {
             for (int i = 0; i < nPartLen; ++i)
-                (*pDXPixelArray)[i] = ImplDevicePixelToLogicWidthDouble((*pDXPixelArray)[i]);
+                (*pDXPixelArray)[i] = mpMapper->ViewToLogicDistanceDoubleX((*pDXPixelArray)[i]);
         }
     }
 
@@ -882,7 +911,10 @@ OutputDevice::GetPartialTextArray(const OUString& rStr, KernArray* pKernArray, s
         }
     }
 
-    return ImplDevicePixelToLogicWidthDouble(nWidth);
+    if (!mpMapper->IsMapModeEnabled())
+        return nWidth;
+
+    return mpMapper->ViewToLogicDistanceDoubleX(nWidth);
 }
 
 void OutputDevice::GetCaretPositions( const OUString& rStr, KernArray& rCaretPos,
@@ -936,7 +968,7 @@ void OutputDevice::GetCaretPositions( const OUString& rStr, KernArray& rCaretPos
     if (mpMapper->IsMapModeEnabled())
     {
         for (i = 0; i < nCaretPos; ++i)
-            aCaretPixelPos[i] = ImplDevicePixelToLogicWidthDouble(aCaretPixelPos[i]);
+            aCaretPixelPos[i] = mpMapper->ViewToLogicDistanceDoubleX(aCaretPixelPos[i]);
     }
 
     for (i = 0; i < nCaretPos; ++i)
@@ -1135,6 +1167,10 @@ std::unique_ptr<SalLayout> OutputDevice::ImplLayout(
             // fallback from the base layout, but then GenericSalLayout::LayoutText()
             // would not know to call SetNeedFallback()).
             assert(glyphsImpl->GetFlags() & SalLayoutFlags::GlyphItemsOnly);
+            // Only glyphs from nDrawMinCharPos to nDrawEndCharPos may be reused
+            for (const GlyphItem& rGlyph : *glyphsImpl)
+                assert(rGlyph.origCharPos() >= nDrawMinCharPos.value_or(SAL_MIN_INT32)
+                       && rGlyph.origCharPos() < nDrawEndCharPos.value_or(SAL_MAX_INT32));
         }
     }
 #endif
@@ -1470,7 +1506,7 @@ void OutputDevice::ImplDrawText( OutputDevice& rTargetDevice, const tools::Recta
         {
             // draw disabled text always without shadow
             // as it fits better with native look
-            rTargetDevice.SetTextColor( rTargetDevice.GetSettings().GetStyleSettings().GetDisableColor() );
+            rTargetDevice.SetTextColor( rTargetDevice.GetSettings().GetStyleSettings().GetDisableTextColor() );
         }
     }
 
@@ -2001,7 +2037,7 @@ void OutputDevice::DrawCtrlText( const Point& rPos, const OUString& rStr,
         else if( bHighContrastWhite )
             SetTextColor( COL_LIGHTGREEN );
         else
-            SetTextColor( GetSettings().GetStyleSettings().GetDisableColor() );
+            SetTextColor( GetSettings().GetStyleSettings().GetDisableTextColor() );
     }
 
     DrawText(rPos, aStr, nCorrectedIndex, nCorrectedLen, pVector, pDisplayText, pGlyphs);
@@ -2271,7 +2307,7 @@ void OutputDevice::SetSystemTextColor(SystemTextColorFlags nFlags, bool bEnabled
         if (!bEnabled)
         {
             const StyleSettings& rStyleSettings = GetSettings().GetStyleSettings();
-            SetTextColor(rStyleSettings.GetDisableColor());
+            SetTextColor(rStyleSettings.GetDisableTextColor());
         }
     }
 }

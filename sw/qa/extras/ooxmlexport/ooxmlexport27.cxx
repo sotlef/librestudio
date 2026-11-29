@@ -12,7 +12,9 @@
 #include <com/sun/star/beans/XPropertyState.hpp>
 #include <com/sun/star/beans/XPropertySet.hpp>
 #include <com/sun/star/container/XEnumerationAccess.hpp>
+#include <com/sun/star/document/XEmbeddedObjectSupplier2.hpp>
 #include <com/sun/star/lang/XMultiServiceFactory.hpp>
+#include <com/sun/star/style/DropCapFormat.hpp>
 #include <com/sun/star/text/HoriOrientation.hpp>
 #include <com/sun/star/text/XTextContent.hpp>
 #include <com/sun/star/text/XTextDocument.hpp>
@@ -112,6 +114,16 @@ CPPUNIT_TEST_FIXTURE(Test, testTdf163178_columnbreakInTable)
     assertXPath(pXmlDoc, "//w:br", 0);
 }
 
+CPPUNIT_TEST_FIXTURE(Test, testTdf163868_headerAsFramePr)
+{
+    // given a plain text document with a framePr'd paragraph in the header
+    createSwDoc("tdf163868_headerAsFramePr.docx");
+
+    saveAndReload(TestFilter::DOCX);
+
+    CPPUNIT_ASSERT(getShapes()); // at least one text frame is seen
+}
+
 CPPUNIT_TEST_FIXTURE(Test, testTdf171527_flyInFramePr)
 {
     // given a document with a framePr'd image anchoring a drawing shape
@@ -150,6 +162,15 @@ CPPUNIT_TEST_FIXTURE(Test, testTdf171433_equation)
     xmlDocUniquePtr pXmlDoc = parseExport(u"word/document.xml"_ustr);
     // Without the fix, the formula was completely broken - missing SubSup entirely
     assertXPath(pXmlDoc, "//m:sSubSup/m:sup", 1);
+}
+
+CPPUNIT_TEST_FIXTURE(Test, testTdf172878_dropDownDataBinding)
+{
+    // Given a file where the dropdown value is provided by /customXml/item2.xml data binding
+    createSwDoc("tdf172878_dropDownDataBinding.docx");
+
+    // The text after 'Inline: ' should be the display value, not the actual stored value ("1").
+    getParagraph(1, "Inline: Wert 1");
 }
 
 CPPUNIT_TEST_FIXTURE(Test, testSdtPictureDataBinding)
@@ -246,6 +267,112 @@ CPPUNIT_TEST_FIXTURE(Test, testTdf146973_perFieldDateLocale)
     assertXPath(pXmlDoc, "(//w:r[w:instrText])[2]/w:rPr/w:lang", "val", u"uk-UA");
 }
 
+CPPUNIT_TEST_FIXTURE(Test, testTdf109308_dropCap)
+{
+    // Given a paragraph starting with a drop cap three lines tall
+    createSwDoc("tdf109308_dropCap.fodt");
+    save(TestFilter::DOCX);
+
+    // Word wants the initial in a framed paragraph of its own, followed by a paragraph
+    // with the rest of the text. Without the fix the drop cap was not written at all.
+    xmlDocUniquePtr pXmlDoc = parseExport(u"word/document.xml"_ustr);
+    assertXPath(pXmlDoc, "/w:document/w:body/w:p[1]/w:pPr/w:framePr", "dropCap", u"drop");
+    assertXPath(pXmlDoc, "/w:document/w:body/w:p[1]/w:pPr/w:framePr", "lines", u"3");
+    assertXPath(pXmlDoc, "/w:document/w:body/w:p[1]/w:pPr/w:framePr", "hSpace", u"283");
+    assertXPathContent(pXmlDoc, "/w:document/w:body/w:p[1]/w:r/w:t", u"L");
+
+    // Word does not enlarge the initial itself, so the size of it has to be written out:
+    // in half-points, well above the 24 of the 12pt body text
+    assertXPath(pXmlDoc, "/w:document/w:body/w:p[1]/w:pPr/w:spacing", "lineRule", u"exact");
+    CPPUNIT_ASSERT_GREATER(
+        sal_Int32(24),
+        getXPath(pXmlDoc, "/w:document/w:body/w:p[1]/w:r/w:rPr/w:sz", "val").toInt32());
+
+    // and the text the initial was taken from stays in the paragraph that follows
+    CPPUNIT_ASSERT(
+        getXPathContent(pXmlDoc, "/w:document/w:body/w:p[2]/w:r/w:t").startsWith("orem ipsum"));
+}
+
+CPPUNIT_TEST_FIXTURE(Test, testTdf109308_dropCapRoundtrip)
+{
+    createSwDoc("tdf109308_dropCap.fodt");
+    saveAndReload(TestFilter::DOCX);
+
+    // The two paragraphs Word needs have to come back as the single one they were
+    CPPUNIT_ASSERT_EQUAL(1, getParagraphs());
+
+    uno::Reference<beans::XPropertySet> xParagraph(getParagraph(1), uno::UNO_QUERY);
+    auto aDropCap = getProperty<css::style::DropCapFormat>(xParagraph, u"DropCapFormat"_ustr);
+    CPPUNIT_ASSERT_EQUAL(sal_Int8(3), aDropCap.Lines);
+    CPPUNIT_ASSERT_EQUAL(sal_Int8(1), aDropCap.Count);
+    CPPUNIT_ASSERT_EQUAL(sal_Int16(499), aDropCap.Distance);
+}
+
+CPPUNIT_TEST_FIXTURE(Test, testTdf109308_dropCapHyperlink)
+{
+    // Given a paragraph with a drop cap whose whole text is one hyperlink
+    createSwDoc("tdf109308_dropCapHyperlink.fodt");
+    save(TestFilter::DOCX);
+
+    // The initial cannot be given a paragraph of its own here, because the hyperlink
+    // wraps the runs of both paragraphs and the first paragraph would have to end inside
+    // it. Without the fix the file was written that way and could not be opened again.
+    xmlDocUniquePtr pXmlDoc = parseExport(u"word/document.xml"_ustr);
+    assertXPath(pXmlDoc, "/w:document/w:body/w:p", 1);
+    assertXPath(pXmlDoc, "//w:framePr", 0);
+    assertXPath(pXmlDoc, "/w:document/w:body/w:p[1]/w:hyperlink", 1);
+}
+
+CPPUNIT_TEST_FIXTURE(Test, testTdf109308_dropCapRuby)
+{
+    // Given a paragraph with a drop cap whose whole text carries a ruby
+    createSwDoc("tdf109308_dropCapRuby.fodt");
+    save(TestFilter::DOCX);
+
+    // The initial cannot be given a paragraph of its own here either, because the ruby
+    // wraps the runs of both paragraphs and the first paragraph would have to end between
+    // the ruby base and the end of the ruby, which is a file that does not open.
+    xmlDocUniquePtr pXmlDoc = parseExport(u"word/document.xml"_ustr);
+    assertXPath(pXmlDoc, "/w:document/w:body/w:p", 1);
+    assertXPath(pXmlDoc, "//w:framePr", 0);
+    assertXPath(pXmlDoc, "/w:document/w:body/w:p[1]/w:r/w:ruby", 1);
+}
+
+CPPUNIT_TEST_FIXTURE(Test, testTdf109308_dropCapSdt)
+{
+    // Given a paragraph with a drop cap whose initial sits in a structured document tag
+    // that the document model cannot show, so it is only known from a grab bag
+    createSwDoc("tdf109308_dropCapSdt.docx");
+    save(TestFilter::DOCX);
+
+    // The tag wraps the runs, so the paragraph cannot be split for the initial. The size
+    // of a drop cap has to be given up with the frame, or the file would open with a large
+    // letter in the middle of a sentence.
+    xmlDocUniquePtr pXmlDoc = parseExport(u"word/document.xml"_ustr);
+    assertXPath(pXmlDoc, "//w:framePr", 0);
+    assertXPath(pXmlDoc, "/w:document/w:body/w:p[1]//w:sdt", 1);
+    assertXPath(pXmlDoc, "/w:document/w:body/w:p[1]//w:r[1]/w:rPr/w:sz", 0);
+}
+
+CPPUNIT_TEST_FIXTURE(Test, testTdf109308_dropCapNumbered)
+{
+    // Given a numbered paragraph that starts with a drop cap, where the list comes from
+    // the paragraph style
+    createSwDoc("tdf109308_dropCapNumbered.docx");
+    save(TestFilter::DOCX);
+
+    xmlDocUniquePtr pXmlDoc = parseExport(u"word/document.xml"_ustr);
+    assertXPath(pXmlDoc, "/w:document/w:body/w:p[1]/w:pPr/w:framePr", "dropCap", u"drop");
+
+    // The paragraph that frames the initial carries the paragraph style, so it has to be
+    // taken out of the list again, or the number would be shown twice. Without the fix
+    // nothing did that and the initial got a number of its own.
+    assertXPath(pXmlDoc, "/w:document/w:body/w:p[1]/w:pPr/w:numPr/w:numId", "val", u"0");
+
+    // The number belongs in front of the text, which is in the paragraph that follows
+    assertXPath(pXmlDoc, "/w:document/w:body/w:p[2]/w:pPr/w:numPr/w:numId", "val", u"1");
+}
+
 CPPUNIT_TEST_FIXTURE(Test, testTdf146973_rtlDateLocale)
 {
     // The runs of this Arabic date field only set a complex script language (w:lang w:bidi),
@@ -300,6 +427,93 @@ CPPUNIT_TEST_FIXTURE(Test, testTableAlignmentFromTableStyle)
     verify();
     saveAndReload(TestFilter::DOCX);
     verify();
+}
+
+CPPUNIT_TEST_FIXTURE(Test, testEquationFontSizeFromRunsOnly)
+{
+    // Runs of different sizes give the formula the largest of them. A size elsewhere in the
+    // formula, such as in the control properties of a fraction, is not a run size.
+    createSwDoc("math-font-size-mixed.docx");
+
+    const sal_Int16 aExpectedSizes[] = { 12, 12 };
+    for (size_t i = 0; i < std::size(aExpectedSizes); ++i)
+    {
+        uno::Reference<document::XEmbeddedObjectSupplier2> xFormula(getShape(i + 1),
+                                                                    uno::UNO_QUERY);
+        CPPUNIT_ASSERT(xFormula.is());
+        CPPUNIT_ASSERT_EQUAL(
+            aExpectedSizes[i],
+            getProperty<sal_Int16>(xFormula->getEmbeddedObject(), u"BaseFontHeight"_ustr));
+    }
+}
+
+CPPUNIT_TEST_FIXTURE(Test, testEquationFontSizeOnEveryConstruct)
+{
+    createSwDoc("math-construct-sizes.docx");
+    save(TestFilter::DOCX);
+    xmlDocUniquePtr pXmlDoc = parseExport(u"word/document.xml"_ustr);
+
+    // Every construct carries the size of the formula in its control properties, so the
+    // parts it draws itself come out at that size
+    assertXPath(pXmlDoc, "//w:p[1]//m:sSub/m:sSubPr/m:ctrlPr/w:rPr/w:sz", "val", u"28");
+    assertXPath(pXmlDoc, "//w:p[2]//m:sSup/m:sSupPr/m:ctrlPr/w:rPr/w:sz", "val", u"28");
+    assertXPath(pXmlDoc, "//w:p[3]//m:sSubSup/m:sSubSupPr/m:ctrlPr/w:rPr/w:sz", "val", u"28");
+    assertXPath(pXmlDoc, "//w:p[4]//m:sPre/m:sPrePr/m:ctrlPr/w:rPr/w:sz", "val", u"28");
+    assertXPath(pXmlDoc, "//w:p[5]//m:limLow/m:limLowPr/m:ctrlPr/w:rPr/w:sz", "val", u"28");
+    assertXPath(pXmlDoc, "//w:p[6]//m:limUpp/m:limUppPr/m:ctrlPr/w:rPr/w:sz", "val", u"28");
+    assertXPath(pXmlDoc, "//w:p[7]//m:func/m:funcPr/m:ctrlPr/w:rPr/w:sz", "val", u"28");
+    assertXPath(pXmlDoc, "//w:p[7]//m:limLow/m:limLowPr/m:ctrlPr/w:rPr/w:sz", "val", u"28");
+    assertXPath(pXmlDoc, "//w:p[8]//m:m/m:mPr/m:ctrlPr/w:rPr/w:sz", "val", u"28");
+    assertXPath(pXmlDoc, "//w:p[9]//m:eqArr/m:eqArrPr/m:ctrlPr/w:rPr/w:sz", "val", u"28");
+    assertXPath(pXmlDoc, "//w:p[10]//m:limUpp/m:limUppPr/m:ctrlPr/w:rPr/w:sz", "val", u"28");
+    assertXPath(pXmlDoc, "//w:p[11]//m:rad/m:radPr/m:ctrlPr/w:rPr/w:sz", "val", u"28");
+}
+
+CPPUNIT_TEST_FIXTURE(Test, testEquationBlankAndFirstEdition)
+{
+    createSwDoc("math-construct-sizes.docx");
+    uno::Reference<document::XEmbeddedObjectSupplier2> xFormula(getShape(1), uno::UNO_QUERY);
+    CPPUNIT_ASSERT(xFormula.is());
+    uno::Reference<beans::XPropertySet> xModel(xFormula->getEmbeddedObject(), uno::UNO_QUERY);
+    xModel->setPropertyValue(u"Formula"_ustr, uno::Any(u"a ~ b"_ustr));
+    save(TestFilter::DOCX_2007);
+    xmlDocUniquePtr pXmlDoc = parseExport(u"word/document.xml"_ustr);
+
+    // A blank draws no glyph, but it still takes up space at the size of the formula
+    assertXPath(pXmlDoc, "//w:p[1]//m:r[m:t=' ']/w:rPr/w:sz", "val", u"28");
+    // The first edition of OOXML names the math font on every run
+    assertXPath(pXmlDoc, "//w:p[1]//m:r[m:t='a']/w:rPr/w:rFonts", "ascii", u"Cambria Math");
+}
+
+CPPUNIT_TEST_FIXTURE(Test, testEquationFontSize)
+{
+    // Each equation is drawn at the size its run properties give it, and an equation whose runs
+    // give none takes the 11pt of the text around it. Without the fix all three came out at the
+    // 12pt default of the formula editor.
+    createSwDoc("math-font-size.docx");
+
+    const sal_Int16 aExpectedSizes[] = { 8, 11, 20 };
+    for (size_t i = 0; i < std::size(aExpectedSizes); ++i)
+    {
+        uno::Reference<document::XEmbeddedObjectSupplier2> xFormula(getShape(i + 1),
+                                                                    uno::UNO_QUERY);
+        CPPUNIT_ASSERT(xFormula.is());
+        CPPUNIT_ASSERT_EQUAL(
+            aExpectedSizes[i],
+            getProperty<sal_Int16>(xFormula->getEmbeddedObject(), u"BaseFontHeight"_ustr));
+    }
+
+    save(TestFilter::DOCX);
+
+    xmlDocUniquePtr pXmlDoc = parseExport(u"word/document.xml"_ustr);
+    // The size goes back out on the equation's runs, in half points, so the sizes survive a
+    // round trip. Without the fix the export wrote no size at all.
+    assertXPath(pXmlDoc, "//w:p[1]/m:oMath/m:r/w:rPr/w:sz", "val", u"16");
+    assertXPath(pXmlDoc, "//w:p[2]/m:oMath/m:r/w:rPr/w:sz", "val", u"22");
+    assertXPath(pXmlDoc, "//w:p[3]/m:oMath/m:f/m:num/m:r/w:rPr/w:sz", "val", u"40");
+    // The fraction bar is drawn by the fraction itself, and takes its size from the control
+    // properties rather than from the runs above and below it.
+    assertXPath(pXmlDoc, "//w:p[3]/m:oMath/m:f/m:fPr/m:ctrlPr/w:rPr/w:sz", "val", u"40");
 }
 
 } // end of anonymous namespace

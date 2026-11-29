@@ -178,7 +178,7 @@ void ColorFieldControl::UpdateBitmap()
 
     switch(meMode)
     {
-        case HUE:
+        case ColorMode::Hue:
             while (y--)
             {
                 sal_uInt16 nBri = pPercent_Vert[y];
@@ -190,7 +190,7 @@ void ColorFieldControl::UpdateBitmap()
                 }
             }
             break;
-        case SATURATION:
+        case ColorMode::Saturation:
             while (y--)
             {
                 sal_uInt16 nBri = pPercent_Vert[y];
@@ -202,7 +202,7 @@ void ColorFieldControl::UpdateBitmap()
                 }
             }
             break;
-        case BRIGHTNESS:
+        case ColorMode::Brightness:
             while (y--)
             {
                 sal_uInt16 nSat = pPercent_Vert[y];
@@ -214,7 +214,7 @@ void ColorFieldControl::UpdateBitmap()
                 }
             }
             break;
-        case RED:
+        case ColorMode::Red:
         {
             Color aBitmapColor;
             aBitmapColor.SetRed(mnBaseValue);
@@ -230,7 +230,7 @@ void ColorFieldControl::UpdateBitmap()
             }
             break;
         }
-        case GREEN:
+        case ColorMode::Green:
         {
             Color aBitmapColor;
             aBitmapColor.SetGreen(mnBaseValue);
@@ -246,7 +246,7 @@ void ColorFieldControl::UpdateBitmap()
             }
             break;
         }
-        case BLUE:
+        case ColorMode::Blue:
         {
             Color aBitmapColor;
             aBitmapColor.SetBlue(mnBaseValue);
@@ -267,7 +267,7 @@ void ColorFieldControl::UpdateBitmap()
 
 constexpr int nCenterOffset = 5;
 
-const ColorMode DefaultMode = HUE;
+const ColorMode DefaultMode = ColorMode::Hue;
 
 ColorFieldControl::ColorFieldControl()
     : meMode(DefaultMode)
@@ -391,7 +391,7 @@ void ColorFieldControl::SetValues(sal_uInt16 nBaseValue, ColorMode eMode, double
 
     mnBaseValue = nBaseValue;
     meMode = eMode;
-    mdX = x;
+    mdX = IsRTLEnabled() ? 1 - x : x;
     mdY = y;
 
     if (bUpdateBitmap)
@@ -399,6 +399,14 @@ void ColorFieldControl::SetValues(sal_uInt16 nBaseValue, ColorMode eMode, double
     UpdatePosition();
     if (bUpdateBitmap)
         Invalidate();
+}
+
+double ColorFieldControl::GetX() const
+{
+    if (IsRTLEnabled())
+        return 1 - mdX;
+
+    return mdX;
 }
 
 void ColorFieldControl::UpdatePosition()
@@ -409,7 +417,6 @@ void ColorFieldControl::UpdatePosition()
 
 ColorSliderControl::ColorSliderControl()
     : meMode( DefaultMode )
-    , mnLevel( 0 )
     , mdValue( -1.0 )
 {
 }
@@ -449,7 +456,7 @@ void ColorSliderControl::UpdateBitmap()
 
     switch (meMode)
     {
-    case HUE:
+    case ColorMode::Hue:
         nSat = 100;
         nBri = 100;
         for (tools::Long y = 0; y <= nY; y++)
@@ -459,7 +466,7 @@ void ColorSliderControl::UpdateBitmap()
         }
         break;
 
-    case SATURATION:
+    case ColorMode::Saturation:
         nBri = std::max(sal_uInt16(32), nBri);
         for (tools::Long y = 0; y <= nY; y++)
         {
@@ -468,7 +475,7 @@ void ColorSliderControl::UpdateBitmap()
         }
         break;
 
-    case BRIGHTNESS:
+    case ColorMode::Brightness:
         for (tools::Long y = 0; y <= nY; y++)
         {
             nBri = static_cast<sal_uInt16>((100 * y) / nY);
@@ -476,7 +483,7 @@ void ColorSliderControl::UpdateBitmap()
         }
         break;
 
-    case RED:
+    case ColorMode::Red:
         for (tools::Long y = 0; y <= nY; y++)
         {
             aBitmapColor.SetRed(sal_uInt8((tools::Long(255) * y) / nY));
@@ -484,7 +491,7 @@ void ColorSliderControl::UpdateBitmap()
         }
         break;
 
-    case GREEN:
+    case ColorMode::Green:
         for (tools::Long y = 0; y <= nY; y++)
         {
             aBitmapColor.SetGreen(sal_uInt8((tools::Long(255) * y) / nY));
@@ -492,7 +499,7 @@ void ColorSliderControl::UpdateBitmap()
         }
         break;
 
-    case BLUE:
+    case ColorMode::Blue:
         for (tools::Long y = 0; y <= nY; y++)
         {
             aBitmapColor.SetBlue(sal_uInt8((tools::Long(255) * y) / nY));
@@ -511,7 +518,6 @@ void ColorSliderControl::ChangePosition(tools::Long nY)
     else if (nY > nHeight)
         nY = nHeight;
 
-    mnLevel = nY;
     mdValue = double(nHeight - nY) / double(nHeight);
 }
 
@@ -559,6 +565,7 @@ void ColorSliderControl::Resize()
 {
     CustomWidgetController::Resize();
     UpdateBitmap();
+    maResizeHdl.Call(*this);
 }
 
 void ColorSliderControl::Modify()
@@ -573,7 +580,6 @@ void ColorSliderControl::SetValue(const Color& rColor, ColorMode eMode, double d
     {
         maColor = rColor;
         mdValue = dValue;
-        mnLevel = static_cast<sal_Int16>((1.0-dValue) * GetOutputSizePixel().Height());
         meMode = eMode;
         if (bUpdateBitmap)
             UpdateBitmap();
@@ -607,9 +613,13 @@ ColorPickerDialog::ColorPickerDialog(weld::Window* pParent, const Color& rColor,
     , m_xMFYellow(m_xBuilder->weld_metric_spin_button(u"yellowSpinbutton"_ustr, FieldUnit::PERCENT))
     , m_xMFKey(m_xBuilder->weld_metric_spin_button(u"keySpinbutton"_ustr, FieldUnit::PERCENT))
     , meMode( DefaultMode )
+    , maUpdateMarkersIdle("ColorPickerDialog maUpdateMarkersIdle")
 {
     m_aColorField.SetModifyHdl( LINK( this, ColorPickerDialog, ColorFieldControlModifydl ) );
     m_aColorSlider.SetModifyHdl( LINK( this, ColorPickerDialog, ColorSliderControlModifyHdl ) );
+    m_aColorSlider.SetResizeHdl(LINK(this, ColorPickerDialog, ColorSliderResizeHdl));
+    maUpdateMarkersIdle.SetPriority(TaskPriority::POST_PAINT);
+    maUpdateMarkersIdle.SetInvokeHandler(LINK(this, ColorPickerDialog, UpdateMarkersHdl));
 
     int nMargin = (m_xFISliderLeft->get_preferred_size().Height() + 1) / 2;
     m_xColorSlider->set_margin_top(nMargin);
@@ -640,6 +650,9 @@ ColorPickerDialog::ColorPickerDialog(weld::Window* pParent, const Color& rColor,
     m_xRBSaturation->connect_toggled( aLink2 );
     m_xRBBrightness->connect_toggled( aLink2 );
 
+    // tdf#108295 - set the initial focus explicitly to the first input field
+    m_xMFRed->grab_focus();
+
     if (eDialogMode == vcl::ColorPickerMode::Modify)
         m_xColorPrevious->show();
 
@@ -669,6 +682,9 @@ void ColorPickerDialog::SetColor(const Color& rColor)
     RGBtoCMYK(mdRed, mdGreen, mdBlue, mdCyan, mdMagenta, mdYellow, mdKey);
 
     update_color();
+
+    // tdf#108295 - select the first field content so a new value can be typed directly
+    m_xMFRed->select_region(0, -1);
 }
 
 void ColorPickerDialog::update_color( UpdateFlags n )
@@ -707,22 +723,22 @@ void ColorPickerDialog::update_color( UpdateFlags n )
     {
         switch( meMode )
         {
-        case HUE:
+        case ColorMode::Hue:
             m_aColorField.SetValues(nHue, meMode, mdSat, mdBri);
             break;
-        case SATURATION:
+        case ColorMode::Saturation:
             m_aColorField.SetValues(nSat, meMode, mdHue / 360.0, mdBri);
             break;
-        case BRIGHTNESS:
+        case ColorMode::Brightness:
             m_aColorField.SetValues(nBri, meMode, mdHue / 360.0, mdSat);
             break;
-        case RED:
+        case ColorMode::Red:
             m_aColorField.SetValues(nRed, meMode, mdBlue, mdGreen);
             break;
-        case GREEN:
+        case ColorMode::Green:
             m_aColorField.SetValues(nGreen, meMode, mdBlue, mdRed);
             break;
-        case BLUE:
+        case ColorMode::Blue:
             m_aColorField.SetValues(nBlue, meMode, mdRed, mdGreen);
             break;
         }
@@ -734,33 +750,33 @@ void ColorPickerDialog::update_color( UpdateFlags n )
     {
         switch (meMode)
         {
-        case HUE:
+        case ColorMode::Hue:
             m_aColorSlider.SetValue(aColor, meMode, mdHue / 360.0);
             break;
-        case SATURATION:
+        case ColorMode::Saturation:
             m_aColorSlider.SetValue(aColor, meMode, mdSat);
             break;
-        case BRIGHTNESS:
+        case ColorMode::Brightness:
             m_aColorSlider.SetValue(aColor, meMode, mdBri);
             break;
-        case RED:
+        case ColorMode::Red:
             m_aColorSlider.SetValue(aColor, meMode, mdRed);
             break;
-        case GREEN:
+        case ColorMode::Green:
             m_aColorSlider.SetValue(aColor, meMode, mdGreen);
             break;
-        case BLUE:
+        case ColorMode::Blue:
             m_aColorSlider.SetValue(aColor, meMode, mdBlue);
             break;
         }
     }
 
+    // tdf#171730 - always sync slider markers with current slider level
+    m_xFISliderLeft->set_margin_top(m_aColorSlider.GetLevel());
+    m_xFISliderRight->set_margin_top(m_aColorSlider.GetLevel());
+
     if (n & UpdateFlags::Hex) // update hex
-    {
-        m_xFISliderLeft->set_margin_top(m_aColorSlider.GetLevel());
-        m_xFISliderRight->set_margin_top(m_aColorSlider.GetLevel());
         m_xEDHex->SetColor(aColor);
-    }
     m_aColorPreview.SetColor(aColor);
 }
 
@@ -771,27 +787,27 @@ IMPL_LINK_NOARG(ColorPickerDialog, ColorFieldControlModifydl, ColorFieldControl&
 
     switch( meMode )
     {
-    case HUE:
+    case ColorMode::Hue:
         mdSat = x;
         setColorComponent( ColorComponent::Brightness, y );
         break;
-    case SATURATION:
+    case ColorMode::Saturation:
         mdHue = x * 360.0;
         setColorComponent( ColorComponent::Brightness, y );
         break;
-    case BRIGHTNESS:
+    case ColorMode::Brightness:
         mdHue = x * 360.0;
         setColorComponent( ColorComponent::Saturation, y );
         break;
-    case RED:
+    case ColorMode::Red:
         mdBlue = x;
         setColorComponent( ColorComponent::Green, y );
         break;
-    case GREEN:
+    case ColorMode::Green:
         mdBlue = x;
         setColorComponent( ColorComponent::Red, y );
         break;
-    case BLUE:
+    case ColorMode::Blue:
         mdRed = x;
         setColorComponent( ColorComponent::Green, y );
         break;
@@ -805,27 +821,39 @@ IMPL_LINK_NOARG(ColorPickerDialog, ColorSliderControlModifyHdl, ColorSliderContr
     double dValue = m_aColorSlider.GetValue();
     switch (meMode)
     {
-    case HUE:
+    case ColorMode::Hue:
         setColorComponent( ColorComponent::Hue, dValue * 360.0 );
         break;
-    case SATURATION:
+    case ColorMode::Saturation:
         setColorComponent( ColorComponent::Saturation, dValue );
         break;
-    case BRIGHTNESS:
+    case ColorMode::Brightness:
         setColorComponent( ColorComponent::Brightness, dValue );
         break;
-    case RED:
+    case ColorMode::Red:
         setColorComponent( ColorComponent::Red, dValue );
         break;
-    case GREEN:
+    case ColorMode::Green:
         setColorComponent( ColorComponent::Green, dValue );
         break;
-    case BLUE:
+    case ColorMode::Blue:
         setColorComponent( ColorComponent::Blue, dValue );
         break;
     }
 
     update_color(UpdateFlags::All & ~UpdateFlags::ColorSlider);
+}
+
+IMPL_LINK_NOARG(ColorPickerDialog, ColorSliderResizeHdl, ColorSliderControl&, void)
+{
+    // tdf#171730 - update slider markers after the layout is done
+    maUpdateMarkersIdle.Start();
+}
+
+IMPL_LINK_NOARG(ColorPickerDialog, UpdateMarkersHdl, Timer*, void)
+{
+    m_xFISliderLeft->set_margin_top(m_aColorSlider.GetLevel());
+    m_xFISliderRight->set_margin_top(m_aColorSlider.GetLevel());
 }
 
 IMPL_LINK(ColorPickerDialog, ColorModifyMetricHdl, weld::MetricSpinButton&, rEdit, void)
@@ -920,27 +948,27 @@ IMPL_LINK(ColorPickerDialog, ColorModifySpinHdl, weld::SpinButton&, rEdit, void)
 
 IMPL_LINK_NOARG(ColorPickerDialog, ModeModifyHdl, weld::Toggleable&, void)
 {
-    ColorMode eMode = HUE;
+    ColorMode eMode = ColorMode::Hue;
 
     if (m_xRBRed->get_active())
     {
-        eMode = RED;
+        eMode = ColorMode::Red;
     }
     else if (m_xRBGreen->get_active())
     {
-        eMode = GREEN;
+        eMode = ColorMode::Green;
     }
     else if (m_xRBBlue->get_active())
     {
-        eMode = BLUE;
+        eMode = ColorMode::Blue;
     }
     else if (m_xRBSaturation->get_active())
     {
-        eMode = SATURATION;
+        eMode = ColorMode::Saturation;
     }
     else if (m_xRBBrightness->get_active())
     {
-        eMode = BRIGHTNESS;
+        eMode = ColorMode::Brightness;
     }
 
     if (meMode != eMode)

@@ -20,6 +20,8 @@
 #include <com/sun/star/animations/XAnimationNodeSupplier.hpp>
 #include <com/sun/star/animations/XAudio.hpp>
 #include <com/sun/star/animations/AnimationNodeType.hpp>
+#include <com/sun/star/animations/TransitionSubType.hpp>
+#include <com/sun/star/animations/TransitionType.hpp>
 #include <com/sun/star/container/XEnumerationAccess.hpp>
 #include <com/sun/star/drawing/XDrawPage.hpp>
 #include <com/sun/star/drawing/XDrawPagesSupplier.hpp>
@@ -400,6 +402,88 @@ CPPUNIT_TEST_FIXTURE(SdExportTest2, testAnimationSoundEmbeddedImportPPTX)
     CPPUNIT_ASSERT(!lcl_hasSoundLink(*pDoc));
 }
 
+CPPUNIT_TEST_FIXTURE(SdExportTest2, testMorphTransitionODFRoundTrip)
+{
+    // Given a document where slides 2, 3 and 4 have a morph slide transition, which matches
+    // objects, words and characters, in this order:
+    createSdImpressDoc("pptx/MorphTransition.pptx");
+
+    // When saving it to ODP and loading it back:
+    saveAndReload(TestFilter::ODP);
+
+    // Then make sure the transitions are not lost:
+    static constexpr sal_Int16 constExpectedSubtypes[]
+        = { animations::TransitionSubType::MORPH, animations::TransitionSubType::MORPHBYWORD,
+            animations::TransitionSubType::MORPHBYCHARACTER };
+    for (size_t i = 0; i < std::size(constExpectedSubtypes); ++i)
+    {
+        uno::Reference<beans::XPropertySet> xPage(getPage(i + 1), uno::UNO_QUERY);
+        CPPUNIT_ASSERT_EQUAL(animations::TransitionType::FADE,
+                             xPage->getPropertyValue(u"TransitionType"_ustr).get<sal_Int16>());
+        // Without the accompanying fix in place, this test would have failed, as the subtype
+        // had no ODF name, so ODP export did not write it.
+        CPPUNIT_ASSERT_EQUAL(constExpectedSubtypes[i],
+                             xPage->getPropertyValue(u"TransitionSubtype"_ustr).get<sal_Int16>());
+    }
+
+    // Then make sure that the extension attribute has the subtype, with a SMIL fallback:
+    xmlDocUniquePtr pXmlDoc = parseExport(u"content.xml"_ustr);
+    static constexpr std::u16string_view constExpectedNames[]
+        = { u"morph", u"morphByWord", u"morphByCharacter" };
+    for (size_t i = 0; i < std::size(constExpectedNames); ++i)
+    {
+        OString aFilter = "//draw:page[" + OString::number(i + 2) + "]//anim:transitionFilter";
+        CPPUNIT_ASSERT_EQUAL(u"crossfade"_ustr,
+                             getXPathContent(pXmlDoc, OString(aFilter + "/@smil:subtype")));
+        CPPUNIT_ASSERT_EQUAL(OUString(constExpectedNames[i]),
+                             getXPathContent(pXmlDoc, OString(aFilter + "/@loext:subtype")));
+    }
+    // The page styles have only the SMIL fallback:
+    CPPUNIT_ASSERT(countXPathNodes(pXmlDoc, "//style:drawing-page-properties[@smil:type='fade']")
+                   > 0);
+    assertXPath(pXmlDoc,
+                "//style:drawing-page-properties[@smil:type='fade'][@smil:subtype!='crossfade']",
+                0);
+}
+
+CPPUNIT_TEST_FIXTURE(SdExportTest2, testReflection)
+{
+    createSdImpressDoc("pptx/shape-reflection-effect.pptx");
+    saveAndReload(TestFilter::ODP);
+
+    // The first three shapes have a reflection, each with its own values, and they read back the
+    // same.
+    uno::Reference<beans::XPropertySet> xShape(getShapeFromPage(0, 0));
+    CPPUNIT_ASSERT(xShape->getPropertyValue(u"ReflectionEffect"_ustr).get<bool>());
+    CPPUNIT_ASSERT_EQUAL(
+        sal_Int32(18),
+        xShape->getPropertyValue(u"ReflectionEffectBlurRadius"_ustr).get<sal_Int32>());
+    CPPUNIT_ASSERT_EQUAL(
+        sal_Int16(50),
+        xShape->getPropertyValue(u"ReflectionEffectStartTransparency"_ustr).get<sal_Int16>());
+    CPPUNIT_ASSERT_EQUAL(
+        sal_Int16(100),
+        xShape->getPropertyValue(u"ReflectionEffectEndTransparency"_ustr).get<sal_Int16>());
+    CPPUNIT_ASSERT_EQUAL(
+        sal_Int16(35),
+        xShape->getPropertyValue(u"ReflectionEffectEndPosition"_ustr).get<sal_Int16>());
+    xShape.set(getShapeFromPage(1, 0));
+    CPPUNIT_ASSERT_EQUAL(
+        sal_Int32(141),
+        xShape->getPropertyValue(u"ReflectionEffectDistance"_ustr).get<sal_Int32>());
+    xShape.set(getShapeFromPage(3, 0));
+    CPPUNIT_ASSERT(!xShape->getPropertyValue(u"ReflectionEffect"_ustr).get<bool>());
+
+    // The reflection is in the loext namespace of the graphic styles.
+    xmlDocUniquePtr pXmlDoc = parseExport(u"content.xml"_ustr);
+    assertXPath(pXmlDoc, "//style:graphic-properties[@loext:reflection='true']", 3);
+    assertXPath(pXmlDoc, "//style:graphic-properties[@loext:reflection-distance='0.141cm']", 1);
+    assertXPath(pXmlDoc, "//style:graphic-properties[@loext:reflection-blur='0.018cm']", 2);
+    assertXPath(pXmlDoc, "//style:graphic-properties[@loext:reflection-start-transparency='50%']",
+                2);
+    assertXPath(pXmlDoc, "//style:graphic-properties[@loext:reflection-end-position='35%']", 1);
+}
+
 CPPUNIT_TEST_FIXTURE(SdExportTest2, testLegacyAnimationSoundNotFetched)
 {
     // A legacy animation-effect sound, set through the deprecated shape Sound
@@ -444,6 +528,44 @@ CPPUNIT_TEST_FIXTURE(SdExportTest2, testLegacyAnimationSoundNotFetched)
     CPPUNIT_ASSERT(!xmloff::getSoundAllowed(xAudio->getSource()));
 
     saveAndReload(TestFilter::PPT);
+}
+
+CPPUNIT_TEST_FIXTURE(SdExportTest2, testAirplaneTransitionODFRoundTrip)
+{
+    // Given an ODP file with an airplane transition, which has no SMIL name, so it's written as
+    // loext:subtype, with a SMIL fallback in smil:subtype:
+    createSdImpressDoc("odp/airplane-transition.odp");
+
+    // When loading that document:
+    uno::Reference<beans::XPropertySet> xPage(getPage(1), uno::UNO_QUERY);
+
+    // Then make sure the extension attribute wins over the fallback:
+    CPPUNIT_ASSERT_EQUAL(animations::TransitionType::MISCSHAPEWIPE,
+                         xPage->getPropertyValue(u"TransitionType"_ustr).get<sal_Int16>());
+    // Without the accompanying fix in place, this test would have failed with:
+    // - Expected: 120 (AIRPLANE)
+    // - Actual  : 1 (LEFTTORIGHT)
+    // i.e. loext:subtype was ignored.
+    CPPUNIT_ASSERT_EQUAL(animations::TransitionSubType::AIRPLANE,
+                         xPage->getPropertyValue(u"TransitionSubtype"_ustr).get<sal_Int16>());
+
+    // And when saving it back to ODP:
+    save(TestFilter::ODP);
+
+    // Then make sure that the extension attribute has the subtype, with a SMIL fallback:
+    xmlDocUniquePtr pXmlDoc = parseExport(u"content.xml"_ustr);
+    // Without the accompanying fix in place, this test would have failed with:
+    // - Expected: leftToRight
+    // - Actual  : airplane
+    // i.e. smil:subtype had a non-SMIL value.
+    CPPUNIT_ASSERT_EQUAL(u"leftToRight"_ustr,
+                         getXPathContent(pXmlDoc, "//anim:transitionFilter/@smil:subtype"));
+    CPPUNIT_ASSERT_EQUAL(u"airplane"_ustr,
+                         getXPathContent(pXmlDoc, "//anim:transitionFilter/@loext:subtype"));
+    CPPUNIT_ASSERT_EQUAL(
+        u"leftToRight"_ustr,
+        getXPathContent(
+            pXmlDoc, "//style:drawing-page-properties[@smil:type='miscShapeWipe']/@smil:subtype"));
 }
 
 CPPUNIT_PLUGIN_IMPLEMENT();

@@ -104,52 +104,22 @@ namespace dxcanvas
                          const css::geometry::RealPoint2D&         aEndPoint,
                          const css::rendering::ViewState&          viewState,
                          const css::rendering::RenderState&        renderState );
-        css::uno::Reference< css::rendering::XCachedPrimitive >
-            drawPolyPolygon( const css::rendering::XCanvas*            pCanvas,
-                             const css::uno::Reference<
-                                     css::rendering::XPolyPolygon2D >& xPolyPolygon,
-                             const css::rendering::ViewState&          viewState,
-                             const css::rendering::RenderState&        renderState );
-        css::uno::Reference< css::rendering::XCachedPrimitive >
-            strokePolyPolygon( const css::rendering::XCanvas*          pCanvas,
-                               const css::uno::Reference<
-                                       css::rendering::XPolyPolygon2D >&   xPolyPolygon,
-                               const css::rendering::ViewState&        viewState,
-                               const css::rendering::RenderState&      renderState,
-                               const css::rendering::StrokeAttributes& strokeAttributes );
-        css::uno::Reference< css::rendering::XCachedPrimitive >
-            strokeTexturedPolyPolygon( const css::rendering::XCanvas*          pCanvas,
-                                       const css::uno::Reference<
-                                               css::rendering::XPolyPolygon2D >&   xPolyPolygon,
-                                       const css::rendering::ViewState&        viewState,
-                                       const css::rendering::RenderState&      renderState,
-                                       const css::uno::Sequence<
-                                               css::rendering::Texture >&      textures,
-                                       const css::rendering::StrokeAttributes& strokeAttributes );
-        css::uno::Reference< css::rendering::XCachedPrimitive >
-            strokeTextureMappedPolyPolygon( const css::rendering::XCanvas*             pCanvas,
-                                            const css::uno::Reference<
-                                                    css::rendering::XPolyPolygon2D >&  xPolyPolygon,
-                                            const css::rendering::ViewState&           viewState,
-                                            const css::rendering::RenderState&         renderState,
-                                            const css::uno::Sequence<
-                                                    css::rendering::Texture >&         textures,
-                                            const css::uno::Reference<
-                                                    css::geometry::XMapping2D >&       xMapping,
-                                            const css::rendering::StrokeAttributes&    strokeAttributes );
-        css::uno::Reference< css::rendering::XPolyPolygon2D >
-            queryStrokeShapes( const css::rendering::XCanvas*          pCanvas,
-                               const css::uno::Reference<
-                                       css::rendering::XPolyPolygon2D >&   xPolyPolygon,
-                               const css::rendering::ViewState&        viewState,
-                               const css::rendering::RenderState&      renderState,
-                               const css::rendering::StrokeAttributes& strokeAttributes );
-        css::uno::Reference< css::rendering::XCachedPrimitive >
-            fillPolyPolygon( const css::rendering::XCanvas*            pCanvas,
-                             const css::uno::Reference<
-                                     css::rendering::XPolyPolygon2D >&     xPolyPolygon,
-                             const css::rendering::ViewState&          viewState,
-                             const css::rendering::RenderState&        renderState );
+        void
+        drawPolyPolygon(const css::rendering::XCanvas* pCanvas,
+                        const css::uno::Reference<css::rendering::XPolyPolygon2D>& xPolyPolygon,
+                        const css::rendering::ViewState& viewState,
+                        const css::rendering::RenderState& renderState);
+        void
+        strokePolyPolygon(const css::rendering::XCanvas* pCanvas,
+                          const css::uno::Reference<css::rendering::XPolyPolygon2D>& xPolyPolygon,
+                          const css::rendering::ViewState& viewState,
+                          const css::rendering::RenderState& renderState,
+                          const css::rendering::StrokeAttributes& strokeAttributes);
+        void
+        fillPolyPolygon(const css::rendering::XCanvas* pCanvas,
+                        const css::uno::Reference<css::rendering::XPolyPolygon2D>& xPolyPolygon,
+                        const css::rendering::ViewState& viewState,
+                        const css::rendering::RenderState& renderState);
         css::uno::Reference< css::rendering::XCachedPrimitive >
             fillTexturedPolyPolygon( const css::rendering::XCanvas*            pCanvas,
                                      const css::uno::Reference<
@@ -158,16 +128,6 @@ namespace dxcanvas
                                      const css::rendering::RenderState&        renderState,
                                      const css::uno::Sequence<
                                              css::rendering::Texture >&        textures );
-        css::uno::Reference< css::rendering::XCachedPrimitive >
-            fillTextureMappedPolyPolygon( const css::rendering::XCanvas*           pCanvas,
-                                          const css::uno::Reference<
-                                                  css::rendering::XPolyPolygon2D >&    xPolyPolygon,
-                                          const css::rendering::ViewState&         viewState,
-                                          const css::rendering::RenderState&       renderState,
-                                          const css::uno::Sequence<
-                                                  css::rendering::Texture >&       textures,
-                                          const css::uno::Reference<
-                                                  css::geometry::XMapping2D >&         xMapping );
 
         css::uno::Reference< css::rendering::XCanvasFont >
             createFont( const css::rendering::XCanvas*             pCanvas,
@@ -176,27 +136,16 @@ namespace dxcanvas
                                 css::beans::PropertyValue >&       extraFontProperties,
                         const css::geometry::Matrix2D&             fontMatrix );
 
-        css::uno::Sequence< css::rendering::FontInfo >
-            queryAvailableFonts( const css::rendering::XCanvas*        pCanvas,
-                                 const css::rendering::FontInfo&       aFilter,
-                                 const css::uno::Sequence<
-                                         css::beans::PropertyValue >&  aFontProperties );
+        void drawText(const css::rendering::XCanvas* pCanvas,
+                      const css::rendering::StringContext& text,
+                      const css::uno::Reference<css::rendering::XCanvasFont>& xFont,
+                      const css::rendering::ViewState& viewState,
+                      const css::rendering::RenderState& renderState, sal_Int8 textDirection);
 
-        css::uno::Reference< css::rendering::XCachedPrimitive >
-            drawText( const css::rendering::XCanvas*           pCanvas,
-                      const css::rendering::StringContext&     text,
-                      const css::uno::Reference<
-                              css::rendering::XCanvasFont >&   xFont,
-                      const css::rendering::ViewState&         viewState,
-                      const css::rendering::RenderState&       renderState,
-                      sal_Int8                                              textDirection );
-
-        css::uno::Reference< css::rendering::XCachedPrimitive >
-            drawTextLayout( const css::rendering::XCanvas*     pCanvas,
-                            const css::uno::Reference<
-                                css::rendering::XTextLayout >& laidOutText,
-                            const css::rendering::ViewState&   viewState,
-                            const css::rendering::RenderState& renderState );
+        void drawTextLayout(const css::rendering::XCanvas* pCanvas,
+                            const css::uno::Reference<css::rendering::XTextLayout>& laidOutText,
+                            const css::rendering::ViewState& viewState,
+                            const css::rendering::RenderState& renderState);
 
         css::uno::Reference< css::rendering::XCachedPrimitive >
             drawBitmap( const css::rendering::XCanvas*     pCanvas,

@@ -168,80 +168,30 @@ void SAL_CALL PresenterCanvas::drawBezier (
     mxSharedCanvas->drawBezier(aBezierSegment,aEndPoint,MergeViewState(aViewState),aRenderState);
 }
 
-css::uno::Reference<css::rendering::XCachedPrimitive> SAL_CALL PresenterCanvas::drawPolyPolygon (
-        const css::uno::Reference< css::rendering::XPolyPolygon2D >& xPolyPolygon,
-        const css::rendering::ViewState& aViewState,
-        const css::rendering::RenderState& aRenderState)
+void SAL_CALL PresenterCanvas::drawPolyPolygon(
+    const css::uno::Reference<css::rendering::XPolyPolygon2D>& xPolyPolygon,
+    const css::rendering::ViewState& aViewState, const css::rendering::RenderState& aRenderState)
 {
     ThrowIfDisposed();
-    return mxSharedCanvas->drawPolyPolygon(
-        xPolyPolygon, MergeViewState(aViewState), aRenderState);
+    mxSharedCanvas->drawPolyPolygon(xPolyPolygon, MergeViewState(aViewState), aRenderState);
 }
 
-css::uno::Reference<css::rendering::XCachedPrimitive> SAL_CALL PresenterCanvas::strokePolyPolygon (
-        const css::uno::Reference< css::rendering::XPolyPolygon2D >& xPolyPolygon,
-        const css::rendering::ViewState& aViewState,
-        const css::rendering::RenderState& aRenderState,
-        const css::rendering::StrokeAttributes& aStrokeAttributes)
+void SAL_CALL PresenterCanvas::strokePolyPolygon(
+    const css::uno::Reference<css::rendering::XPolyPolygon2D>& xPolyPolygon,
+    const css::rendering::ViewState& aViewState, const css::rendering::RenderState& aRenderState,
+    const css::rendering::StrokeAttributes& aStrokeAttributes)
 {
     ThrowIfDisposed();
-    return mxSharedCanvas->strokePolyPolygon(
-        xPolyPolygon, MergeViewState(aViewState), aRenderState, aStrokeAttributes);
+    mxSharedCanvas->strokePolyPolygon(xPolyPolygon, MergeViewState(aViewState), aRenderState,
+                                      aStrokeAttributes);
 }
 
-css::uno::Reference<css::rendering::XCachedPrimitive> SAL_CALL
-        PresenterCanvas::strokeTexturedPolyPolygon (
-            const css::uno::Reference< css::rendering::XPolyPolygon2D >& xPolyPolygon,
-            const css::rendering::ViewState& aViewState,
-            const css::rendering::RenderState& aRenderState,
-            const css::uno::Sequence< css::rendering::Texture >& aTextures,
-            const css::rendering::StrokeAttributes& aStrokeAttributes)
+void SAL_CALL PresenterCanvas::fillPolyPolygon(
+    const css::uno::Reference<css::rendering::XPolyPolygon2D>& xPolyPolygon,
+    const css::rendering::ViewState& aViewState, const css::rendering::RenderState& aRenderState)
 {
     ThrowIfDisposed();
-    return mxSharedCanvas->strokeTexturedPolyPolygon(
-        xPolyPolygon, MergeViewState(aViewState), aRenderState, aTextures, aStrokeAttributes);
-}
-
-css::uno::Reference<css::rendering::XCachedPrimitive> SAL_CALL
-        PresenterCanvas::strokeTextureMappedPolyPolygon(
-            const css::uno::Reference<css::rendering::XPolyPolygon2D >& xPolyPolygon,
-            const css::rendering::ViewState& aViewState,
-            const css::rendering::RenderState& aRenderState,
-            const css::uno::Sequence<css::rendering::Texture>& aTextures,
-            const css::uno::Reference<css::geometry::XMapping2D>& xMapping,
-            const css::rendering::StrokeAttributes& aStrokeAttributes)
-{
-    ThrowIfDisposed();
-    return mxSharedCanvas->strokeTextureMappedPolyPolygon(
-        xPolyPolygon,
-        MergeViewState(aViewState),
-        aRenderState,
-        aTextures,
-        xMapping,
-        aStrokeAttributes);
-}
-
-css::uno::Reference<css::rendering::XPolyPolygon2D> SAL_CALL
-        PresenterCanvas::queryStrokeShapes(
-            const css::uno::Reference<css::rendering::XPolyPolygon2D>& xPolyPolygon,
-            const css::rendering::ViewState& aViewState,
-            const css::rendering::RenderState& aRenderState,
-            const css::rendering::StrokeAttributes& aStrokeAttributes)
-{
-    ThrowIfDisposed();
-    return mxSharedCanvas->queryStrokeShapes(
-        xPolyPolygon, MergeViewState(aViewState), aRenderState, aStrokeAttributes);
-}
-
-css::uno::Reference<css::rendering::XCachedPrimitive> SAL_CALL
-        PresenterCanvas::fillPolyPolygon(
-            const css::uno::Reference<css::rendering::XPolyPolygon2D>& xPolyPolygon,
-            const css::rendering::ViewState& aViewState,
-            const css::rendering::RenderState& aRenderState)
-{
-    ThrowIfDisposed();
-    return mxSharedCanvas->fillPolyPolygon(
-        xPolyPolygon, MergeViewState(aViewState), aRenderState);
+    mxSharedCanvas->fillPolyPolygon(xPolyPolygon, MergeViewState(aViewState), aRenderState);
 }
 
 css::uno::Reference<css::rendering::XCachedPrimitive> SAL_CALL
@@ -256,19 +206,6 @@ css::uno::Reference<css::rendering::XCachedPrimitive> SAL_CALL
         xPolyPolygon, MergeViewState(aViewState), aRenderState, xTextures);
 }
 
-css::uno::Reference<css::rendering::XCachedPrimitive> SAL_CALL
-        PresenterCanvas::fillTextureMappedPolyPolygon(
-            const css::uno::Reference< css::rendering::XPolyPolygon2D >& xPolyPolygon,
-            const css::rendering::ViewState& aViewState,
-            const css::rendering::RenderState& aRenderState,
-            const css::uno::Sequence< css::rendering::Texture >& xTextures,
-            const css::uno::Reference< css::geometry::XMapping2D >& xMapping)
-{
-    ThrowIfDisposed();
-    return mxSharedCanvas->fillTextureMappedPolyPolygon(
-        xPolyPolygon, MergeViewState(aViewState), aRenderState, xTextures, xMapping);
-}
-
 css::uno::Reference<css::rendering::XCanvasFont> SAL_CALL
         PresenterCanvas::createFont(
             const css::rendering::FontRequest& aFontRequest,
@@ -280,37 +217,23 @@ css::uno::Reference<css::rendering::XCanvasFont> SAL_CALL
         aFontRequest, aExtraFontProperties, aFontMatrix);
 }
 
-css::uno::Sequence<css::rendering::FontInfo> SAL_CALL
-        PresenterCanvas::queryAvailableFonts(
-            const css::rendering::FontInfo& aFilter,
-            const css::uno::Sequence< css::beans::PropertyValue >& aFontProperties)
+void SAL_CALL PresenterCanvas::drawText(
+    const css::rendering::StringContext& aText,
+    const css::uno::Reference<css::rendering::XCanvasFont>& xFont,
+    const css::rendering::ViewState& aViewState, const css::rendering::RenderState& aRenderState,
+    ::sal_Int8 nTextDirection)
 {
     ThrowIfDisposed();
-    return mxSharedCanvas->queryAvailableFonts(aFilter, aFontProperties);
+    mxSharedCanvas->drawText(aText, xFont, MergeViewState(aViewState), aRenderState,
+                             nTextDirection);
 }
 
-css::uno::Reference<css::rendering::XCachedPrimitive> SAL_CALL
-        PresenterCanvas::drawText(
-            const css::rendering::StringContext& aText,
-            const css::uno::Reference< css::rendering::XCanvasFont >& xFont,
-            const css::rendering::ViewState& aViewState,
-            const css::rendering::RenderState& aRenderState,
-            ::sal_Int8 nTextDirection)
+void SAL_CALL PresenterCanvas::drawTextLayout(
+    const css::uno::Reference<css::rendering::XTextLayout>& xLayoutetText,
+    const css::rendering::ViewState& aViewState, const css::rendering::RenderState& aRenderState)
 {
     ThrowIfDisposed();
-    return mxSharedCanvas->drawText(
-        aText, xFont, MergeViewState(aViewState), aRenderState, nTextDirection);
-}
-
-css::uno::Reference<css::rendering::XCachedPrimitive> SAL_CALL
-        PresenterCanvas::drawTextLayout(
-            const css::uno::Reference< css::rendering::XTextLayout >& xLayoutetText,
-            const css::rendering::ViewState& aViewState,
-            const css::rendering::RenderState& aRenderState)
-{
-    ThrowIfDisposed();
-    return mxSharedCanvas->drawTextLayout(
-        xLayoutetText, MergeViewState(aViewState), aRenderState);
+    mxSharedCanvas->drawTextLayout(xLayoutetText, MergeViewState(aViewState), aRenderState);
 }
 
 css::uno::Reference<css::rendering::XCachedPrimitive> SAL_CALL
@@ -343,34 +266,6 @@ css::uno::Reference<css::rendering::XGraphicDevice> SAL_CALL
 }
 
 //----- XSpriteCanvas ---------------------------------------------------------
-
-Reference<rendering::XAnimatedSprite> SAL_CALL
-    PresenterCanvas::createSpriteFromAnimation (
-        const css::uno::Reference<css::rendering::XAnimation>& rAnimation)
-{
-    ThrowIfDisposed();
-
-    Reference<rendering::XSpriteCanvas> xSpriteCanvas (mxSharedCanvas, UNO_QUERY);
-    if (xSpriteCanvas.is())
-        return xSpriteCanvas->createSpriteFromAnimation(rAnimation);
-    else
-        return nullptr;
-}
-
-Reference<rendering::XAnimatedSprite> SAL_CALL
-    PresenterCanvas::createSpriteFromBitmaps (
-        const css::uno::Sequence<
-            css::uno::Reference< css::rendering::XBitmap > >& rAnimationBitmaps,
-    ::sal_Int8 nInterpolationMode)
-{
-    ThrowIfDisposed();
-
-    Reference<rendering::XSpriteCanvas> xSpriteCanvas (mxSharedCanvas, UNO_QUERY);
-    if (xSpriteCanvas.is())
-        return xSpriteCanvas->createSpriteFromBitmaps(rAnimationBitmaps, nInterpolationMode);
-    else
-        return nullptr;
-}
 
 Reference<rendering::XCustomSprite> SAL_CALL
     PresenterCanvas::createCustomSprite (
@@ -604,10 +499,8 @@ awt::Point PresenterCanvas::GetOffset (const Reference<awt::XWindow>& rxBaseWind
     // Calculate the inverted view state transformation to cancel out a
     // later transformation of the local clip polygon with the view state
     // transformation.
-    ::basegfx::B2DHomMatrix aInvertedViewStateTransformation;
-    ::basegfx::unotools::homMatrixFromAffineMatrix(
-        aInvertedViewStateTransformation,
-        rViewTransform);
+    ::basegfx::B2DHomMatrix aInvertedViewStateTransformation
+        = ::basegfx::unotools::homMatrixFromAffineMatrix(rViewTransform);
     if (aInvertedViewStateTransformation.invert())
     {
         // Cancel out the later multiplication with the view state

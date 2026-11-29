@@ -7,6 +7,8 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/.
  */
 
+#include <set>
+
 #include "charttest.hxx"
 #include <com/sun/star/chart2/DataPointLabel.hpp>
 #include <com/sun/star/chart2/XDataPointCustomLabelField.hpp>
@@ -14,6 +16,9 @@
 #include <com/sun/star/chart2/RelativePosition.hpp>
 #include <com/sun/star/chart2/XChartDocument.hpp>
 #include <com/sun/star/chart/XChartDocument.hpp>
+#include <com/sun/star/chart/XDiagram.hpp>
+#include <com/sun/star/lang/XMultiServiceFactory.hpp>
+#include <com/sun/star/chart2/PieChartSubType.hpp>
 #include <com/sun/star/chart2/XInternalDataProvider.hpp>
 #include <com/sun/star/chart2/data/XTextualDataSequence.hpp>
 #include <com/sun/star/chart/XAxisXSupplier.hpp>
@@ -934,7 +939,7 @@ CPPUNIT_TEST_FIXTURE(Chart2ImportTest2, testTdf146066)
 
     uno::Reference<drawing::XShape> xYAxisShape = getShapeByName(
         xShapes, u"CID/D=0:CS=0:Axis=1,0"_ustr, // Y Axis
-        // Axis occurs twice in chart xshape representation so need to get the one related to labels
+        // Axis occurs twice in chart xshape representation so we need to get the one related to labels
         [](const uno::Reference<drawing::XShape>& rXShape) -> bool {
             uno::Reference<drawing::XShapes> xAxisShapes(rXShape, uno::UNO_QUERY);
             CPPUNIT_ASSERT(xAxisShapes.is());
@@ -1070,7 +1075,7 @@ CPPUNIT_TEST_FIXTURE(Chart2ImportTest2, testAngleUnits)
         CPPUNIT_ASSERT(xAxis.is());
         lcl_assertAngles(xAxis, fExpYAxisLabelAngle, fExpYAxisTitleAngle);
 
-        //z-axis
+        // z-axis
         xAxis = getAxisFromDoc(xChartDoc, 0, 2, 0);
         CPPUNIT_ASSERT(xAxis.is());
         lcl_assertAngles(xAxis, fExpZAxisLabelAngle, fExpZAxisTitleAngle);
@@ -1082,7 +1087,7 @@ CPPUNIT_TEST_FIXTURE(Chart2ImportTest2, testTdf166428)
     // The file was generated in ODF 1.3 by LO 24.8
     loadFromFile(u"ods/tdf166428_Low_High_StockChart_LO248.ods");
 
-    // The attribute table:cell-range-address does not exist in ODF 1.4. and therefore may not
+    // The attribute table:cell-range-address does not exist in ODF 1.4 and therefore may not
     // be written.
     saveAndReload(TestFilter::ODS);
     xmlDocUniquePtr pXmlDoc = parseExport(u"Object 1/content.xml"_ustr);
@@ -1173,6 +1178,25 @@ CPPUNIT_TEST_FIXTURE(Chart2ImportTest2, testHistogramODSRoundtrip)
     double fBinWidth = 0.0;
     CPPUNIT_ASSERT(xReloadedProps->getPropertyValue(u"BinWidth"_ustr) >>= fBinWidth);
     CPPUNIT_ASSERT_EQUAL(3.5, fBinWidth);
+}
+
+CPPUNIT_TEST_FIXTURE(Chart2ImportTest2, testParetoImport)
+{
+    loadFromFile(u"xlsx/paretoline-test.xlsx");
+
+    uno::Reference<chart2::XChartDocument> xChartDoc = getChartDocFromSheet(0);
+    CPPUNIT_ASSERT(xChartDoc.is());
+
+    // We should get a clusteredColumn and then a paretoLine
+    Reference<chart2::XChartType> xChartType = getChartTypeFromDoc(xChartDoc, 0, 0);
+    CPPUNIT_ASSERT(xChartType.is());
+    CPPUNIT_ASSERT_EQUAL(u"com.sun.star.chart2.ClusteredColumnChartType"_ustr,
+                         xChartType->getChartType());
+
+    xChartType = getChartTypeFromDoc(xChartDoc, 1, 0);
+    CPPUNIT_ASSERT(xChartType.is());
+    CPPUNIT_ASSERT_EQUAL(u"com.sun.star.chart2.ParetoLineChartType"_ustr,
+                         xChartType->getChartType());
 }
 
 CPPUNIT_TEST_FIXTURE(Chart2ImportTest2, testCorrelationCircleODSRoundtrip)
@@ -1593,8 +1617,8 @@ CPPUNIT_TEST_FIXTURE(Chart2ImportTest2, testHistogramAutomaticODSToXLSXRoundtrip
 
 CPPUNIT_TEST_FIXTURE(Chart2ImportTest2, testHistogramODSToXLSXExport)
 {
-    // Exporting an ODF-origin histogram to XLSX must write the raw
-    // cell range, not an _xlchart.v1.N alias with no matching definedName.
+    // Exporting an ODF-origin histogram to XLSX references the data through
+    // workbook definedName that holds the source range.
     loadFromFile(u"fods/tdf163727_histogram_roundtrip.fods");
     saveAndReload(TestFilter::XLSX);
 
@@ -1606,37 +1630,45 @@ CPPUNIT_TEST_FIXTURE(Chart2ImportTest2, testHistogramODSToXLSXExport)
     OUString aFormula
         = getXPathContent(pXmlDoc, "/cx:chartSpace/cx:chartData/cx:data/cx:numDim/cx:f");
     OString aMessage = "got formula: " + OUStringToOString(aFormula, RTL_TEXTENCODING_UTF8);
-    CPPUNIT_ASSERT_MESSAGE(aMessage.getStr(), !aFormula.startsWith("_xlchart"));
-    // The FODS series points at Sheet1.A1:A5. After conversion to XLSX
-    // notation the range should look like Sheet1!$A$1:$A$5.
-    CPPUNIT_ASSERT_MESSAGE(aMessage.getStr(), aFormula.indexOf(u"Sheet1") >= 0);
-    CPPUNIT_ASSERT_MESSAGE(aMessage.getStr(), aFormula.indexOf(u"$A$1") >= 0);
-    CPPUNIT_ASSERT_MESSAGE(aMessage.getStr(), aFormula.indexOf(u"$A$5") >= 0);
+    CPPUNIT_ASSERT_MESSAGE(aMessage.getStr(), aFormula.startsWith("_xlchart.v1."));
+
+    // The FODS series points at Sheet1.A1:A5. The matching definedName has
+    // the range
+    xmlDocUniquePtr pWorkbook = parseExport(u"xl/workbook.xml"_ustr);
+    CPPUNIT_ASSERT(pWorkbook);
+    OString aNameXPath = "/x:workbook/x:definedNames/x:definedName[@name='"
+                         + OUStringToOString(aFormula, RTL_TEXTENCODING_UTF8) + "']";
+    assertXPath(pWorkbook, aNameXPath, "hidden", u"true");
+    CPPUNIT_ASSERT_EQUAL(u"Sheet1!$A$1:$A$5"_ustr, getXPathContent(pWorkbook, aNameXPath));
 }
 
 CPPUNIT_TEST_FIXTURE(Chart2ImportTest2, testHistogramMultiChartODSToXLSXExport)
 {
-    // Multi-chart export must not reuse the same ChartEx formula for all histograms.
+    // Multi-chart export gives each histogram its own definedName
     loadFromFile(u"fods/tdf163727_histogram_roundtrip_multi_chart.fods");
     saveAndReload(TestFilter::XLSX);
 
-    xmlDocUniquePtr pXmlDoc = parseExport(u"xl/charts/chartEx1.xml"_ustr);
-    CPPUNIT_ASSERT(pXmlDoc);
-    CPPUNIT_ASSERT_EQUAL(
-        u"Sheet1!$A$1:$A$6"_ustr,
-        getXPathContent(pXmlDoc, "/cx:chartSpace/cx:chartData/cx:data/cx:numDim/cx:f"));
+    xmlDocUniquePtr pWorkbook = parseExport(u"xl/workbook.xml"_ustr);
+    CPPUNIT_ASSERT(pWorkbook);
 
-    pXmlDoc = parseExport(u"xl/charts/chartEx2.xml"_ustr);
-    CPPUNIT_ASSERT(pXmlDoc);
-    CPPUNIT_ASSERT_EQUAL(
-        u"Sheet1!$B$1:$B$5"_ustr,
-        getXPathContent(pXmlDoc, "/cx:chartSpace/cx:chartData/cx:data/cx:numDim/cx:f"));
-
-    pXmlDoc = parseExport(u"xl/charts/chartEx3.xml"_ustr);
-    CPPUNIT_ASSERT(pXmlDoc);
-    CPPUNIT_ASSERT_EQUAL(
-        u"Sheet1!$C$1:$C$6"_ustr,
-        getXPathContent(pXmlDoc, "/cx:chartSpace/cx:chartData/cx:data/cx:numDim/cx:f"));
+    const std::pair<OUString, OUString> aExpectedRanges[] = {
+        { u"xl/charts/chartEx1.xml"_ustr, u"Sheet1!$A$1:$A$6"_ustr },
+        { u"xl/charts/chartEx2.xml"_ustr, u"Sheet1!$B$1:$B$5"_ustr },
+        { u"xl/charts/chartEx3.xml"_ustr, u"Sheet1!$C$1:$C$6"_ustr },
+    };
+    std::set<OUString> aSeenNames;
+    for (const auto& rCase : aExpectedRanges)
+    {
+        xmlDocUniquePtr pXmlDoc = parseExport(rCase.first);
+        CPPUNIT_ASSERT(pXmlDoc);
+        OUString aFormula
+            = getXPathContent(pXmlDoc, "/cx:chartSpace/cx:chartData/cx:data/cx:numDim/cx:f");
+        CPPUNIT_ASSERT(aFormula.startsWith("_xlchart.v1."));
+        CPPUNIT_ASSERT(aSeenNames.insert(aFormula).second);
+        OString aNameXPath = "/x:workbook/x:definedNames/x:definedName[@name='"
+                             + OUStringToOString(aFormula, RTL_TEXTENCODING_UTF8) + "']";
+        CPPUNIT_ASSERT_EQUAL(rCase.second, getXPathContent(pWorkbook, aNameXPath));
+    }
 }
 
 CPPUNIT_TEST_FIXTURE(Chart2ImportTest2, testHistogramMultiChartXLSXRoundtrip)
@@ -2036,6 +2068,66 @@ CPPUNIT_TEST_FIXTURE(Chart2ImportTest2, TestParetoDefaultColor)
     CPPUNIT_ASSERT(aAny >>= nFillColor);
     const sal_uInt32 nCorrectColor = 0xED7D31u;
     CPPUNIT_ASSERT_EQUAL(nCorrectColor, nFillColor);
+}
+
+CPPUNIT_TEST_FIXTURE(Chart2ImportTest2, testTdf164516BarOfPieDiagram)
+{
+    loadFromFile(u"ods/chart.ods");
+
+    uno::Reference<lang::XComponent> xChartComp = getChartCompFromSheet(0, 0);
+    uno::Reference<chart::XChartDocument> xChartDoc(xChartComp, uno::UNO_QUERY_THROW);
+    uno::Reference<lang::XMultiServiceFactory> xFactory(xChartDoc, uno::UNO_QUERY_THROW);
+
+    // tdf#164516 - switch the chart type to bar-of-pie using the chart API
+    uno::Reference<chart::XDiagram> xDiagram(
+        xFactory->createInstance(u"com.sun.star.chart.BarOfPieDiagram"_ustr), uno::UNO_QUERY);
+    xChartDoc->setDiagram(xDiagram);
+
+    // Without the fix in place, this test would have failed with
+    // - Expected: com.sun.star.chart.BarOfPieDiagram
+    // - Actual  : com.sun.star.chart.BarDiagram
+    // i.e. the service name was unknown and the chart stays a bar chart
+    CPPUNIT_ASSERT_EQUAL(u"com.sun.star.chart.BarOfPieDiagram"_ustr,
+                         xChartDoc->getDiagram()->getDiagramType());
+
+    uno::Reference<chart2::XChartDocument> xChart2Doc(xChartComp, uno::UNO_QUERY_THROW);
+    uno::Reference<chart2::XChartType> xChartType = getChartTypeFromDoc(xChart2Doc, 0);
+    CPPUNIT_ASSERT_EQUAL(u"com.sun.star.chart2.PieChartType"_ustr, xChartType->getChartType());
+
+    uno::Reference<beans::XPropertySet> xPropSet(xChartType, uno::UNO_QUERY_THROW);
+    chart2::PieChartSubType eSubType;
+    CPPUNIT_ASSERT(xPropSet->getPropertyValue(u"SubPieType"_ustr) >>= eSubType);
+    CPPUNIT_ASSERT_EQUAL(chart2::PieChartSubType_BAR, eSubType);
+}
+
+CPPUNIT_TEST_FIXTURE(Chart2ImportTest2, testTdf164516PieOfPieDiagram)
+{
+    loadFromFile(u"ods/chart.ods");
+
+    uno::Reference<lang::XComponent> xChartComp = getChartCompFromSheet(0, 0);
+    uno::Reference<chart::XChartDocument> xChartDoc(xChartComp, uno::UNO_QUERY_THROW);
+    uno::Reference<lang::XMultiServiceFactory> xFactory(xChartDoc, uno::UNO_QUERY_THROW);
+
+    // tdf#164516 - switch the chart type to pie-of-pie using the chart API
+    uno::Reference<chart::XDiagram> xDiagram(
+        xFactory->createInstance(u"com.sun.star.chart.PieOfPieDiagram"_ustr), uno::UNO_QUERY);
+    xChartDoc->setDiagram(xDiagram);
+
+    // Without the fix in place, this test would have failed with
+    // - Expected: com.sun.star.chart.PieOfPieDiagram
+    // - Actual  : com.sun.star.chart.BarDiagram
+    // i.e. the service name was unknown and the chart stays a bar chart
+    CPPUNIT_ASSERT_EQUAL(u"com.sun.star.chart.PieOfPieDiagram"_ustr,
+                         xChartDoc->getDiagram()->getDiagramType());
+
+    uno::Reference<chart2::XChartDocument> xChart2Doc(xChartComp, uno::UNO_QUERY_THROW);
+    uno::Reference<chart2::XChartType> xChartType = getChartTypeFromDoc(xChart2Doc, 0);
+    CPPUNIT_ASSERT_EQUAL(u"com.sun.star.chart2.PieChartType"_ustr, xChartType->getChartType());
+
+    uno::Reference<beans::XPropertySet> xPropSet(xChartType, uno::UNO_QUERY_THROW);
+    chart2::PieChartSubType eSubType;
+    CPPUNIT_ASSERT(xPropSet->getPropertyValue(u"SubPieType"_ustr) >>= eSubType);
+    CPPUNIT_ASSERT_EQUAL(chart2::PieChartSubType_PIE, eSubType);
 }
 
 CPPUNIT_PLUGIN_IMPLEMENT();

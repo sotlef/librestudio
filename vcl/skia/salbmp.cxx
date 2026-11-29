@@ -44,6 +44,8 @@
 #include <SkColorMatrix.h>
 #include <skia_opts.hxx>
 
+#include <iomanip>
+
 #ifdef DBG_UTIL
 #include <fstream>
 #define CANARY "skia-canary"
@@ -162,40 +164,8 @@ bool SkiaSalBitmap::Create(const SalBitmap& rSalBmp)
 
 bool SkiaSalBitmap::Create(const SalBitmap& rSalBmp, [[maybe_unused]] SalGraphics& rGraphics)
 {
-    const SkiaSalBitmap& src = static_cast<const SkiaSalBitmap&>(rSalBmp);
-    assert(mReadAccessCount == 0);
-    assert(&rSalBmp != this);
-    assert(rGraphics.GetBitCount() == src.mBitCount);
-    ResetAllData();
-    mImage = src.mImage;
-    mImageImmutable = src.mImageImmutable;
-    mAlphaImage = src.mAlphaImage;
-    mBuffer = src.mBuffer;
-    mPalette = src.mPalette;
-    mBitCount = src.mBitCount;
-    mSize = src.mSize;
-    mPixelsSize = src.mPixelsSize;
-    mScanlineSize = src.mScanlineSize;
-    mScaleQuality = src.mScaleQuality;
-    mEraseColorSet = src.mEraseColorSet;
-    mEraseColor = src.mEraseColor;
-    SAL_INFO("vcl.skia.trace", "create(" << this << "): (" << &src << ")");
-    return true;
-}
-
-bool SkiaSalBitmap::Create(const css::uno::Reference<css::rendering::XBitmapCanvas>&, Size&)
-{
-    return false;
-}
-
-void SkiaSalBitmap::Destroy()
-{
-    SAL_INFO("vcl.skia.trace", "destroy(" << this << ")");
-#ifdef DBG_UTIL
-    assert(mWriteAccessCount == 0);
-#endif
-    assert(mReadAccessCount == 0);
-    ResetAllData();
+    assert(rGraphics.GetBitCount() == static_cast<const SkiaSalBitmap&>(rSalBmp).mBitCount);
+    return Create(rSalBmp);
 }
 
 Size SkiaSalBitmap::GetSize() const { return mSize; }
@@ -345,14 +315,6 @@ void SkiaSalBitmap::ReleaseBuffer(BitmapBuffer* pBuffer, BitmapAccessMode nMode)
     assert(pBuffer->mpBits == mBuffer.get() || nMode == BitmapAccessMode::Info);
     verify();
     delete pBuffer;
-}
-
-bool SkiaSalBitmap::GetSystemData(BitmapSystemData&)
-{
-#ifdef DBG_UTIL
-    assert(mWriteAccessCount == 0);
-#endif
-    return false;
 }
 
 bool SkiaSalBitmap::ScalingSupported() const { return true; }

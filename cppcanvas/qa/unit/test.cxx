@@ -75,7 +75,7 @@ CPPUNIT_TEST_FIXTURE(CanvasTest, testComposite)
     CPPUNIT_ASSERT(xCanvas.is());
 
     // a huge canvas ...
-    Size aSize(1, 1);
+    const Size aSize(1, 1);
     uno::Reference<rendering::XBitmap> xBitmap = xCanvas->getDevice()->createCompatibleAlphaBitmap(
         vcl::unotools::integerSize2DFromSize(aSize));
     CPPUNIT_ASSERT(xBitmap.is());
@@ -87,7 +87,7 @@ CPPUNIT_TEST_FIXTURE(CanvasTest, testComposite)
     {
         // clear the canvas and basic sanity check ...
         xBitmapCanvas->clear();
-        CPPUNIT_ASSERT(aBitmap.Create(xBitmapCanvas, aSize));
+        CPPUNIT_ASSERT(aBitmap.Create(xBitmapCanvas));
         CPPUNIT_ASSERT(aBitmap.HasAlpha());
     }
 
@@ -103,7 +103,7 @@ CPPUNIT_TEST_FIXTURE(CanvasTest, testComposite)
         // words fail me to describe the sheer beauty of allocating a UNO
         // object to represent a polygon, and manually handling the ViewState
         // and there being no public helper for this - to render ... a rectangle.
-        XCachedPrimitive    fillPolyPolygon( [in] XPolyPolygon2D xPolyPolygon, [in] ViewState aViewState, [in] RenderState aRenderState )
+        void fillPolyPolygon( [in] XPolyPolygon2D xPolyPolygon, [in] ViewState aViewState, [in] RenderState aRenderState )
 #endif
     }
 }

@@ -115,7 +115,9 @@
 #include <svx/unoshape.hxx>
 #include <editeng/unonrule.hxx>
 #include <editeng/eeitem.hxx>
+#include <i18nlangtag/languagetag.hxx>
 #include <unotools/datetime.hxx>
+#include <tools/datetimeutils.hxx>
 #include <sax/tools/converter.hxx>
 #include <xmloff/autolayout.hxx>
 #include <xmloff/xmltoken.hxx>
@@ -137,6 +139,7 @@
 #include <sdmod.hxx>
 #include <sdresid.hxx>
 #include <sdpage.hxx>
+#include <slideshow.hxx>
 
 #include <strings.hrc>
 #include <strings.hxx>
@@ -197,6 +200,8 @@ using namespace ::cppu;
 using namespace ::com::sun::star;
 using namespace ::sd;
 
+namespace
+{
 const TranslateId aTypeResIds[SdLinkTargetType::Count] =
 {
     STR_SD_PAGE,            // SdLinkTargetType::Page
@@ -205,25 +210,34 @@ const TranslateId aTypeResIds[SdLinkTargetType::Count] =
     STR_MASTERPAGE_NAME,    // SdLinkTargetType::MasterPage
 };
 
+const TranslateId aClickActionResIds[] =
+{
+    STR_CLICK_ACTION_NONE,             // ClickAction_NONE
+    STR_CLICK_ACTION_PREVPAGE,         // ClickAction_PREVPAGE
+    STR_CLICK_ACTION_NEXTPAGE,         // ClickAction_NEXTPAGE
+    STR_CLICK_ACTION_FIRSTPAGE,        // ClickAction_FIRSTPAGE
+    STR_CLICK_ACTION_LASTPAGE,         // ClickAction_LASTPAGE
+    STR_CLICK_ACTION_BOOKMARK,         // ClickAction_BOOKMARK
+    STR_CLICK_ACTION_DOCUMENT,         // ClickAction_DOCUMENT
+    STR_CLICK_ACTION_INVISIBLE,        // ClickAction_INVISIBLE
+    STR_CLICK_ACTION_SOUND,            // ClickAction_SOUND
+    STR_CLICK_ACTION_VERB,             // ClickAction_VERB
+    STR_CLICK_ACTION_VANISH,           // ClickAction_VANISH
+    STR_CLICK_ACTION_PROGRAM,          // ClickAction_PROGRAM
+    STR_CLICK_ACTION_MACRO,            // ClickAction_MACRO
+    STR_CLICK_ACTION_STOPPRESENTATION, // ClickAction_STOPPRESENTATION
+};
+
+static_assert(SAL_N_ELEMENTS(aClickActionResIds)
+              == static_cast<size_t>(presentation::ClickAction_STOPPRESENTATION) + 1,
+              "aClickActionResIds is missing an entry for a presentation::ClickAction value");
+}
+
 TranslateId SdTPAction::GetClickActionSdResId( presentation::ClickAction eCA )
 {
-    switch( eCA )
-    {
-        case presentation::ClickAction_NONE:             return STR_CLICK_ACTION_NONE;
-        case presentation::ClickAction_PREVPAGE:         return STR_CLICK_ACTION_PREVPAGE;
-        case presentation::ClickAction_NEXTPAGE:         return STR_CLICK_ACTION_NEXTPAGE;
-        case presentation::ClickAction_FIRSTPAGE:        return STR_CLICK_ACTION_FIRSTPAGE;
-        case presentation::ClickAction_LASTPAGE:         return STR_CLICK_ACTION_LASTPAGE;
-        case presentation::ClickAction_BOOKMARK:         return STR_CLICK_ACTION_BOOKMARK;
-        case presentation::ClickAction_DOCUMENT:         return STR_CLICK_ACTION_DOCUMENT;
-        case presentation::ClickAction_PROGRAM:          return STR_CLICK_ACTION_PROGRAM;
-        case presentation::ClickAction_MACRO:            return STR_CLICK_ACTION_MACRO;
-        case presentation::ClickAction_SOUND:            return STR_CLICK_ACTION_SOUND;
-        case presentation::ClickAction_VERB:             return STR_CLICK_ACTION_VERB;
-        case presentation::ClickAction_STOPPRESENTATION: return STR_CLICK_ACTION_STOPPRESENTATION;
-        default: OSL_FAIL( "No StringResource for ClickAction available!" );
-    }
-    return {};
+    auto nIndex = static_cast<size_t>(eCA);
+    assert(nIndex < SAL_N_ELEMENTS(aClickActionResIds) && "ClickAction out of range");
+    return aClickActionResIds[nIndex];
 }
 
 class SdUnoForbiddenCharsTable : public SvxUnoForbiddenCharsTable,
@@ -425,7 +439,8 @@ constexpr auto constTransitionSubTypeToString = mapEnumToString<sal_Int16>({
     { animations::TransitionSubType::FANOUTHORIZONTAL, "FanOutHorizontal"},
     { animations::TransitionSubType::CORNERSIN, "CornersIn"},
     { animations::TransitionSubType::HEART, "Heart"},
-    { animations::TransitionSubType::ROTATEIN, "RotateIn"}
+    { animations::TransitionSubType::ROTATEIN, "RotateIn"},
+    { animations::TransitionSubType::AIRPLANE, "Airplane"}
 });
 
 constexpr auto constAnimationNodeTypeToString = mapEnumToString<sal_Int16>({
@@ -2388,15 +2403,21 @@ uno::Reference< container::XNameContainer > SAL_CALL SdXImpressDocument::getCust
     return xCustomPres;
 }
 
-// XPresentationSupplier
-uno::Reference< presentation::XPresentation > SAL_CALL SdXImpressDocument::getPresentation()
+// XPresentationSupplier and getter for concrete SlideShow
+
+rtl::Reference<sd::SlideShow> SdXImpressDocument::getSlideShow()
 {
     ::SolarMutexGuard aGuard;
 
     if( nullptr == mpDoc )
         throw lang::DisposedException();
 
-    return mpDoc->getPresentation();
+    return mpDoc->getSlideShow();
+}
+
+uno::Reference<presentation::XPresentation> SAL_CALL SdXImpressDocument::getPresentation()
+{
+    return getSlideShow();
 }
 
 // XHandoutMasterSupplier
@@ -3284,7 +3305,7 @@ static void ImplPDFExportShapeInteraction( const uno::Reference< drawing::XShape
             }
         }
     }
-    else
+    // a group has its own click action too
     {
         uno::Reference< beans::XPropertySet > xShapePropSet( xShape, uno::UNO_QUERY );
         if( xShapePropSet.is() )
@@ -3297,19 +3318,19 @@ static void ImplPDFExportShapeInteraction( const uno::Reference< drawing::XShape
             awt::Size   aShapeSize( xShape->getSize() );
             ::tools::Rectangle   aLinkRect( Point( aShapePos.X, aShapePos.Y ), Size( aShapeSize.Width, aShapeSize.Height ) );
 
+            OUString title;
+            xShapePropSet->getPropertyValue(u"Title"_ustr) >>= title;
+            OUString description;
+            xShapePropSet->getPropertyValue(u"Description"_ustr) >>= description;
+            OUString const altText(title.isEmpty()
+                ? description
+                : description.isEmpty()
+                    ? title
+                    : OUString::Concat(title) + OUString::Concat("\n") + OUString::Concat(description));
+
             // Handle linked videos.
             if (xShape->getShapeType() == "com.sun.star.drawing.MediaShape" || xShape->getShapeType() == "com.sun.star.presentation.MediaShape")
             {
-                OUString title;
-                xShapePropSet->getPropertyValue(u"Title"_ustr) >>= title;
-                OUString description;
-                xShapePropSet->getPropertyValue(u"Description"_ustr) >>= description;
-                OUString const altText(title.isEmpty()
-                    ? description
-                    : description.isEmpty()
-                        ? title
-                        : OUString::Concat(title) + OUString::Concat("\n") + OUString::Concat(description));
-
                 OUString aMediaURL;
                 xShapePropSet->getPropertyValue(u"MediaURL"_ustr) >>= aMediaURL;
                 if (!aMediaURL.isEmpty())
@@ -3332,21 +3353,26 @@ static void ImplPDFExportShapeInteraction( const uno::Reference< drawing::XShape
             uno::Any aAny( xShapePropSet->getPropertyValue( u"OnClick"_ustr ) );
             if ( aAny >>= eCa )
             {
-                OUString const actionName(SdResId(SdTPAction::GetClickActionSdResId(eCa)));
+                // the link describes itself with the shape's alternative text, else with the action
+                OUString const linkText(altText.isEmpty()
+                    ? SdResId(SdTPAction::GetClickActionSdResId(eCa))
+                    : altText);
+                // the link is tagged with the shape
+                SdrObject const*const pLinkObj(SdrObject::getSdrObjectFromXShape(xShape));
                 switch ( eCa )
                 {
                     case presentation::ClickAction_LASTPAGE :
                     {
                         sal_Int32 nCount = rDoc.GetSdPageCount( PageKind::Standard );
                         sal_Int32 nDestId = rPDFExtOutDevData.CreateDest( aPageRect, nCount - 1, vcl::pdf::PDFWriter::DestAreaType::FitRectangle );
-                        sal_Int32 nLinkId = rPDFExtOutDevData.CreateLink(aLinkRect, actionName);
+                        sal_Int32 nLinkId = rPDFExtOutDevData.CreateLink(aLinkRect, linkText, -1, pLinkObj);
                         rPDFExtOutDevData.SetLinkDest( nLinkId, nDestId );
                     }
                     break;
                     case presentation::ClickAction_FIRSTPAGE :
                     {
                         sal_Int32 nDestId = rPDFExtOutDevData.CreateDest( aPageRect, 0, vcl::pdf::PDFWriter::DestAreaType::FitRectangle );
-                        sal_Int32 nLinkId = rPDFExtOutDevData.CreateLink(aLinkRect, actionName);
+                        sal_Int32 nLinkId = rPDFExtOutDevData.CreateLink(aLinkRect, linkText, -1, pLinkObj);
                         rPDFExtOutDevData.SetLinkDest( nLinkId, nDestId );
                     }
                     break;
@@ -3356,7 +3382,7 @@ static void ImplPDFExportShapeInteraction( const uno::Reference< drawing::XShape
                         if ( nDestPage )
                             nDestPage--;
                         sal_Int32 nDestId = rPDFExtOutDevData.CreateDest( aPageRect, nDestPage, vcl::pdf::PDFWriter::DestAreaType::FitRectangle );
-                        sal_Int32 nLinkId = rPDFExtOutDevData.CreateLink(aLinkRect, actionName);
+                        sal_Int32 nLinkId = rPDFExtOutDevData.CreateLink(aLinkRect, linkText, -1, pLinkObj);
                         rPDFExtOutDevData.SetLinkDest( nLinkId, nDestId );
                     }
                     break;
@@ -3367,7 +3393,7 @@ static void ImplPDFExportShapeInteraction( const uno::Reference< drawing::XShape
                         if ( nDestPage > nLastPage )
                             nDestPage = nLastPage;
                         sal_Int32 nDestId = rPDFExtOutDevData.CreateDest( aPageRect, nDestPage, vcl::pdf::PDFWriter::DestAreaType::FitRectangle );
-                        sal_Int32 nLinkId = rPDFExtOutDevData.CreateLink(aLinkRect, actionName);
+                        sal_Int32 nLinkId = rPDFExtOutDevData.CreateLink(aLinkRect, linkText, -1, pLinkObj);
                         rPDFExtOutDevData.SetLinkDest( nLinkId, nDestId );
                     }
                     break;
@@ -3385,7 +3411,7 @@ static void ImplPDFExportShapeInteraction( const uno::Reference< drawing::XShape
                                 case presentation::ClickAction_DOCUMENT :
                                 case presentation::ClickAction_PROGRAM :
                                 {
-                                    sal_Int32 nLinkId = rPDFExtOutDevData.CreateLink(aLinkRect, actionName);
+                                    sal_Int32 nLinkId = rPDFExtOutDevData.CreateLink(aLinkRect, linkText, -1, pLinkObj);
                                     rPDFExtOutDevData.SetLinkURL( nLinkId, aBookmark );
                                 }
                                 break;
@@ -3395,7 +3421,7 @@ static void ImplPDFExportShapeInteraction( const uno::Reference< drawing::XShape
                                     if ( nPage != -1 )
                                     {
                                         sal_Int32 nDestId = rPDFExtOutDevData.CreateDest( aPageRect, nPage, vcl::pdf::PDFWriter::DestAreaType::FitRectangle );
-                                        sal_Int32 nLinkId = rPDFExtOutDevData.CreateLink(aLinkRect, actionName);
+                                        sal_Int32 nLinkId = rPDFExtOutDevData.CreateLink(aLinkRect, linkText, -1, pLinkObj);
                                         rPDFExtOutDevData.SetLinkDest( nLinkId, nDestId );
                                     }
                                 }
@@ -3539,7 +3565,8 @@ void SAL_CALL SdXImpressDocument::render( sal_Int32 nRenderer, const uno::Any& r
 
     if (pPDFExtOutDevData)
     {
-        css::lang::Locale const docLocale(Application::GetSettings().GetLanguageTag().getLocale());
+        css::lang::Locale const docLocale(
+            LanguageTag(mpDoc->GetLanguage(EE_CHAR_LANGUAGE)).getLocale());
         pPDFExtOutDevData->SetDocumentLocale(docLocale);
     }
 
@@ -4266,6 +4293,11 @@ void SdXImpressDocument::getPostIts(::tools::JsonWriter& rJsonWriter)
             rJsonWriter.put("id", nID);
             rJsonWriter.put("author", xAnnotation->getAuthor());
             rJsonWriter.put("dateTime", utl::toISO8601(xAnnotation->getDateTime()));
+            // The moment the annotation was written in UTC, when it is known. dateTime beside it
+            // is the author's wall clock with no zone.
+            const util::DateTime aDateTimeUTC = xAnnotation->getDateTimeUTC();
+            if (aDateTimeUTC.Year != 0)
+                rJsonWriter.put("dateTimeUtc", DateTimeToOString(DateTime(aDateTimeUTC)));
             uno::Reference<text::XText> xText(xAnnotation->getTextRange());
             rJsonWriter.put("text", xText->getString());
             rJsonWriter.put("parthash", pPage->GetUniqueID());
@@ -4923,14 +4955,13 @@ OString SdXImpressDocument::getPresentationInfo(bool bAllyState) const
                         sal_Int32 nTransitionSubtype = 0;
                         pSlide->getPropertyValue("TransitionSubtype") >>= nTransitionSubtype;
 
-                        auto iteratorSubType = constTransitionSubTypeToString.find(nTransitionSubtype);
-                        if (iteratorSubType != constTransitionSubTypeToString.end())
+                        if (nTransitionSubtype != animations::TransitionSubType::DEFAULT)
                         {
-                            aJsonWriter.put("transitionSubtype", iteratorSubType->second);
-                        }
-                        else
-                        {
-                            SAL_WARN("sd", "Transition sub-type unknown: " << nTransitionSubtype);
+                            auto iteratorSubType = constTransitionSubTypeToString.find(nTransitionSubtype);
+                            if (iteratorSubType != constTransitionSubTypeToString.end())
+                                aJsonWriter.put("transitionSubtype", iteratorSubType->second);
+                            else
+                                SAL_WARN("sd", "Transition sub-type unknown: " << nTransitionSubtype);
                         }
 
                         if (bAllyState)

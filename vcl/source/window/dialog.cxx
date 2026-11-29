@@ -121,13 +121,6 @@ static bool ImplIsMnemonicCtrl( vcl::Window* pWindow )
     return false;
 }
 
-void ImplHideSplash()
-{
-    ImplSVData* pSVData = ImplGetSVData();
-    if( pSVData->mpIntroWindow )
-            pSVData->mpIntroWindow->Hide();
-}
-
 vcl::Window * nextLogicalChildOfParent(const vcl::Window *pTopLevel, const vcl::Window *pChild)
 {
     const vcl::Window *pLastChild = pChild;
@@ -1479,7 +1472,7 @@ vcl::Window* Dialog::get_widget_for_response(int response)
         for (vcl::Window* pChild = mpActionArea->GetWindow(GetWindowType::FirstChild); pChild;
              pChild = pChild->GetWindow(GetWindowType::Next))
         {
-            if (aResponses.find(pChild) != aResponses.end())
+            if (aResponses.contains(pChild))
                 continue;
             switch (pChild->GetType())
             {
@@ -1518,7 +1511,7 @@ int Dialog::get_default_response() const
         for (vcl::Window* pChild = mpActionArea->GetWindow(GetWindowType::FirstChild); pChild;
              pChild = pChild->GetWindow(GetWindowType::Next))
         {
-            if (aResponses.find(pChild) != aResponses.end())
+            if (aResponses.contains(pChild))
                 continue;
             switch (pChild->GetType())
             {
@@ -1558,7 +1551,7 @@ void Dialog::set_default_response(int response)
         for (vcl::Window* pChild = mpActionArea->GetWindow(GetWindowType::FirstChild); pChild;
              pChild = pChild->GetWindow(GetWindowType::Next))
         {
-            if (aResponses.find(pChild) != aResponses.end())
+            if (aResponses.contains(pChild))
                 continue;
             switch (pChild->GetType())
             {

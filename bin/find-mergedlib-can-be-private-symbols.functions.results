@@ -1787,7 +1787,6 @@ OutlinerView::Indent(short)
 OutputDevice::AddFontSubstitute(rtl::OUString const&, rtl::OUString const&, AddFontSubstituteFlags)
 OutputDevice::AddHatchActions(tools::PolyPolygon const&, Hatch const&, GDIMetaFile&)
 OutputDevice::BeginFontSubstitution()
-OutputDevice::CreateBitmapSurface(BitmapSystemData const&, Size const&) const
 OutputDevice::CreateSurface(int, int, int, int) const
 OutputDevice::CreateSurface(std::shared_ptr<_cairo_surface> const&) const
 OutputDevice::CreateUnoGraphicsList()
@@ -16489,7 +16488,6 @@ vcl::unotools::colorToDoubleSequence(Color const&, com::sun::star::uno::Referenc
 vcl::unotools::doubleSequenceToColor(com::sun::star::uno::Sequence<double> const&, com::sun::star::uno::Reference<com::sun::star::rendering::XColorSpace> const&)
 vcl::unotools::pointFromB2DPoint(basegfx::B2DPoint const&)
 vcl::unotools::pointFromB2IPoint(basegfx::B2IPoint const&)
-vcl::unotools::pointFromIntegerPoint2D(com::sun::star::geometry::IntegerPoint2D const&)
 vcl::unotools::rectangleFromB2IRectangle(basegfx::B2IRange const&)
 vcl::unotools::rectangleFromIntegerRectangle2D(com::sun::star::geometry::IntegerRectangle2D const&)
 vcl::unotools::size2DFromSize(Size const&)

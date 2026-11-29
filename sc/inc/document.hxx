@@ -134,6 +134,7 @@ class SfxBindings;
 class SfxPoolItem;
 class SfxItemPool;
 class SfxPrinter;
+class JobSetup;
 class SfxStyleSheetBase;
 class SvMemoryStream;
 class SvStream;
@@ -425,6 +426,8 @@ private:
     std::unique_ptr<ScNoteEditEngine>   mpNoteEngine;                   // uses pEditPool from xPoolHelper
     ScDocShell*     mpShell;
     VclPtr<SfxPrinter>  mpPrinter;
+    // tdf#42673 - printer job setup settings from the file
+    std::unique_ptr<JobSetup> mpPendingJobSetup;
     VclPtr<VirtualDevice> mpVirtualDevice_100th_mm;
     std::unique_ptr<ScDrawLayer> mpDrawLayer;           // SdrModel
     rtl::Reference<XColorList> pColorList;
@@ -528,7 +531,6 @@ private:
     sal_uInt64              nXMLImportedFormulaCount;       // progress count during XML import
     sal_uInt16              nInterpretLevel;                // >0 if in interpreter
     sal_uInt16              nMacroInterpretLevel;           // >0 if macro in interpreter
-    sal_uInt16              nCallableInterpretLevel = 0;    // depth of nested callable (LAMBDA) evaluation
     sal_uInt16              nInterpreterTableOpLevel;       // >0 if in interpreter TableOp
 
     ScDocumentThreadSpecific maNonThreaded;
@@ -961,6 +963,14 @@ public:
         without creating the mapper, so it stays cheap for documents that have
         none. */
     SC_DLLPUBLIC bool HasDataProviderMappings() const;
+
+    /** True when the document holds a database range that imports from a data source again each
+        time its refresh delay runs out. */
+    bool HasRefreshingDBImport() const;
+
+    /** True when a pivot table takes its data from a database document named by URL rather than
+        from a registered data source. */
+    bool HasDataPilotDatabaseLink() const;
 
     /** True when the document holds anything that fetches content from outside
         the document and so needs the user to agree before it updates. */
@@ -1834,7 +1844,7 @@ public:
 
     SC_DLLPUBLIC void            DeleteAreaTab(SCCOL nCol1, SCROW nRow1, SCCOL nCol2, SCROW nRow2,
                                                SCTAB nTab, InsertDeleteFlags nDelFlag);
-    void                         DeleteAreaTab(const ScRange& rRange, InsertDeleteFlags nDelFlag);
+    SC_DLLPUBLIC void            DeleteAreaTab(const ScRange& rRange, InsertDeleteFlags nDelFlag);
 
     SC_DLLPUBLIC void            CopyToClip( const ScClipParam& rClipParam, ScDocument* pClipDoc,
                                              const ScMarkData* pMarks, bool bKeepScenarioFlags,
@@ -2402,6 +2412,10 @@ public:
 
     SfxPrinter*                 GetPrinter( bool bCreateIfNotExist = true );
     void                        SetPrinter( VclPtr<SfxPrinter> const & pNewPrinter );
+    /// tdf#42673 - remember the printer settings from the file until the printer is really needed
+    void SetPendingJobSetup(const JobSetup& rJobSetup);
+    const JobSetup* GetPendingJobSetup() const { return mpPendingJobSetup.get(); }
+
     VirtualDevice*              GetVirtualDevice_100th_mm();
     SC_DLLPUBLIC OutputDevice*  GetRefDevice(bool bForceVirtDev = false); // WYSIWYG: Printer, otherwise VirtualDevice...
 
@@ -2688,17 +2702,6 @@ public:
                                 if ( nMacroInterpretLevel )
                                     nMacroInterpretLevel--;
                             }
-    sal_uInt16 GetCallableInterpretLevel() const { return nCallableInterpretLevel; }
-    void IncCallableInterpretLevel()
-    {
-        if (nCallableInterpretLevel < USHRT_MAX)
-            nCallableInterpretLevel++;
-    }
-    void DecCallableInterpretLevel()
-    {
-        if (nCallableInterpretLevel)
-            nCallableInterpretLevel--;
-    }
     bool                IsInInterpreterTableOp() const { return nInterpreterTableOpLevel != 0; }
     void                IncInterpreterTableOpLevel()
                             {

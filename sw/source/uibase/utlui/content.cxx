@@ -61,6 +61,7 @@
 #include <navicfg.hxx>
 #include <edtwin.hxx>
 #include <doc.hxx>
+#include <charformats.hxx>
 #include <IDocumentSettingAccess.hxx>
 #include <IDocumentDrawModelAccess.hxx>
 #include <IDocumentOutlineNodes.hxx>
@@ -1486,7 +1487,19 @@ SwContentTree::SwContentTree(std::unique_ptr<weld::TreeView> xTreeView, SwNaviga
     m_xTreeView->connect_drag_begin(LINK(this, SwContentTree, DragBeginHdl));
     m_xTreeView->connect_mouse_move(LINK(this, SwContentTree, MouseMoveHdl));
     m_xTreeView->connect_mouse_press(LINK(this, SwContentTree, MousePressHdl));
-    m_xTreeView->set_column_editables({true});
+
+    // tdf#166730 Workaround for gtk tree view edit behavior.
+    //
+    // Unfortunately, gtk uses double-click on an editable label to start editing,
+    // rather than the slow click used by other toolkits. Effectively, gtk is
+    // forcing applications to choose either editing or activation, but we want both.
+    //
+    // Disable column editing under gtk. This preserves double-click activate. Users
+    // can still edit labels via the context menu. The most common navigator action
+    // is double-clicking on items to navigate to them, so it's important to preserve
+    // this use, even if at the cost of making editing slightly less convenient.
+    m_xTreeView->set_column_editables({ Application::GetToolkit() != Toolkit::Gtk });
+
     m_xTreeView->connect_editing(LINK(this, SwContentTree, EditingEntryHdl),
                                  LINK(this, SwContentTree, EditedEntryHdl));
 
@@ -3007,11 +3020,17 @@ bool SwContentTree::RequestingChildren(const weld::TreeIter& rParent)
                     }
                 }
 
+                // tdf#173801 Prevent Navigator loop with groupshape in footer
+                if (vMemberIndexes == vNoParentYetFoundForMemberIndexes)
+                    break;
+
                 vMemberIndexes = std::move(vNoParentYetFoundForMemberIndexes);
             }
         }
         else
             InsertContent(rParent);
+
+        m_xTreeView->set_children_on_demand(rParent, false);
 
         return nCount != 0;
     }
@@ -3109,8 +3128,7 @@ void SwContentTree::Expand(const weld::TreeIter& rParent,
             std::map< void*, bool > aCurrOutLineNodeMap;
 
             SwWrtShell* pShell = GetWrtShell();
-            bool bParentHasChild = RequestingChildren(rParent);
-            if (bParentHasChild)
+            if (RequestingChildren(rParent))
             {
                 std::unique_ptr<weld::TreeIter> xChild(m_xTreeView->make_iterator(&rParent));
                 bool bChild = m_xTreeView->iter_next(*xChild);
@@ -3126,10 +3144,8 @@ void SwContentTree::Expand(const weld::TreeIter& rParent,
                         if( iter != mOutLineNodeMap.end() && mOutLineNodeMap[key])
                         {
                             aCurrOutLineNodeMap[key] = true;
-                            RequestingChildren(*xChild);
                             if (pNodesToExpand)
                                 pNodesToExpand->emplace_back(m_xTreeView->make_iterator(xChild.get()));
-                            m_xTreeView->set_children_on_demand(*xChild, false);
                         }
                     }
                     bChild = m_xTreeView->iter_next(*xChild);
@@ -3174,8 +3190,6 @@ void SwContentTree::Expand(const weld::TreeIter& rParent,
                             if (pNodesToExpand)
                                 pNodesToExpand->emplace_back(
                                     m_xTreeView->make_iterator(xChild.get()));
-                            RequestingChildren(*xChild);
-                            m_xTreeView->set_children_on_demand(*xChild, false);
                         }
                     }
                 }
@@ -3215,8 +3229,6 @@ void SwContentTree::Expand(const weld::TreeIter& rParent,
                         {
                             if (pNodesToExpand)
                                 pNodesToExpand->emplace_back(m_xTreeView->make_iterator(xChild.get()));
-                            RequestingChildren(*xChild);
-                            m_xTreeView->set_children_on_demand(*xChild, false);
                         }
                     }
                 }
@@ -3256,8 +3268,6 @@ void SwContentTree::Expand(const weld::TreeIter& rParent,
                         {
                             if (pNodesToExpand)
                                 pNodesToExpand->emplace_back(m_xTreeView->make_iterator(xChild.get()));
-                            RequestingChildren(*xChild);
-                            m_xTreeView->set_children_on_demand(*xChild, false);
                         }
                     }
                 }
@@ -3296,7 +3306,6 @@ void SwContentTree::Expand(const weld::TreeIter& rParent,
                             if (pNodesToExpand)
                                 pNodesToExpand->emplace_back(
                                             m_xTreeView->make_iterator(xChild.get()));
-                            // RequestingChildren(*xChild);
                         }
                     }
                 }
@@ -3644,7 +3653,6 @@ IMPL_LINK_NOARG(SwContentTree, AsyncContentDoubleClickHdl, void*, void)
         if (lcl_IsContentType(*xEntry, *m_xTreeView) && !m_xTreeView->iter_has_child(*xEntry))
         {
             RequestingChildren(*xEntry);
-            m_xTreeView->set_children_on_demand(*xEntry, false);
         }
         else if (!lcl_IsContentType(*xEntry, *m_xTreeView) && (State::HIDDEN != m_eState))
         {
@@ -3858,7 +3866,14 @@ void SwContentTree::Display( bool bActive )
                 {
                     // fill contents of to-be expanded entries while frozen
                     Expand(*xEntry, &aNodesToExpand);
-                    m_xTreeView->set_children_on_demand(*xEntry, false);
+                }
+                else
+                {
+                    // This is a workaround to avoid the following gtk assert
+                    // Gtk:ERROR:../../../gtk/gtktreestore.c:597:gtk_tree_store_get_path: assertion failed: (G_NODE (iter->user_data)->parent != NULL)
+                    // Bail out! Gtk:ERROR:../../../gtk/gtktreestore.c:597:gtk_tree_store_get_path: assertion failed: (G_NODE (iter->user_data)->parent != NULL)
+                    // This defeats the supposed purpose of using children on demand to make loading the tree less time consuming.
+                    RequestingChildren(*xEntry);
                 }
             }
 
@@ -3897,7 +3912,6 @@ void SwContentTree::Display( bool bActive )
             {
                 // fill contents of to-be expanded entries while frozen
                 Expand(*xEntry, &aNodesToExpand);
-                m_xTreeView->set_children_on_demand(*xEntry, false);
             }
 
             m_xTreeView->set_sensitive(*xEntry, m_xTreeView->iter_has_child(*xEntry));
@@ -6686,10 +6700,40 @@ void SwContentTree::ExecuteContextMenuAction(const OUString& rSelectedPopupEntry
             EditEntry(*xFirst, EditEntryMode::RENAME);
         break;
         case 700:
+        {
+            bool bLockView = m_pActiveShell->IsViewLocked();
+            m_pActiveShell->LockView(true);
+
+            m_pActiveShell->Push();
+            m_pActiveShell->StartAction();
+            m_pActiveShell->KillPams();
+            m_pActiveShell->ClearMark();
+
+            SwCursor* pCursor = m_pActiveShell->getShellCursor(true);
+            const SwOutlineNodes& rOutlineNodes(m_pActiveShell->GetNodes().GetOutLineNds());
+
+            m_pActiveShell->EnterAddMode();
+            for (size_t nOutlineNodesSize = rOutlineNodes.size(), i = 0; i < nOutlineNodesSize; ++i)
             {
-                m_pActiveShell->GetView().GetViewFrame().GetDispatcher()->Execute(FN_OUTLINE_TO_CLIPBOARD);
-                break;
+                pCursor->GetMark()->Assign(*rOutlineNodes[i]);
+                m_pActiveShell->SttSelect();
+                SwNodeIndex aIdx(*rOutlineNodes[i]);
+                pCursor->GetPoint()->Assign(*SwNodes::GoNext(&aIdx));
+                m_pActiveShell->EndSelect();
             }
+            m_pActiveShell->LeaveAddMode();
+
+            m_pActiveShell->GetView().GetViewFrame().GetDispatcher()->Execute(SID_COPY);
+
+            m_pActiveShell->KillPams();
+            m_pActiveShell->EndAction();
+            m_pActiveShell->Pop(SwCursorShell::PopMode::DeleteCurrent);
+
+            if (!bLockView)
+                m_pActiveShell->LockView(false);
+
+            break;
+        }
         case 800:
             ExpandOrCollapseAll(*m_xTreeView, *xFirst);
             break;
@@ -7025,7 +7069,12 @@ void SwContentTree::EditEntry(const weld::TreeIter& rEntry, EditEntryMode nMode)
                             const_cast<SwSectionFormat*>(pSectionFormat), false);
             }
             else
-                nSlot = FN_EDIT_REGION;
+            {
+                SfxStringItem const aName(FN_EDIT_REGION, pCnt->GetName());
+                SfxPoolItem const* args[2] = { &aName, nullptr };
+                m_pActiveShell->GetView().GetViewFrame().
+                    GetDispatcher()->Execute(FN_EDIT_REGION, SfxCallMode::SYNCHRON, args);
+            }
         break;
 
         case ContentTypeId::URLFIELD:

@@ -80,7 +80,7 @@ SalSystem* ImplGetSalSystem()
 {
     ImplSVData* pSVData = ImplGetSVData();
     if( ! pSVData->mpSalSystem )
-        pSVData->mpSalSystem.reset( pSVData->mpDefInst->CreateSalSystem() );
+        pSVData->mpSalSystem = pSVData->mpDefInst->CreateSalSystem();
     return pSVData->mpSalSystem.get();
 }
 
@@ -94,6 +94,13 @@ void ImplDeInitSVData()
     pSVData->maCtrlData.maFieldUnitStrings.clear();
     pSVData->maCtrlData.maCleanUnitStrings.clear();
     pSVData->maPaperNames.clear();
+}
+
+void ImplHideSplash()
+{
+    ImplSVData* pSVData = ImplGetSVData();
+    if (pSVData->mpIntroWindow)
+        pSVData->mpIntroWindow->Hide();
 }
 
 namespace

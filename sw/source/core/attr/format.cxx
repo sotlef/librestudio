@@ -28,6 +28,7 @@
 #include <hints.hxx>
 #include <ndhints.hxx>
 #include <poolfmt.hxx>
+#include <libxml/xmlwriter.h>
 #include <o3tl/unit_conversion.hxx>
 #include <osl/diagnose.h>
 #include <sal/log.hxx>
@@ -119,8 +120,8 @@ SwFormat &SwFormat::operator=(const SwFormat& rFormat)
     if(GetRegisteredIn() != rFormat.GetRegisteredIn())
     {
         StartListeningToSameModifyAs(rFormat);
-        m_aSet.SetParent( GetRegisteredIn()
-            ? &rFormat.m_aSet
+        m_aSet.SetParent( rFormat.DerivedFrom()
+            ? &rFormat.DerivedFrom()->m_aSet
             : nullptr);
     }
 

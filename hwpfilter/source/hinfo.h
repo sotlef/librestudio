@@ -117,12 +117,14 @@ struct DocChainInfo
  */
 struct HWPSummary
 {
-    unsigned short    title[56];
-    unsigned short    subject[56];
-    unsigned short    author[56];
-    unsigned short    date[56];
-    unsigned short    keyword[2][56];
-    unsigned short    etc[3][56];
+    static constexpr size_t nFieldLength = 56;
+
+    unsigned short    title[nFieldLength];
+    unsigned short    subject[nFieldLength];
+    unsigned short    author[nFieldLength];
+    unsigned short    date[nFieldLength];
+    unsigned short    keyword[2][nFieldLength];
+    unsigned short    etc[3][nFieldLength];
 
     bool Read(HWPFile &);
 };
@@ -280,7 +282,9 @@ struct ParaShape
     int       index;                              /* 스타일의 인덱스를 저장 */
     hunit     left_margin;
     hunit     right_margin;
-    hunit     indent;
+    // signed unit, so it must be taken into account when read
+    // in ParaShape::Read
+    shunit    indent;
     hunit     lspacing;
     hunit     pspacing_prev;
     hunit     pspacing_next;

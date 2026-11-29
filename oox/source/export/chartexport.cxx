@@ -113,6 +113,8 @@
 
 #include <svl/numformat.hxx>
 #include <svl/numuno.hxx>
+#include <svx/xdef.hxx>
+#include <svx/xhatch.hxx>
 #include <comphelper/diagnose_ex.hxx>
 #include <sal/log.hxx>
 
@@ -1123,9 +1125,17 @@ void ChartExport::WriteChartObj( const Reference< XShape >& xShape, sal_Int32 nI
     if (xNamed.is())
         sName = xNamed->getName();
 
+    OUString sDescr, sTitle;
+    if (GetProperty(xShapeProps, u"Description"_ustr))
+        mAny >>= sDescr;
+    if (GetProperty(xShapeProps, u"Title"_ustr))
+        mAny >>= sTitle;
+
     pFS->startElementNS( mnXmlNamespace, XML_cNvPr,
                           XML_id,     OString::number(nID),
-                          XML_name,   sName);
+                          XML_name,   sName,
+                          XML_descr,  sax_fastparser::UseIf(sDescr, !sDescr.isEmpty()),
+                          XML_title,  sax_fastparser::UseIf(sTitle, !sTitle.isEmpty()));
 
     OUString sURL;
     if ( GetProperty( xShapeProps, u"URL"_ustr ) )
@@ -1771,89 +1781,47 @@ void ChartExport::exportData_chartex( [[maybe_unused]] const Reference< css::cha
 
                     if (!bExportedFromProperties && GetDocumentType() == DOCUMENT_XLSX)
                     {
-                        // Fallback: hard-coded formulas for charts not imported from chartex
-
-                        // _xlchart.v1.N is only valid when workbook.xml has a matching hidden
-                        // definedName. For new histograms, write the raw values-y range directly.
-                        if (eChartType == chart::TYPEID_HISTO)
+                        // The chart was created through the UI, so the data
+                        // sequences carry no dimension info. Write a category dimension and a
+                        // value dimension directly. A sequence whose ChartExFormula property is
+                        // set refers to its data through that workbook defined name; otherwise
+                        // we write the source range
+                        if (mxCategoriesValues.is())
                         {
-                            OUString aCellRange = xValueSeq.is() ? xValueSeq->getSourceRangeRepresentation() : OUString();
-                            aCellRange = parseFormula(aCellRange);
-
-                            pFS->startElement(FSNS(XML_cx, XML_numDim), XML_type, "val");
-
-                            pFS->startElement(FSNS(XML_cx, XML_f));
-                            pFS->writeEscaped(aCellRange);
-                            pFS->endElement(FSNS(XML_cx, XML_f));
-
-                            pFS->endElement(FSNS(XML_cx, XML_numDim));
-                        }
-                        else
-                        {
-                            sal_Int32 nSuffixVal = nSeriesIndex;
-
-                            if (eChartType ==  chart::TYPEID_SUNBURST ||
-                                eChartType == chart::TYPEID_TREEMAP)
+                            ChartDimInfo aCatInfo = getChartDimInfo(mxCategoriesValues);
+                            if (!aCatInfo.sFormula.isEmpty())
                             {
                                 pFS->startElement(FSNS(XML_cx, XML_strDim), XML_type, "cat");
                                 pFS->startElement(FSNS(XML_cx, XML_f));
-
-                                std::string sFormulaId = "_xlchart.v1.";
-                                sFormulaId.append(std::to_string(nSuffixVal));
-
-                                pFS->writeEscaped(sFormulaId);
-
+                                pFS->writeEscaped(aCatInfo.sFormula);
                                 pFS->endElement(FSNS(XML_cx, XML_f));
                                 pFS->endElement(FSNS(XML_cx, XML_strDim));
-
-                                ++nSuffixVal;
                             }
-
-                            // Set the ST_NumericDimensionType. For some (stupid?)
-                            // reason, MSO requires the value data for sunburst and
-                            // treemap to be type "size", while for most other chart
-                            // types it's of type "val".
-                            std::string sNumDimType;
-                            if (eChartType ==  chart::TYPEID_SUNBURST ||
-                                    eChartType == chart::TYPEID_TREEMAP)
-                            {
-                                sNumDimType = "size";
-                            }
-                            else
-                            {
-                                sNumDimType = "val";
-                            }
-
-                            pFS->startElement(FSNS(XML_cx, XML_numDim), XML_type,
-                                    sNumDimType.c_str());
-                            pFS->startElement(FSNS(XML_cx, XML_f));
-
-                            std::string sFormulaId;
-                            switch( eChartType )
-                            {
-                                case chart::TYPEID_BOXWHISKER:
-                                case chart::TYPEID_CLUSTEREDCOLUMN:
-                                case chart::TYPEID_PARETOLINE:
-                                case chart::TYPEID_SUNBURST:
-                                case chart::TYPEID_TREEMAP:
-                                case chart::TYPEID_WATERFALL:
-                                    sFormulaId = "_xlchart.v1.";
-                                    break;
-                                case chart::TYPEID_FUNNEL:
-                                    sFormulaId = "_xlchart.v2.";
-                                    break;
-                                case chart::TYPEID_REGIONMAP:
-                                    sFormulaId = "_xlchart.v5.";
-                                    break;
-                                default:
-                                    assert(false);
-                                    break;
-                            }
-                            sFormulaId.append(std::to_string(nSuffixVal));
-                            pFS->writeEscaped(sFormulaId);
-                            pFS->endElement(FSNS(XML_cx, XML_f));
-                            pFS->endElement(FSNS(XML_cx, XML_numDim));
                         }
+
+                        // Set the ST_NumericDimensionType. For some (stupid?)
+                        // reason, MSO requires the value data for sunburst and
+                        // treemap to be type "size", while for most other chart
+                        // types it's of type "val".
+                        const char* pNumDimType =
+                            (eChartType == chart::TYPEID_SUNBURST || eChartType == chart::TYPEID_TREEMAP) ?
+                            "size" : "val";
+
+                        OUString sValueFormula;
+                        if (xValueSeq.is())
+                        {
+                            ChartDimInfo aValueInfo = getChartDimInfo(xValueSeq);
+                            sValueFormula = aValueInfo.sFormula;
+                            if (sValueFormula.isEmpty())
+                                sValueFormula
+                                    = parseFormula(xValueSeq->getSourceRangeRepresentation());
+                        }
+
+                        pFS->startElement(FSNS(XML_cx, XML_numDim), XML_type, pNumDimType);
+                        pFS->startElement(FSNS(XML_cx, XML_f));
+                        pFS->writeEscaped(sValueFormula);
+                        pFS->endElement(FSNS(XML_cx, XML_f));
+                        pFS->endElement(FSNS(XML_cx, XML_numDim));
                     }
                     else if (GetDocumentType() != DOCUMENT_XLSX)
                     {    // PPTX, DOCX
@@ -1929,7 +1897,9 @@ void ChartExport::exportData_chartex( [[maybe_unused]] const Reference< css::cha
 
                                 pFS->startElement(FSNS(XML_cx, XML_f));
 
-                                Reference<chart2::data::XDataSequence> xSeq(aSeqCnt[0]->getValues());
+                                Reference<chart2::data::XDataSequence> xSeq(
+                                    aSeqCnt.hasElements() ? aSeqCnt[0]->getValues()
+                                                          : Reference<chart2::data::XDataSequence>());
                                 ChartDimInfo aInfo = getChartDimInfo(xSeq);
                                 if (aInfo.bHasInfo && !aInfo.sFormula.isEmpty()) {
                                     pFS->writeEscaped(aInfo.sFormula);
@@ -2003,7 +1973,9 @@ void ChartExport::exportData_chartex( [[maybe_unused]] const Reference< css::cha
                             pFS->startElement(FSNS(XML_cx, XML_f));
 
                             // Get the stored formula reference
-                            Reference<chart2::data::XDataSequence> xSeq(aSeqCnt[0]->getValues()); // TODO
+                            Reference<chart2::data::XDataSequence> xSeq( // TODO
+                                aSeqCnt.hasElements() ? aSeqCnt[0]->getValues()
+                                                      : Reference<chart2::data::XDataSequence>());
                             ChartDimInfo aInfo = getChartDimInfo(xSeq);
                             if (aInfo.bHasInfo && !aInfo.sFormula.isEmpty()) {
                                 pFS->writeEscaped(aInfo.sFormula);
@@ -2071,14 +2043,25 @@ OUString ChartExport::GetExternalDataPath() const
 void ChartExport::exportExternalData(bool bIsChartex)
 {
     if (bIsChartex) return; // TODO!!
-    // Embedded external data is grab bagged for docx file hence adding export part of
-    // external data for docx files only.
-    if(!mbLinkToExternalData || GetDocumentType() != DOCUMENT_DOCX)
+
+    // Only the DOCX and the PPTX export write the data file of a chart back, using GrabBag
+    if (!mbLinkToExternalData
+        || (GetDocumentType() != DOCUMENT_DOCX && GetDocumentType() != DOCUMENT_PPTX))
         return;
 
-    const OUString externalDataPath = GetExternalDataPath();
+    OUString externalDataPath = GetExternalDataPath();
     if(externalDataPath.isEmpty())
         return;
+
+    // The data file must have come with the document, and each data file can only have one link.
+    // The file may be written under another path, when its own path is taken already.
+    OUString aMediaType;
+    if (GetDocumentType() == DOCUMENT_PPTX)
+    {
+        externalDataPath = GetFB()->linkChartEmbedding(externalDataPath, aMediaType);
+        if (externalDataPath.isEmpty())
+            return;
+    }
 
     // Here adding external data entry to relationship.
     OUString relationPath = externalDataPath;
@@ -2093,9 +2076,18 @@ void ChartExport::exportExternalData(bool bIsChartex)
         }
     }
     FSHelperPtr pFS = GetFS();
-    OUString type = oox::getRelationship(Relationship::PACKAGE);
-    if (relationPath.endsWith(".bin"))
+    // A data file is either an OLE object or a spreadsheet package, tell apart based on
+    // media type, or if not know, a .bin file is taken to be an OLE object
+    const bool bIsOleObject
+        = aMediaType.isEmpty()
+              ? relationPath.endsWith(".bin")
+              : aMediaType == u"application/vnd.openxmlformats-officedocument.oleObject"_ustr;
+
+    OUString type;
+    if (bIsOleObject)
         type = oox::getRelationship(Relationship::OLEOBJECT);
+    else
+        type = oox::getRelationship(Relationship::PACKAGE);
 
     OUString sRelId = GetFB()->addRelation(pFS->getOutputStream(),
                     type,
@@ -3222,18 +3214,41 @@ void ChartExport::exportHatch( const Reference< XPropertySet >& xPropSet )
     if (!xPropSet.is())
         return;
 
-    if (GetProperty(xPropSet, u"FillHatchName"_ustr))
+    css::drawing::Hatch aHatch;
+    bool bHatchFound = false;
+
+    if (OUString aHatchName; GetProperty(xPropSet, u"FillHatchName"_ustr) && (mAny >>= aHatchName)
+                             && !aHatchName.isEmpty())
     {
-        OUString aHatchName;
-        mAny >>= aHatchName;
         uno::Reference< lang::XMultiServiceFactory > xFact( getModel(), uno::UNO_QUERY );
         uno::Reference< container::XNameAccess > xHatchTable( xFact->createInstance(u"com.sun.star.drawing.HatchTable"_ustr), uno::UNO_QUERY );
-        uno::Any rValue = xHatchTable->getByName(aHatchName);
-        css::drawing::Hatch aHatch;
-        rValue >>= aHatch;
-        WritePattFill(xPropSet, aHatch);
+        if (xHatchTable.is() && xHatchTable->hasByName(aHatchName))
+            bHatchFound = (xHatchTable->getByName(aHatchName) >>= aHatch);
     }
 
+    // tdf#116148: the fill style is a hatch, but there is no hatch to name: the
+    // drawing layer paints such a series with the item pool's default hatch.
+    // OOXML has no matching default - leaving the fill out makes PowerPoint
+    // apply its own, which is solid - so the effective hatch has to be written
+    // out explicitly.
+    if (!bHatchFound && GetProperty(xPropSet, u"FillHatch"_ustr))
+    {
+        // A property set that resolves the hatch itself knows better than the
+        // default below. chart2 does not expose the struct today, see the
+        // commented out PROP_FILL_HATCH in chart2/source/inc/FillProperties.hxx.
+        bHatchFound = (mAny >>= aHatch);
+    }
+
+    if (!bHatchFound)
+    {
+        // Same default the item pool hands out, see SdrItemPool in svx/source/svdraw/svdattr.cxx.
+        const XHatch aDefaultHatch{ COL_DEFAULT_SHAPE_STROKE };
+        aHatch.Style = aDefaultHatch.GetHatchStyle();
+        aHatch.Color = sal_Int32(aDefaultHatch.GetColor());
+        aHatch.Distance = aDefaultHatch.GetDistance();
+        aHatch.Angle = aDefaultHatch.GetAngle().get();
+    }
+    WritePattFill(xPropSet, aHatch);
 }
 
 void ChartExport::exportBitmapFill( const Reference< XPropertySet >& xPropSet )
@@ -6848,7 +6863,7 @@ void ChartExport::exportView3D()
         mAny >>= nRotationX;
         if(eChartType == chart::TYPEID_PIE)
         {
-            /* In OOXML we get value in 0..90 range for pie chart X rotation , whereas we expect it to be in -90..90 range,
+            /* In OOXML we get a value in the 0..90 range for pie chart X rotation, whereas we expect it to be in -90..90 range,
                so we convert that during import. It is modified in View3DConverter::convertFromModel()
                here we convert it back to 0..90 as we received in import */
             if( nRotationX < 0 )

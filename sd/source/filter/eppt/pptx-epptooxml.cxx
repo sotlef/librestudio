@@ -26,6 +26,11 @@
 #include "epptooxml.hxx"
 #include <oox/export/shapes.hxx>
 #include <svx/svdlayer.hxx>
+#include <svx/annotation/Annotation.hxx>
+#include <tools/Guid.hxx>
+#include <tools/datetime.hxx>
+#include <tools/datetimeutils.hxx>
+#include <o3tl/string_view.hxx>
 #include <xmloff/autolayout.hxx>
 #include <unokywds.hxx>
 #include <osl/file.hxx>
@@ -52,7 +57,6 @@
 #include <sal/log.hxx>
 #include <tools/UnitConversion.hxx>
 #include <tools/urlobj.hxx>
-#include <tools/datetime.hxx>
 #include <unotools/securityoptions.hxx>
 #include <com/sun/star/animations/TransitionType.hpp>
 #include <com/sun/star/animations/TransitionSubType.hpp>
@@ -82,6 +86,7 @@
 
 #include <oox/export/utils.hxx>
 #include <oox/export/ThemeExport.hxx>
+#include <basegfx/numeric/ftools.hxx>
 #include <docmodel/theme/Theme.hxx>
 #include <ModelTraverser.hxx>
 
@@ -782,9 +787,25 @@ bool PowerPointExport::exportDocument()
                 oox::getRelationship(Relationship::THEME),
                 u"theme/theme1.xml");
 
+    // Take the attributes the model doesn't include the grabbag and export them in schema order
+    const comphelper::SequenceAsHashMap aStatedAttributes(
+        comphelper::SequenceAsHashMap(mXModel->getPropertyValue(u"InteropGrabBag"_ustr))
+            .getUnpackedValueOrDefault(u"OOXPresentationAttributes"_ustr,
+                                       uno::Sequence<beans::PropertyValue>()));
     auto pAttributes = presentationNamespaces(*this);
+    const auto addStatedAttribute = [&aStatedAttributes, &pAttributes](sal_Int32 nToken,
+                                                                       const OUString& rName)
+    {
+        bool bValue = false;
+        if (aStatedAttributes.getValue(rName) >>= bValue)
+            pAttributes->add(nToken, bValue ? "1" : "0");
+    };
+    addStatedAttribute(XML_showSpecialPlsOnTitleSld, u"showSpecialPlsOnTitleSld"_ustr);
+    addStatedAttribute(XML_strictFirstAndLastChars, u"strictFirstAndLastChars"_ustr);
     if (mbEmbedFonts)
         pAttributes->add(XML_embedTrueTypeFonts, "1");
+    addStatedAttribute(XML_saveSubsetFonts, u"saveSubsetFonts"_ustr);
+    addStatedAttribute(XML_autoCompressPictures, u"autoCompressPictures"_ustr);
     mPresentationFS->startElementNS(XML_p, XML_presentation, pAttributes);
 
     mXStatusIndicator = getStatusIndicator();
@@ -815,7 +836,11 @@ bool PowerPointExport::exportDocument()
 
     WriteAuthors();
 
+    WriteModernAuthors();
+
     WriteVBA();
+
+    exportChartEmbeddings();
 
     WriteModifyVerifier();
 
@@ -1450,6 +1475,9 @@ void PowerPointExport::WriteTransition(const FSHelperPtr& pFS)
     //p15
     const char* pPresetTransition = nullptr;
 
+    // p159
+    const char* pMorphOption = nullptr;
+
     if (!nPPTTransitionType)
     {
         switch (nTransitionType)
@@ -1495,6 +1523,11 @@ void PowerPointExport::WriteTransition(const FSHelperPtr& pFS)
                 pPresetTransition = "fallOver";
                 bOOXmlSpecificTransition = true;
                 break;
+            case animations::TransitionSubType::AIRPLANE: // Airplane
+                nTransition = XML_fade;
+                pPresetTransition = "airplane";
+                bOOXmlSpecificTransition = true;
+                break;
             case animations::TransitionSubType::CORNERSIN: // Inside turning cube
                 pInverted = "true";
                 [[fallthrough]];
@@ -1518,16 +1551,38 @@ void PowerPointExport::WriteTransition(const FSHelperPtr& pFS)
             }
             break;
         }
+        case animations::TransitionType::FADE:
+        {
+            switch (nTransitionSubtype)
+            {
+            case animations::TransitionSubType::MORPH:
+                pMorphOption = "byObject";
+                break;
+            case animations::TransitionSubType::MORPHBYWORD:
+                pMorphOption = "byWord";
+                break;
+            case animations::TransitionSubType::MORPHBYCHARACTER:
+                pMorphOption = "byChar";
+                break;
+            }
+            if (pMorphOption)
+            {
+                nTransition = XML_fade;
+                bOOXmlSpecificTransition = true;
+            }
+            break;
+        }
         }
     }
 
     AnimationSpeed animationSpeed = AnimationSpeed_MEDIUM;
     const char* speed = nullptr;
-    sal_Int32 advanceTiming = -1;
+    sal_Int32 advanceTiming = -1; // in milliseconds
     sal_Int32 changeType = 0;
 
     sal_Int32 nTransitionDuration = -1;
     bool isTransitionDurationSet = false;
+    bool isNonDefaultTransitionDurationSet = false;
 
     // try to use TransitionDuration instead of old Speed property
     if (ImplGetPropertyValue(mXPagePropSet, u"TransitionDuration"_ustr))
@@ -1553,6 +1608,8 @@ void PowerPointExport::WriteTransition(const FSHelperPtr& pFS)
                 speed = "med";
             }
 
+            isNonDefaultTransitionDurationSet
+                = fTransitionDuration != SdPage::DEFAULT_TRANSITION_DURATION;
             bool isStandardValue = nTransitionDuration == 500
                 || nTransitionDuration == 750
                 || nTransitionDuration == 1000;
@@ -1579,16 +1636,21 @@ void PowerPointExport::WriteTransition(const FSHelperPtr& pFS)
         }
     }
 
-    // check if we resolved what transition to export or time is set
-    if (!nPPTTransitionType && !bOOXmlSpecificTransition && !isTransitionDurationSet)
-        return;
-
     if (ImplGetPropertyValue(mXPagePropSet, u"Change"_ustr))
         mAny >>= changeType;
 
+    double fAdvanceSeconds = 0.0;
     // 1 means automatic, 2 half automatic - not sure what it means - at least I don't see it in UI
-    if (changeType == 1 && ImplGetPropertyValue(mXPagePropSet, u"Duration"_ustr))
-        mAny >>= advanceTiming;
+    if (changeType == 1 && ImplGetPropertyValue(mXPagePropSet, u"HighResDuration"_ustr)
+        && (mAny >>= fAdvanceSeconds))
+        advanceTiming = basegfx::fround(fAdvanceSeconds * 1000.0);
+
+    // check if we resolved what transition to export, or a time or a sound is set
+    if (!nPPTTransitionType && !bOOXmlSpecificTransition && !isNonDefaultTransitionDurationSet
+        && advanceTiming == -1 && sSoundRelId.isEmpty())
+    {
+        return;
+    }
 
     if (!bOOXmlSpecificTransition)
     {
@@ -1689,18 +1751,32 @@ void PowerPointExport::WriteTransition(const FSHelperPtr& pFS)
     }
 
     bool isAdvanceTimingSet = advanceTiming != -1;
-    if (nTransition14 || pPresetTransition || isTransitionDurationSet)
+    bool bAlternateContent
+        = nTransition14 || pPresetTransition || pMorphOption || isTransitionDurationSet;
+    if (bAlternateContent)
     {
-        const char* pRequiresNS = (nTransition14 || isTransitionDurationSet) ? "p14" : "p15";
+        // p15:prstTrans needs p15 and p159:morph needs p159, even if p14:dur is also written.
+        const char* pRequiresNS = "p14";
+        if (pMorphOption)
+            pRequiresNS = "p159";
+        else if (!nTransition14 && pPresetTransition)
+            pRequiresNS = "p15";
 
         pFS->startElement(FSNS(XML_mc, XML_AlternateContent));
-        pFS->startElement(FSNS(XML_mc, XML_Choice), XML_Requires, pRequiresNS);
+        if (pMorphOption)
+        {
+            // The slide root does not declare p159, so the choice that needs it declares it.
+            pFS->startElement(FSNS(XML_mc, XML_Choice), FSNS(XML_xmlns, XML_p159),
+                              getNamespaceURL(OOX_NS(p159)), XML_Requires, pRequiresNS);
+        }
+        else
+            pFS->startElement(FSNS(XML_mc, XML_Choice), XML_Requires, pRequiresNS);
 
         if(isTransitionDurationSet && isAdvanceTimingSet)
         {
             pFS->startElementNS(XML_p, XML_transition,
                 XML_spd, speed,
-                XML_advTm, OString::number(advanceTiming * 1000),
+                XML_advTm, OString::number(advanceTiming),
                 FSNS(XML_p14, XML_dur), OString::number(nTransitionDuration));
         }
         else if(isTransitionDurationSet)
@@ -1713,7 +1789,7 @@ void PowerPointExport::WriteTransition(const FSHelperPtr& pFS)
         {
             pFS->startElementNS(XML_p, XML_transition,
                 XML_spd, speed,
-                XML_advTm, OString::number(advanceTiming * 1000));
+                XML_advTm, OString::number(advanceTiming));
         }
         else
         {
@@ -1731,6 +1807,10 @@ void PowerPointExport::WriteTransition(const FSHelperPtr& pFS)
         {
             pFS->singleElementNS(XML_p15, XML_prstTrans,
                 XML_prst, pPresetTransition);
+        }
+        else if (pMorphOption)
+        {
+            pFS->singleElementNS(XML_p159, XML_morph, XML_option, pMorphOption);
         }
         else if (isTransitionDurationSet && nTransition)
         {
@@ -1752,7 +1832,7 @@ void PowerPointExport::WriteTransition(const FSHelperPtr& pFS)
 
     pFS->startElementNS(XML_p, XML_transition,
         XML_spd, speed,
-        XML_advTm, sax_fastparser::UseIf(OString::number(advanceTiming * 1000), isAdvanceTimingSet));
+        XML_advTm, sax_fastparser::UseIf(OString::number(advanceTiming), isAdvanceTimingSet));
 
     if (nTransition)
     {
@@ -1768,7 +1848,7 @@ void PowerPointExport::WriteTransition(const FSHelperPtr& pFS)
 
     pFS->endElementNS(XML_p, XML_transition);
 
-    if (nTransition14 || pPresetTransition || isTransitionDurationSet)
+    if (bAlternateContent)
     {
         pFS->endElement(FSNS(XML_mc, XML_Fallback));
         pFS->endElement(FSNS(XML_mc, XML_AlternateContent));
@@ -1804,6 +1884,44 @@ void PowerPointExport::WriteAuthors()
     pFS->endDocument();
 }
 
+void PowerPointExport::WriteModernAuthors()
+{
+    if (maAuthors.empty())
+        return;
+
+    FSHelperPtr pFS = openFragmentStreamWithSerializer(
+        u"ppt/authors.xml"_ustr, u"application/vnd.ms-powerpoint.authors+xml"_ustr);
+    addRelation(mPresentationFS->getOutputStream(),
+                oox::getRelationship(Relationship::MODERNCOMMENTAUTHORS), u"authors.xml");
+
+    pFS->startElementNS(XML_p188, XML_authorLst,
+                        FSNS(XML_xmlns, XML_p188), getNamespaceURL(OOX_NS(p188)));
+
+    for (const AuthorsMap::value_type& i : maAuthors)
+    {
+        if (i.second.sGuid.isEmpty())
+            continue; // no comment referred to this author by the newer identifier
+        pFS->singleElementNS(XML_p188, XML_author,
+                             XML_id, i.second.sGuid,
+                             XML_name, i.first,
+                             XML_initials, i.second.sInitials);
+    }
+
+    pFS->endElementNS(XML_p188, XML_authorLst);
+    pFS->endDocument();
+}
+
+OUString PowerPointExport::GetAuthorGuid(const OUString& sAuthor, const OUString& sInitials)
+{
+    if (maAuthors.count(sAuthor) <= 0)
+        maAuthors.emplace(sAuthor, AuthorComments(maAuthors.size(), 0, sInitials));
+
+    AuthorComments& rAuthor = maAuthors[sAuthor];
+    if (rAuthor.sGuid.isEmpty())
+        rAuthor.sGuid = tools::Guid(tools::Guid::Generate).getOUString();
+    return rAuthor.sGuid;
+}
+
 sal_Int32 PowerPointExport::GetAuthorIdAndLastIndex(const OUString& sAuthor,
                                                     const OUString& sInitials,
                                                     sal_Int32& nLastIndex)
@@ -1835,8 +1953,8 @@ void PowerPointExport::WritePresentationProps()
     pFS->startElementNS(XML_p, XML_presentationPr, presentationPrNamespaces(*this));
 
     pFS->startElementNS(XML_p, XML_showPr, XML_loop, sax_fastparser::UseIf("1", bEndlessVal),
-                        XML_useTimings, sax_fastparser::UseIf("0", bChangeManually),
-                        XML_showNarration, "1");
+                        XML_showNarration, "1",
+                        XML_useTimings, sax_fastparser::UseIf("0", bChangeManually));
 
     Reference<drawing::XDrawPages> xDrawPages(mXModel->getDrawPages(), uno::UNO_SET_THROW);
     if (!sFirstPage.isEmpty())
@@ -1883,6 +2001,146 @@ void PowerPointExport::WritePresentationProps()
     pFS->endElementNS(XML_p, XML_presentationPr);
 
     pFS->endDocument();
+}
+
+namespace
+{
+/// The moment a threaded comment entry was written, which is what the created attribute holds. An
+/// entry that only ever had a wall clock has nothing better to offer than that. There is none
+/// when the entry has no date at all, or when personal information is left out of the file.
+std::optional<OUString> getModernCommentCreated(sdr::annotation::Annotation& rAnnotation,
+                                                bool bRemoveCommentAuthorDates)
+{
+    if (bRemoveCommentAuthorDates)
+        return std::nullopt;
+    const util::DateTime aDateTimeUTC = rAnnotation.getDateTimeUTC();
+    const util::DateTime aDate
+        = aDateTimeUTC.Year != 0 ? aDateTimeUTC : rAnnotation.getDateTime();
+    if (aDate.Year == 0)
+        return std::nullopt;
+    return DateTimeToOUString(::DateTime(aDate));
+}
+
+/// Writes the text of one threaded comment entry, a paragraph per line.
+void writeModernCommentText(const FSHelperPtr& pFS, std::u16string_view rText)
+{
+    pFS->startElementNS(XML_p188, XML_txBody);
+    pFS->singleElementNS(XML_a, XML_bodyPr);
+    pFS->singleElementNS(XML_a, XML_lstStyle);
+    sal_Int32 nIndex = 0;
+    do
+    {
+        const OUString aLine(o3tl::getToken(rText, 0, '\n', nIndex));
+        pFS->startElementNS(XML_a, XML_p);
+        pFS->startElementNS(XML_a, XML_r);
+        pFS->startElementNS(XML_a, XML_t);
+        pFS->writeEscaped(aLine);
+        pFS->endElementNS(XML_a, XML_t);
+        pFS->endElementNS(XML_a, XML_r);
+        pFS->endElementNS(XML_a, XML_p);
+    }
+    while (nIndex >= 0);
+    pFS->endElementNS(XML_p188, XML_txBody);
+}
+}
+
+bool PowerPointExport::WriteModernComments(sal_uInt32 nPageNum)
+{
+    Reference<XAnnotationAccess> xAnnotationAccess(mXDrawPage, uno::UNO_QUERY);
+    if (!xAnnotationAccess.is())
+        return false;
+
+    std::vector<rtl::Reference<sdr::annotation::Annotation>> aAnnotations;
+    Reference<XAnnotationEnumeration> xEnumeration(
+        xAnnotationAccess->createAnnotationEnumeration());
+    while (xEnumeration->hasMoreElements())
+    {
+        Reference<XAnnotation> xAnnotation(xEnumeration->nextElement());
+        rtl::Reference<sdr::annotation::Annotation> xImpl(
+            dynamic_cast<sdr::annotation::Annotation*>(xAnnotation.get()));
+        if (xImpl.is())
+            aAnnotations.push_back(xImpl);
+    }
+
+    if (aAnnotations.empty())
+        return false;
+
+    const bool bRemoveCommentAuthorDates
+        = SvtSecurityOptions::IsOptionSet(SvtSecurityOptions::EOption::DocWarnRemovePersonalInfo)
+          && !SvtSecurityOptions::IsOptionSet(
+                 SvtSecurityOptions::EOption::DocWarnKeepNoteAuthorDateInfo);
+
+    FSHelperPtr pFS = openFragmentStreamWithSerializer(
+        "ppt/comments/modernComment_" + OUString::number(nPageNum + 1) + ".xml",
+        u"application/vnd.ms-powerpoint.comments+xml"_ustr);
+
+    pFS->startElementNS(XML_p188, XML_cmLst,
+                        FSNS(XML_xmlns, XML_a), getNamespaceURL(OOX_NS(dml)),
+                        FSNS(XML_xmlns, XML_p188), getNamespaceURL(OOX_NS(p188)));
+
+    // The initials of an entry's author, replaced by a number derived from the author's name
+    // when personal information is left out of the file, as the author's name is.
+    auto getInitials = [&](sdr::annotation::Annotation& rAnnotation) -> OUString {
+        if (bRemoveCommentAuthorDates)
+            return "A" + OUString::number(GetInfoID(rAnnotation.getAuthor()));
+        return rAnnotation.getInitials();
+    };
+
+    std::unordered_set<sal_uInt64> aIds;
+    for (auto const& xAnnotation : aAnnotations)
+        aIds.insert(xAnnotation->GetId());
+
+    for (auto const& xAnnotation : aAnnotations)
+    {
+        // A reply is written inside the entry it answers, so only the roots start one here. A
+        // reply whose root is no longer on the page has nothing to be written inside of, so it
+        // becomes a root of its own.
+        if (xAnnotation->GetParentId() != 0 && aIds.count(xAnnotation->GetParentId()))
+            continue;
+
+        const OUString aAuthor(
+            bRemoveCommentAuthorDates
+                ? "Author" + OUString::number(GetInfoID(xAnnotation->getAuthor()))
+                : xAnnotation->getAuthor());
+        pFS->startElementNS(XML_p188, XML_cm,
+                            XML_id, tools::Guid(tools::Guid::Generate).getOUString(),
+                            XML_authorId, GetAuthorGuid(aAuthor, getInitials(*xAnnotation)),
+                            XML_created,
+                            getModernCommentCreated(*xAnnotation, bRemoveCommentAuthorDates));
+
+        const sal_uInt64 nRootId = xAnnotation->GetId();
+        bool bAnyReply = false;
+        for (auto const& xReply : aAnnotations)
+        {
+            if (xReply->GetParentId() != nRootId)
+                continue;
+            if (!bAnyReply)
+            {
+                pFS->startElementNS(XML_p188, XML_replyLst);
+                bAnyReply = true;
+            }
+            const OUString aReplyAuthor(
+                bRemoveCommentAuthorDates
+                    ? "Author" + OUString::number(GetInfoID(xReply->getAuthor()))
+                    : xReply->getAuthor());
+            pFS->startElementNS(XML_p188, XML_reply,
+                                XML_id, tools::Guid(tools::Guid::Generate).getOUString(),
+                                XML_authorId, GetAuthorGuid(aReplyAuthor, getInitials(*xReply)),
+                                XML_created,
+                                getModernCommentCreated(*xReply, bRemoveCommentAuthorDates));
+            writeModernCommentText(pFS, xReply->GetText());
+            pFS->endElementNS(XML_p188, XML_reply);
+        }
+        if (bAnyReply)
+            pFS->endElementNS(XML_p188, XML_replyLst);
+
+        writeModernCommentText(pFS, xAnnotation->GetText());
+        pFS->endElementNS(XML_p188, XML_cm);
+    }
+
+    pFS->endElementNS(XML_p188, XML_cmLst);
+    pFS->endDocument();
+    return true;
 }
 
 bool PowerPointExport::WriteComments(sal_uInt32 nPageNum)
@@ -2145,6 +2403,15 @@ void PowerPointExport::ImplWriteSlide(sal_uInt32 nPageNum, sal_uInt32 nMasterNum
         addRelation(pFS->getOutputStream(),
                     oox::getRelationship(Relationship::COMMENTS),
                     Concat2View("../comments/comment" + OUString::number(nPageNum + 1) + ".xml"));
+
+    // The newer comment part goes out beside the older one: it is the only one with somewhere to
+    // put a reply and the moment a comment was written, while the older one is all a reader that
+    // predates it understands.
+    if (WriteModernComments(nPageNum))
+        addRelation(pFS->getOutputStream(),
+                    oox::getRelationship(Relationship::MODERNCOMMENTS),
+                    Concat2View("../comments/modernComment_" + OUString::number(nPageNum + 1)
+                                + ".xml"));
 
     SAL_INFO("sd.eppt", "----------------");
 }
@@ -3330,12 +3597,12 @@ void PowerPointExport::WriteNotesMaster()
         auto pTheme = std::make_shared<model::Theme>("Office Theme");
         pTheme->setColorSet(std::make_shared<model::ColorSet>(*pDefaultColorSet));
 
-        WriteTheme(mnMasterPages - static_cast<int>(mbHasCanvasPage), pTheme.get());
+        WriteTheme(mnThemeIdMax, pTheme.get());
 
         // add implicit relation to the presentation theme
         addRelation(pFS->getOutputStream(),
                     oox::getRelationship(Relationship::THEME),
-                    Concat2View("../theme/theme" + OUString::number(mnMasterPages + 1 - static_cast<int>(mbHasCanvasPage)) + ".xml"));
+                    Concat2View("../theme/theme" + OUString::number(++mnThemeIdMax) + ".xml"));
     }
 
     pFS->startElementNS(XML_p, XML_notesMaster, presentationNamespaces(*this));
@@ -3354,8 +3621,8 @@ void PowerPointExport::WriteNotesMaster()
     // color map - now it uses colors from hardcoded theme, once we eventually generate theme, this might need update
     pFS->singleElementNS(XML_p, XML_clrMap,
                          XML_bg1, "lt1",
-                         XML_bg2, "lt2",
                          XML_tx1, "dk1",
+                         XML_bg2, "lt2",
                          XML_tx2, "dk2",
                          XML_accent1, "accent1",
                          XML_accent2, "accent2",
@@ -3635,7 +3902,7 @@ Reference<XShape> PowerPointExport::GetReferencedPlaceholderXShape(const Placeho
         SdrPage* pPage;
         if (ePageType == LAYOUT)
         {
-            // since Layout pages do not have drawpages themselves - mXDrawPage is still the master they reference to..
+            // since Layout pages do not have drawpages themselves - mXDrawPage is still the master they reference to.
             pPage = SdPage::getImplementation(mXDrawPage);
         }
         else

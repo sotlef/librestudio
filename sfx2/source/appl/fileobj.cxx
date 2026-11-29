@@ -38,6 +38,7 @@
 #include <sfx2/opengrf.hxx>
 #include <sfx2/sfxresid.hxx>
 #include <sfx2/objsh.hxx>
+#include <tools/hostfilter.hxx>
 #include "fileobj.hxx"
 #include <sfx2/strings.hrc>
 #include <vcl/svapp.hxx>
@@ -169,6 +170,12 @@ bool SvFileObject::LoadFile_Impl()
     // We are still at Loading!!
     if( bWaitForData || !bLoadAgain || xMed.is() )
         return false;
+
+    if (HostFilter::isFileUrlForbidden(sFileNm))
+    {
+        SAL_WARN("sfx.appl", "SvFileObject::LoadFile_Impl: blocked file path: \"" << sFileNm << "\"");
+        return false;
+    }
 
     // at the moment on the current DocShell
     xMed = new SfxMedium( sFileNm, sReferer, StreamMode::STD_READ );
@@ -305,7 +312,7 @@ void SvFileObject::Edit(weld::Window* pParent, sfx2::SvBaseLink* pLink, const Li
 
             ::sfx2::FileDialogHelper & rFileDlg =
                 pLink->GetInsertFileDialog( OUString() );
-            rFileDlg.SetContext(sfx2::FileDialogHelper::LinkClientOLE);
+            rFileDlg.SetContext(sfx2::FileDialogHelper::Context::LinkClientOLE);
             rFileDlg.StartExecuteModal(
                     LINK( this, SvFileObject, DialogClosedHdl ) );
         }
@@ -322,7 +329,7 @@ void SvFileObject::Edit(weld::Window* pParent, sfx2::SvBaseLink* pLink, const Li
 
             ::sfx2::FileDialogHelper & rFileDlg =
                 pLink->GetInsertFileDialog(sFactory);
-            rFileDlg.SetContext(sfx2::FileDialogHelper::LinkClientFile);
+            rFileDlg.SetContext(sfx2::FileDialogHelper::Context::LinkClientFile);
             rFileDlg.StartExecuteModal(
                     LINK( this, SvFileObject, DialogClosedHdl ) );
         }

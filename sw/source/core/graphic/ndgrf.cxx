@@ -156,6 +156,7 @@ bool SwGrfNode::ReRead(
         {
             // Note: if there is DDE in the FltName, then it is a DDE-linked graphic
             OUString sCmd( sURLLink );
+            bool bLinkChanged = false;
             if( !rFltName.isEmpty() )
             {
                 sfx2::SvBaseLinkObjectType nNewType;
@@ -169,10 +170,18 @@ bool SwGrfNode::ReRead(
 
                 if( nNewType != mxLink->GetObjType() )
                 {
+                    bLinkChanged = true;
                     mxLink->Disconnect();
                     mxLink->SetObjType( nNewType );
                 }
             }
+
+            if (sCmd != mxLink->GetLinkSourceName())
+                bLinkChanged = true;
+
+            // A changed source needs one load attempt even if the old source was already loaded.
+            if (bLinkChanged)
+                mbInBaseLinkSwapIn = true;
 
             mxLink->SetLinkSourceName( sCmd );
         }
@@ -204,7 +213,9 @@ bool SwGrfNode::ReRead(
                 else if ( bNewGrf )
                 {
                     //TODO refLink->setInputStream(getInputStream());
-                    mxLink->SwapIn();
+                    SwDocShell* pDocSh = GetDoc().GetDocShell();
+                    if (!pDocSh || pDocSh->getEmbeddedObjectContainer().getUserAllowsLinkUpdate())
+                        mxLink->SwapIn();
                 }
             }
             onGraphicChanged();
@@ -479,6 +490,11 @@ bool SwGrfNode::SwapIn(bool bWaitForData)
     }
     mbInSwapIn = false;
     return bRet;
+}
+
+bool SwGrfNode::IsLinkedFile() const
+{
+    return mxLink.is() && sfx2::SvBaseLinkObjectType::ClientGraphic == mxLink->GetObjType();
 }
 
 bool SwGrfNode::GetFileFilterNms( OUString* pFileNm, OUString* pFilterNm ) const

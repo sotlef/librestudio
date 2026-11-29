@@ -36,6 +36,7 @@
 #include <swbaslnk.hxx>
 #include <section.hxx>
 #include <docary.hxx>
+#include <frameformats.hxx>
 #include <frmfmt.hxx>
 #include <numrule.hxx>
 #include <fmtcntnt.hxx>
@@ -44,7 +45,6 @@
 #include <svx/fillbitmaplink.hxx>
 #include <tools/urlobj.hxx>
 #include <unotools/charclass.hxx>
-#include <unotools/securityoptions.hxx>
 
 using namespace ::com::sun::star;
 
@@ -213,53 +213,61 @@ void DocumentLinksAdministrationManager::UpdateLinks()
     registerDeferredFormImageLinks(pShell->GetDeferredFormControlImages(), GetLinkManager());
     pShell->ClearDeferredFormControlImages();
 
-    if (GetLinkManager().GetLinks().empty())
+    if (GetLinkManager().GetLinks().empty() && !pShell->HasExternalDatabaseForms()
+        && !pShell->HasDeferredLinkLoads())
         return;
-    sal_uInt16 nLinkMode = m_rDoc.GetDocumentSettingManager().getLinkUpdateMode(true);
-    sal_uInt16 nUpdateDocMode = pShell->GetUpdateDocMode();
-    if (nLinkMode == NEVER && nUpdateDocMode != document::UpdateDocMode::FULL_UPDATE)
+    const LinkUpdateOnLoad eUpdate = GetLinkUpdateOnLoad();
+    if (eUpdate == LinkUpdateOnLoad::Never)
         return;
 
-    bool bAskUpdate = nLinkMode == MANUAL;
-    bool bUpdate = true;
-    switch(nUpdateDocMode)
-    {
-        case document::UpdateDocMode::NO_UPDATE:   bUpdate = false;break;
-        case document::UpdateDocMode::QUIET_UPDATE:bAskUpdate = false; break;
-        case document::UpdateDocMode::FULL_UPDATE: bAskUpdate = true; break;
-    }
-    if (nLinkMode == AUTOMATIC && !bAskUpdate)
-    {
-        SfxMedium * medium = pShell->GetMedium();
-        if (!SvtSecurityOptions::isTrustedLocationUriForUpdatingLinks(
-                medium == nullptr ? OUString() : medium->GetName()))
-        {
-            bAskUpdate = true;
-        }
-    }
     comphelper::EmbeddedObjectContainer& rEmbeddedObjectContainer = pShell->getEmbeddedObjectContainer();
-    if (bUpdate)
+    // An embedded document is loaded with no update mode, and follows the document that contains it.
+    if (eUpdate == LinkUpdateOnLoad::Off && pShell->GetCreateMode() == SfxObjectCreateMode::EMBEDDED)
     {
-        if (bAskUpdate)
-        {
+        if (rEmbeddedObjectContainer.getUserAllowsLinkUpdate())
+            GetLinkManager().UpdateAllLinks(false, OUString());
+        else
+            pShell->SetPendingLinkUpdateInfobar();
+        return;
+    }
+    switch (eUpdate)
+    {
+        case LinkUpdateOnLoad::Ask:
             // Don't show a modal dialog during load - show an infobar
             // after the view is ready instead
             rEmbeddedObjectContainer.setUserAllowsLinkUpdate(false);
             pShell->SetPendingLinkUpdateInfobar();
-        }
-        else
-        {
-            rEmbeddedObjectContainer.setUserAllowsLinkUpdate(true);
-            SfxMedium* medium = pShell->GetMedium();
-            GetLinkManager().UpdateAllLinks(
-                false,
-                medium == nullptr ? OUString() : medium->GetName());
-        }
+            break;
+        case LinkUpdateOnLoad::Update:
+            pShell->AllowLinkUpdate();
+            break;
+        default:
+            rEmbeddedObjectContainer.setUserAllowsLinkUpdate(false);
+            break;
     }
-    else
+}
+
+DocumentLinksAdministrationManager::LinkUpdateOnLoad
+DocumentLinksAdministrationManager::GetLinkUpdateOnLoad() const
+{
+    SwDocShell* pShell = m_rDoc.GetDocShell();
+    if (!pShell)
+        return LinkUpdateOnLoad::Never;
+    sal_uInt16 nLinkMode = m_rDoc.GetDocumentSettingManager().getLinkUpdateMode(true);
+    sal_uInt16 nUpdateDocMode = pShell->GetUpdateDocMode();
+    if (nLinkMode == NEVER && nUpdateDocMode != document::UpdateDocMode::FULL_UPDATE)
+        return LinkUpdateOnLoad::Never;
+
+    bool bAskUpdate = nLinkMode == MANUAL;
+    switch(nUpdateDocMode)
     {
-        rEmbeddedObjectContainer.setUserAllowsLinkUpdate(false);
+        case document::UpdateDocMode::NO_UPDATE:   return LinkUpdateOnLoad::Off;
+        case document::UpdateDocMode::QUIET_UPDATE:bAskUpdate = false; break;
+        case document::UpdateDocMode::FULL_UPDATE: bAskUpdate = true; break;
     }
+    if (nLinkMode == AUTOMATIC && !bAskUpdate && !pShell->IsTrustedLocationForUpdatingLinks())
+        bAskUpdate = true;
+    return bAskUpdate ? LinkUpdateOnLoad::Ask : LinkUpdateOnLoad::Update;
 }
 
 bool DocumentLinksAdministrationManager::GetData( const OUString& rItem, const OUString& rMimeType,

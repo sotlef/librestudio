@@ -50,11 +50,8 @@ namespace cairocanvas
     };
 
     typedef ::canvas::IntegerBitmapBase<
-        canvas::BitmapCanvasBase2<
-            CanvasBitmapSpriteSurface_Base,
-            CanvasHelper,
-            ::osl::MutexGuard,
-            ::cppu::OWeakObject> > CanvasBitmap_Base;
+        canvas::BitmapCanvasBase2<CanvasBitmapSpriteSurface_Base, CanvasHelper, ::osl::MutexGuard>>
+        CanvasBitmap_Base;
 
     class CanvasBitmap : public CanvasBitmap_Base,
                          public RepaintTarget
@@ -91,7 +88,6 @@ namespace cairocanvas
         // SurfaceProvider
         virtual ::cairo::SurfaceSharedPtr getSurface() override;
         virtual ::cairo::SurfaceSharedPtr createSurface( const ::basegfx::B2ISize& rSize, int aContent ) override;
-        virtual ::cairo::SurfaceSharedPtr createSurface( ::Bitmap& rBitmap ) override;
         virtual ::cairo::SurfaceSharedPtr changeSurface() override;
         virtual OutputDevice* getOutputDevice() override;
 

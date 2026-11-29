@@ -1,8 +1,6 @@
 /* -*- Mode: C++; tab-width: 4; indent-tabs-mode: nil; c-basic-offset: 4; fill-column: 100 -*- */
 /*
- * Copyright the LibreOffice contributors.
- *
- * SPDX-License-Identifier: MPL-2.0
+ * This file is part of the LibreOffice project.
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -17,6 +15,7 @@
 #include <algorithm>
 #include <memory>
 #include <ranges>
+#include <utility>
 #include <vector>
 
 namespace formula
@@ -545,6 +544,10 @@ OOXMLRewriter::OOXMLRewriter(const FormulaTokenArray& rTokens)
         return;
     mpRewritten = lclBuild(rTokens, aWrappers, aErrorPositions);
 }
+
+OOXMLRewriter::~OOXMLRewriter() = default;
+
+std::unique_ptr<FormulaTokenArray> OOXMLRewriter::releaseTokens() { return std::move(mpRewritten); }
 
 } // namespace formula
 

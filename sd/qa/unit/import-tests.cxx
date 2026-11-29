@@ -23,6 +23,8 @@
 #include <svx/svdotable.hxx>
 #include <o3tl/environment.hxx>
 
+#include <com/sun/star/animations/XAnimateColor.hpp>
+#include <com/sun/star/animations/XAnimationNodeSupplier.hpp>
 #include <com/sun/star/awt/Gradient2.hpp>
 #include <com/sun/star/awt/FontWeight.hpp>
 #include <com/sun/star/document/UpdateDocMode.hpp>
@@ -37,6 +39,7 @@
 
 #include <stlpool.hxx>
 
+#include <animations/animationnodehelper.hxx>
 #include <unotools/syslocaleoptions.hxx>
 #include <comphelper/propertyvalue.hxx>
 #include <comphelper/scopeguard.hxx>
@@ -163,6 +166,50 @@ CPPUNIT_TEST_FIXTURE(SdImportTest, testN819614)
 CPPUNIT_TEST_FIXTURE(SdImportTest, testN820786)
 {
     testDocumentLayout(u"n820786.pptx", u"xml/n820786_", TestFilter::NONE);
+}
+
+CPPUNIT_TEST_FIXTURE(SdImportTest, testTdf173410)
+{
+    // Given a pptx with two tables that use a style which defines distinct fills for
+    // firstRow/lastRow/firstCol/lastCol and for the four corner cells (nwCell, neCell,
+    // swCell, seCell). Table 1 enables only firstRow and lastRow; table 2 enables all four.
+    createSdImpressDoc("pptx/tdf173410.pptx");
+    const SdrPage* pPage = GetPage(1);
+    CPPUNIT_ASSERT(pPage);
+
+    auto getFill = [](const sdr::table::SdrTableObj* pTableObj, sal_Int32 nCol, sal_Int32 nRow) {
+        uno::Reference<table::XCellRange> xTable(pTableObj->getTable(), uno::UNO_QUERY_THROW);
+        uno::Reference<beans::XPropertySet> xCell(xTable->getCellByPosition(nCol, nRow),
+                                                  uno::UNO_QUERY_THROW);
+        Color nFillColor;
+        xCell->getPropertyValue(u"FillColor"_ustr) >>= nFillColor;
+        return nFillColor;
+    };
+
+    // Table 1: a corner cell only uses its special style if BOTH its row and its column are enabled.
+    auto* pTable1 = dynamic_cast<sdr::table::SdrTableObj*>(pPage->GetObj(0));
+    CPPUNIT_ASSERT(pTable1);
+    // Without the fix the first column/last column are disabled, yet the corners used the
+    // nwCell/neCell/swCell/seCell fill (red) instead of the firstRow/lastRow fill.
+    CPPUNIT_ASSERT_EQUAL(Color(0x00ff00), getFill(pTable1, 0, 0)); // NW: firstRow
+    CPPUNIT_ASSERT_EQUAL(Color(0x00ff00), getFill(pTable1, 1, 0)); // firstRow
+    CPPUNIT_ASSERT_EQUAL(Color(0x00ff00), getFill(pTable1, 2, 0)); // NE: firstRow
+    CPPUNIT_ASSERT_EQUAL(Color(0xffffff), getFill(pTable1, 1, 1)); // wholeTbl
+    CPPUNIT_ASSERT_EQUAL(Color(0x0000ff), getFill(pTable1, 0, 2)); // SW: lastRow
+    CPPUNIT_ASSERT_EQUAL(Color(0x0000ff), getFill(pTable1, 1, 2)); // lastRow
+    CPPUNIT_ASSERT_EQUAL(Color(0x0000ff), getFill(pTable1, 2, 2)); // SE: lastRow
+
+    // Table 2: with all four special rows/columns enabled, the corner definitions still apply.
+    auto* pTable2 = dynamic_cast<sdr::table::SdrTableObj*>(pPage->GetObj(1));
+    CPPUNIT_ASSERT(pTable2);
+    CPPUNIT_ASSERT_EQUAL(Color(0xff0000), getFill(pTable2, 0, 0)); // nwCell
+    CPPUNIT_ASSERT_EQUAL(Color(0xff0000), getFill(pTable2, 2, 0)); // neCell
+    CPPUNIT_ASSERT_EQUAL(Color(0xff0000), getFill(pTable2, 0, 2)); // swCell
+    CPPUNIT_ASSERT_EQUAL(Color(0xff0000), getFill(pTable2, 2, 2)); // seCell
+    CPPUNIT_ASSERT_EQUAL(Color(0x00ff00), getFill(pTable2, 1, 0)); // firstRow
+    CPPUNIT_ASSERT_EQUAL(Color(0x0000ff), getFill(pTable2, 1, 2)); // lastRow
+    CPPUNIT_ASSERT_EQUAL(Color(0xffff00), getFill(pTable2, 0, 1)); // firstCol
+    CPPUNIT_ASSERT_EQUAL(Color(0xff00ff), getFill(pTable2, 2, 1)); // lastCol
 }
 
 CPPUNIT_TEST_FIXTURE(SdImportTest, testN762695)
@@ -1067,6 +1114,23 @@ CPPUNIT_TEST_FIXTURE(SdImportTest, testMasterPageStyleParent)
     CPPUNIT_ASSERT_EQUAL(16, parents);
 }
 
+CPPUNIT_TEST_FIXTURE(SdImportTest, testDrawObjectLinkDeferredSave)
+{
+    // A linked object that was never updated keeps its link when the document is saved.
+    uno::Sequence<beans::PropertyValue> aParams = {
+        comphelper::makePropertyValue(u"UpdateDocMode"_ustr,
+                                      sal_Int16(css::document::UpdateDocMode::NO_UPDATE)),
+    };
+    loadFromFile(u"draw-object-link.fodp", aParams);
+
+    save(TestFilter::ODP);
+
+    xmlDocUniquePtr pXmlDoc = parseExport(u"content.xml"_ustr);
+    assertXPath(pXmlDoc, "//draw:frame/draw:object", "href",
+                u"http://192.0.2.1:12345/remote-object");
+    assertXPath(pXmlDoc, "//draw:frame/draw:image", 0);
+}
+
 CPPUNIT_TEST_FIXTURE(SdImportTest, testLinkedOLEExport)
 {
     // Impress equivalent of Writer's testLinkedOLEExport: load a document
@@ -1128,6 +1192,33 @@ CPPUNIT_TEST_FIXTURE(SdImportTest, testDrawImageRemoteNotFetched)
     loadFromFile(u"draw-image-link.fodp", aParams);
 
     CPPUNIT_ASSERT(mxComponent.is());
+}
+
+CPPUNIT_TEST_FIXTURE(SdImportTest, testAnimateColorByRgbImport)
+{
+    // The fill color animation changes red by 100%, green by 50% and blue by 20%.
+    createSdImpressDoc("pptx/anim-color-by-rgb.pptx");
+
+    uno::Reference<animations::XAnimationNodeSupplier> xNodeSupplier(getPage(0),
+                                                                     uno::UNO_QUERY_THROW);
+    std::vector<uno::Reference<animations::XAnimationNode>> aNodes;
+    anim::create_deep_vector(xNodeSupplier->getAnimationNode(), aNodes);
+
+    bool bFound = false;
+    for (const auto& xNode : aNodes)
+    {
+        uno::Reference<animations::XAnimateColor> xColor(xNode, uno::UNO_QUERY);
+        sal_Int32 nBy = 0;
+        if (!xColor.is() || !(xColor->getBy() >>= nBy))
+            continue;
+        // Without the fix in place, this test would have failed with:
+        // - Expected: 16744499
+        // - Actual  : 0
+        // so every change was lost.
+        CPPUNIT_ASSERT_EQUAL(sal_Int32(0xFF8033), nBy);
+        bFound = true;
+    }
+    CPPUNIT_ASSERT(bFound);
 }
 
 CPPUNIT_PLUGIN_IMPLEMENT();

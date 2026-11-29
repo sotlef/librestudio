@@ -31,6 +31,7 @@
 #include <view.hxx>
 #include <txtfrm.hxx>
 #include <pagefrm.hxx>
+#include <shellio.hxx>
 #include <bodyfrm.hxx>
 #include <tabfrm.hxx>
 #include <sortedobjs.hxx>
@@ -686,7 +687,7 @@ CPPUNIT_TEST_FIXTURE(SwLayoutWriter6, testTdf122607_regression)
 
     // inline the loading because currently properties can't be passed...
     createSwDoc("tdf122607_leerzeile.odt", comphelper::containerToSequence(aFilterOptions));
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     xmlDocUniquePtr pXmlDoc = parseLayoutDump();
     // somehow these 2 rows overlapped in the PDF unless CalcLayout() runs
@@ -713,7 +714,7 @@ CPPUNIT_TEST_FIXTURE(SwLayoutWriter6, TestTdf150616)
 
     // inline the loading because currently properties can't be passed...
     createSwDoc("in_056132_mod.odt", comphelper::containerToSequence(aFilterOptions));
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     xmlDocUniquePtr pXmlDoc = parseLayoutDump();
     CPPUNIT_ASSERT(pXmlDoc);
@@ -1522,7 +1523,7 @@ CPPUNIT_TEST_FIXTURE(SwLayoutWriter6, testTdf156724)
 
     // inline the loading because currently properties can't be passed...
     createSwDoc("fdo56797-2-min.odt", comphelper::containerToSequence(aFilterOptions));
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
 
     xmlDocUniquePtr pXmlDoc = parseLayoutDump();
     // both pages have a tab frame and one footnote
@@ -1623,7 +1624,7 @@ CPPUNIT_TEST_FIXTURE(SwLayoutWriter6, testCool16071_footnoteTailKeptWhenTruncate
     createSwDoc("Cool16071_footnoteTailKeptWhenTruncated.fodt");
     // A layout dump would format what it reads, and that alone repairs the frame: measure the
     // export instead.
-    save(TestFilter::PDF_WRITER);
+    save(TestFilter::PDF);
     std::unique_ptr<vcl::pdf::PDFiumDocument> pPdf = parsePDFExport(pPDFium);
 
     // the last word of the last footnote, on its third line
@@ -1905,6 +1906,15 @@ CPPUNIT_TEST_FIXTURE(SwLayoutWriter6, testTdf169399)
     xmlDocUniquePtr pXmlDoc = parseLayoutDump();
     // Without the fix, this failed, because there were two pages:
     assertXPath(pXmlDoc, "/root/page", 1);
+}
+
+CPPUNIT_TEST_FIXTURE(SwLayoutWriter6, testOfz574847387)
+{
+    // Frames anchored to a paragraph in a 2-column section push the previous paragraph down, which
+    // moves their anchor down too, so the layout has no stable state. Without the fix, the layout
+    // never finished.
+    SvFileStream aFileStream(createFileURL(u"ofz574847387-1.rtf"), StreamMode::READ);
+    TestPDFExportRTF(aFileStream);
 }
 
 CPPUNIT_TEST_FIXTURE(SwLayoutWriter6, testTdf155306)
@@ -2745,6 +2755,55 @@ CPPUNIT_TEST_FIXTURE(SwLayoutWriter6, testTdf173348SpaceOnlyLine)
 
     // Without the fix, the C would be moved to the previous column
     assertXPath(pXmlDoc, "//column[2]//SwLineLayout", "portion", u"CG 11 11 11 11");
+}
+
+CPPUNIT_TEST_FIXTURE(SwLayoutWriter6, testTableStyleContextualSpacingRows)
+{
+    // Given a table whose style turns on contextual spacing, with one paragraph per cell and the
+    // same paragraph style in every cell, while that style sets 18pt of space below a paragraph:
+    createSwDoc("table-style-contextual-spacing-rows.docx");
+
+    // Then make sure a row is no taller than its single line of text:
+    xmlDocUniquePtr pXmlDoc = parseLayoutDump();
+    const sal_Int32 nParaSpacing = 360;
+    const sal_Int32 nRowHeight
+        = getXPath(pXmlDoc, "/root/page/body/tab/row[1]/infos/bounds", "height").toInt32();
+    // Without the fix in place, this test would have failed, because the paragraph that ends a
+    // cell kept its space below, so every row was at least the 18pt of that spacing taller.
+    CPPUNIT_ASSERT_LESS(nParaSpacing, nRowHeight);
+}
+
+CPPUNIT_TEST_FIXTURE(SwLayoutWriter6, testTableStyleContextualSpacingRowsBefore)
+{
+    // Given the same table, with the paragraph style setting 18pt of space above a paragraph
+    // instead of below it:
+    createSwDoc("table-style-contextual-spacing-rows-before.docx");
+
+    // Then make sure a row is no taller than its single line of text:
+    xmlDocUniquePtr pXmlDoc = parseLayoutDump();
+    const sal_Int32 nParaSpacing = 360;
+    const sal_Int32 nRowHeight
+        = getXPath(pXmlDoc, "/root/page/body/tab/row[2]/infos/bounds", "height").toInt32();
+    // Without the fix in place, this test would have failed, because the paragraph that starts a
+    // cell kept its space above, so every row was at least the 18pt of that spacing taller.
+    CPPUNIT_ASSERT_LESS(nParaSpacing, nRowHeight);
+}
+
+CPPUNIT_TEST_FIXTURE(SwLayoutWriter6, testTdf173897)
+{
+    // A user field with a multi-line value, in a paragraph with widow control, split across a
+    // page break. Without the fix, the layout never finished, adding pages one by one.
+    createSwDoc("multiline-field-widows.fodt");
+    xmlDocUniquePtr pXmlDoc = parseLayoutDump();
+    assertXPath(pXmlDoc, "/root/page", 2);
+    assertXPath(
+        pXmlDoc,
+        "/root/page[1]/body/section/txt[14]/SwParaPortion/SwLineLayout[1]/SwFieldPortion[1]",
+        "expand", u"01.2026");
+    // The second part continues after the first one, past two empty lines
+    assertXPath(pXmlDoc,
+                "/root/page[2]/body/section/txt[1]/SwParaPortion/SwLineLayout[3]/SwFieldPortion[1]",
+                "expand", u"06.2026");
 }
 
 } // end of anonymous namespace

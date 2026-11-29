@@ -19,20 +19,17 @@
 
 #pragma once
 
-#include <com/sun/star/rendering/XBufferController.hpp>
 #include <com/sun/star/rendering/XLinePolyPolygon2D.hpp>
 #include <com/sun/star/rendering/XBezierPolyPolygon2D.hpp>
 #include <com/sun/star/rendering/XBitmap.hpp>
-#include <com/sun/star/rendering/XVolatileBitmap.hpp>
 
+#include <cppuhelper/weak.hxx>
 #include <rtl/ref.hxx>
 
-#include <parametricpolypolygon.hxx>
 #include <propertysethelper.hxx>
 #include <verifyinput.hxx>
 
 namespace com::sun::star::beans { class XPropertySetInfo; }
-namespace com::sun::star::lang { class XMultiServiceFactory; }
 namespace com::sun::star::rendering { class XColorSpace; }
 
 
@@ -94,25 +91,15 @@ namespace canvas
         entered, an object of type Mutex is created with m_aMutex as
         the sole parameter, and destroyed again when the method scope
         is left.
-
-        @tpl UnambiguousBase
-        Optional unambiguous base class for XInterface of Base. It's
-        sometimes necessary to specify this parameter, e.g. if Base
-        derives from multiple UNO interface (were each provides its
-        own version of XInterface, making the conversion ambiguous)
      */
-    template< class Base,
+    template< std::derived_from<cppu::OWeakObject> Base,
               class DeviceHelper,
-              class Mutex=::osl::MutexGuard,
-              class UnambiguousBase=css::uno::XInterface > class GraphicDeviceBase :
+              class Mutex=::osl::MutexGuard> class GraphicDeviceBase :
         public Base
     {
     public:
         typedef Base              BaseType;
         typedef Mutex             MutexType;
-        typedef UnambiguousBase   UnambiguousBaseType;
-
-        typedef ::rtl::Reference< GraphicDeviceBase > Reference;
 
         GraphicDeviceBase() :
             maDeviceHelper(),
@@ -123,7 +110,7 @@ namespace canvas
                     {"HardwareAcceleration",
                         { [this] () { return this->maDeviceHelper.isAccelerated(); }, {} } },
                     {"DeviceHandle",
-                        { [this] () { return this->maDeviceHelper.getDeviceHandle(); }, {} } },
+                        { [this] () { return css::uno::Any(reinterpret_cast<sal_Int64>(this->maDeviceHelper.getDeviceHandle())); }, {} } },
                     {"SurfaceHandle",
                         { [this] () { return this->maDeviceHelper.getSurfaceHandle(); }, {} } },
                     {"DumpScreenContent",
@@ -142,11 +129,6 @@ namespace canvas
         }
 
         // XGraphicDevice
-        virtual css::uno::Reference< css::rendering::XBufferController > SAL_CALL getBufferController(  ) override
-        {
-            return css::uno::Reference< css::rendering::XBufferController >();
-        }
-
         virtual css::uno::Reference< css::rendering::XColorSpace > SAL_CALL getDeviceColorSpace(  ) override
         {
             MutexType aGuard( BaseType::m_aMutex );
@@ -186,83 +168,23 @@ namespace canvas
         {
             canvastools::verifyBitmapSize(size,
                                     __func__,
-                                    static_cast< UnambiguousBaseType* >(this));
+                                    static_cast< cppu::OWeakObject* >(this));
 
             MutexType aGuard( BaseType::m_aMutex );
 
             return maDeviceHelper.createCompatibleBitmap( this, size );
         }
 
-        virtual css::uno::Reference< css::rendering::XVolatileBitmap > SAL_CALL createVolatileBitmap( const css::geometry::IntegerSize2D& size ) override
-        {
-            canvastools::verifyBitmapSize(size,
-                                    __func__,
-                                    static_cast< UnambiguousBaseType* >(this));
-
-            MutexType aGuard( BaseType::m_aMutex );
-
-            return maDeviceHelper.createVolatileBitmap( this, size );
-        }
-
         virtual css::uno::Reference< css::rendering::XBitmap > SAL_CALL createCompatibleAlphaBitmap( const css::geometry::IntegerSize2D& size ) override
         {
             canvastools::verifyBitmapSize(size,
                                     __func__,
-                                    static_cast< UnambiguousBaseType* >(this));
+                                    static_cast< cppu::OWeakObject* >(this));
 
             MutexType aGuard( BaseType::m_aMutex );
 
             return maDeviceHelper.createCompatibleAlphaBitmap( this, size );
         }
-
-        virtual css::uno::Reference< css::rendering::XVolatileBitmap > SAL_CALL createVolatileAlphaBitmap( const css::geometry::IntegerSize2D& size ) override
-        {
-            canvastools::verifyBitmapSize(size,
-                                    __func__,
-                                    static_cast< UnambiguousBaseType* >(this));
-
-            MutexType aGuard( BaseType::m_aMutex );
-
-            return maDeviceHelper.createVolatileAlphaBitmap( this, size );
-        }
-
-        virtual css::uno::Reference< css::lang::XMultiServiceFactory > SAL_CALL getParametricPolyPolygonFactory(  ) override
-        {
-            return this;
-        }
-
-        virtual sal_Bool SAL_CALL hasFullScreenMode(  ) override
-        {
-            return false;
-        }
-
-        virtual sal_Bool SAL_CALL enterFullScreenMode( sal_Bool ) override
-        {
-            return false;
-        }
-
-        // XMultiServiceFactory
-        virtual css::uno::Reference< css::uno::XInterface > SAL_CALL createInstance( const OUString& aServiceSpecifier ) override
-        {
-            return css::uno::Reference< css::rendering::XParametricPolyPolygon2D >(
-                ParametricPolyPolygon::create(this,
-                                              aServiceSpecifier,
-                                              css::uno::Sequence< css::uno::Any >()));
-        }
-
-        virtual css::uno::Reference< css::uno::XInterface > SAL_CALL createInstanceWithArguments( const OUString& aServiceSpecifier, const css::uno::Sequence< css::uno::Any >& Arguments ) override
-        {
-            return css::uno::Reference< css::rendering::XParametricPolyPolygon2D >(
-                ParametricPolyPolygon::create(this,
-                                              aServiceSpecifier,
-                                              Arguments));
-        }
-
-        virtual css::uno::Sequence< OUString > SAL_CALL getAvailableServiceNames(  ) override
-        {
-            return ParametricPolyPolygon::getAvailableServiceNames();
-        }
-
 
         // XUpdatable
         virtual void SAL_CALL update() override

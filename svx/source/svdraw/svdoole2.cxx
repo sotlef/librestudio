@@ -1149,6 +1149,11 @@ bool SdrOle2Obj::HasDeferredLink() const
     return mpImpl->maDeferredMediaDescriptor.hasElements();
 }
 
+const OUString& SdrOle2Obj::GetLinkURL() const
+{
+    return mpImpl->maLinkURL;
+}
+
 void SdrOle2Obj::Connect_Impl(SvxOle2Shape* pCreator)
 {
     if(mpImpl->aPersistName.isEmpty() )
@@ -1577,7 +1582,7 @@ OUString SdrOle2Obj::TakeObjNamePlural() const
     return SvxResId(mpImpl->mbFrame ? STR_ObjNamePluralFrame : STR_ObjNamePluralOLE2);
 }
 
-rtl::Reference<SdrObject> SdrOle2Obj::CloneSdrObject(SdrModel& rTargetModel) const
+rtl::Reference<SdrObject> SdrOle2Obj::implCloneSdrObject(SdrModel& rTargetModel) const
 {
     return new SdrOle2Obj(rTargetModel, *this);
 }

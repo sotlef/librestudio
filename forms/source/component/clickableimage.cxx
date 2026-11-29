@@ -291,6 +291,9 @@ namespace frm
                     aURL.Complete += aURL.Mark;
                 }
 
+                if (!isFormURLAllowed(aURL.Complete, xModel))
+                    return;
+
                 bool bDispatchUrlInternal = false;
                 xSet->getPropertyValue(PROPERTY_DISPATCHURLINTERNAL) >>= bDispatchUrlInternal;
                 if ( bDispatchUrlInternal )

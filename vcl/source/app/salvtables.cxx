@@ -3213,14 +3213,14 @@ void set_message_type(Edit* pEntry, weld::EntryMessageType eType)
     switch (eType)
     {
         case weld::EntryMessageType::Normal:
+        case weld::EntryMessageType::Info:
             pEntry->SetForceControlBackground(false);
             pEntry->SetControlForeground();
             pEntry->SetControlBackground();
-            break;
-        case weld::EntryMessageType::Info:
-            pEntry->SetForceControlBackground(true);
-            pEntry->SetControlForeground(COL_BLACK);
-            pEntry->SetControlBackground(0xb4c7dc); // light blue 3
+            if (eType == weld::EntryMessageType::Normal)
+                pEntry->SetEntryMessageType(0);
+            else
+                pEntry->SetEntryMessageType(1);
             break;
         case weld::EntryMessageType::Warning:
             // tdf#114603: enable setting the background to a different color;
@@ -3228,6 +3228,7 @@ void set_message_type(Edit* pEntry, weld::EntryMessageType eType)
             pEntry->SetForceControlBackground(true);
             pEntry->SetControlForeground(COL_BLACK);
             pEntry->SetControlBackground(0xffffa6); // "light yellow 3"
+            pEntry->SetEntryMessageType(2);
             break;
         case weld::EntryMessageType::Error:
             // tdf#114603: enable setting the background to a different color;
@@ -3235,6 +3236,7 @@ void set_message_type(Edit* pEntry, weld::EntryMessageType eType)
             pEntry->SetForceControlBackground(true);
             pEntry->SetControlForeground(COL_BLACK); // contrast of 5.87 to the red background
             pEntry->SetControlBackground(0xffa6a6); // "light red 3"
+            pEntry->SetEntryMessageType(3);
             break;
     }
 }
@@ -4429,6 +4431,7 @@ bool SalInstanceTreeView::get_row_expanded(const weld::TreeIter& rIter) const
 bool SalInstanceTreeView::get_children_on_demand(const weld::TreeIter& rIter) const
 {
     const SalInstanceTreeIter& rVclIter = static_cast<const SalInstanceTreeIter&>(rIter);
+    assert(rVclIter.iter && "Invalid iter");
     if (m_aExpandingPlaceHolderParents.contains(rVclIter.iter))
         return true;
     return GetPlaceHolderChild(rVclIter.iter) != nullptr;
@@ -5787,32 +5790,32 @@ IMPL_LINK(SalInstanceDrawingArea, ResizeHdl, const Size&, rSize, void)
 
 IMPL_LINK(SalInstanceDrawingArea, MousePressHdl, const MouseEvent&, rEvent, bool)
 {
-    return m_aMousePressHdl.Call(rEvent);
+    return signal_mouse_press(rEvent);
 }
 
 IMPL_LINK(SalInstanceDrawingArea, MouseMoveHdl, const MouseEvent&, rEvent, bool)
 {
-    return m_aMouseMotionHdl.Call(rEvent);
+    return signal_mouse_motion(rEvent);
 }
 
 IMPL_LINK(SalInstanceDrawingArea, MouseReleaseHdl, const MouseEvent&, rEvent, bool)
 {
-    return m_aMouseReleaseHdl.Call(rEvent);
+    return signal_mouse_release(rEvent);
 }
 
 IMPL_LINK(SalInstanceDrawingArea, KeyPressHdl, const KeyEvent&, rEvent, bool)
 {
-    return m_aKeyPressHdl.Call(rEvent);
+    return signal_key_press(rEvent);
 }
 
 IMPL_LINK(SalInstanceDrawingArea, KeyReleaseHdl, const KeyEvent&, rEvent, bool)
 {
-    return m_aKeyReleaseHdl.Call(rEvent);
+    return signal_key_release(rEvent);
 }
 
 IMPL_LINK_NOARG(SalInstanceDrawingArea, StyleUpdatedHdl, VclDrawingArea&, void)
 {
-    m_aStyleUpdatedHdl.Call(*this);
+    signal_style_updated();
 }
 
 IMPL_LINK(SalInstanceDrawingArea, GetSurroundingHdl, OUString&, rSurrounding, int)
@@ -5827,7 +5830,7 @@ IMPL_LINK(SalInstanceDrawingArea, DeleteSurroundingHdl, const Selection&, rSelec
 
 IMPL_LINK(SalInstanceDrawingArea, QueryTooltipHdl, tools::Rectangle&, rHelpArea, OUString)
 {
-    return m_aQueryTooltipHdl.Call(rHelpArea);
+    return signal_query_tooltip(rHelpArea);
 }
 
 IMPL_LINK_NOARG(SalInstanceDrawingArea, StartDragHdl, VclDrawingArea*, bool)

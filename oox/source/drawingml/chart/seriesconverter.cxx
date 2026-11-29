@@ -262,7 +262,8 @@ void importFillProperties( PropertySet& rPropSet, Shape& rShape, const GraphicHe
         auto xComplexColor = model::color::createXComplexColor(aComplexColor);
         rPropSet.setProperty(PROP_LabelFillComplexColor, uno::Any(xComplexColor));
     }
-    else if(rFillProperties.moFillType.has_value() && rFillProperties.moFillType.value() == XML_pattFill)
+    else if(rFillProperties.moFillType.has_value() && rFillProperties.moFillType.value() == XML_pattFill
+            && rFillProperties.maPatternProps.moPattPreset.has_value())
     {
         rPropSet.setProperty(PROP_LabelFillStyle, drawing::FillStyle_HATCH);
         rPropSet.setProperty(PROP_LabelFillBackground, true);
@@ -367,7 +368,7 @@ void DataLabelConverter::convertFromModel( const Reference< XDataSeries >& rxDat
             std::optional< OUString > oaCellRange;
             if (mrModel.mobShowDataLabelsRange.value_or(false))
             {
-                const DataSourceModel* pLabelSource = mrModel.mrParent.mpLabelsSource;
+                const DataSourceModel* pLabelSource = mrModel.mrParent.mxLabelsSource.get();
                 if (pLabelSource && pLabelSource->mxDataSeq.is())
                 {
                     oaCellRange = pLabelSource->mxDataSeq->maFormula;
@@ -983,7 +984,7 @@ Reference< XDataSeries > SeriesConverter::createDataSeries( const TypeGroupConve
         {
             // Use number format code from Value series
             DataSourceModel* pValues = mrModel.maSources.get( DataSourceType::NUM_VAL ).get();
-            if( pValues )
+            if( pValues && pValues->mxDataSeq.is() )
                 xLabels->maNumberFormat.maFormatCode = pValues->mxDataSeq->maFormatCode;
         }
         DataLabelsConverter aLabelsConv( *this, *xLabels );

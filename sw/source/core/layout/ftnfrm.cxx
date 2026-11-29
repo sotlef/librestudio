@@ -254,7 +254,7 @@ static tools::Long lcl_Undersize( const SwFrame* pFrame )
 
 namespace sw {
 
-SwTwips FootnoteSeparatorHeight(SwDoc& rDoc, SwPageFootnoteInfo const& rInf)
+gfx::Length FootnoteSeparatorHeight(SwDoc& rDoc, SwPageFootnoteInfo const& rInf)
 {
     const IDocumentSettingAccess& rIDSA = rDoc.getIDocumentSettingAccess();
     if (rIDSA.get(DocumentSettingId::CONTINUOUS_ENDNOTES))
@@ -263,12 +263,12 @@ SwTwips FootnoteSeparatorHeight(SwDoc& rDoc, SwPageFootnoteInfo const& rInf)
         SwTwips nHeight{};
         if (FootnoteSeparatorHeightFromParagraph(rDoc, nHeight))
         {
-            return nHeight;
+            return gfx::Length::twip(nHeight);
         }
     }
 
     // Writer style: calculate from the page style.
-    return rInf.GetTopDist() + rInf.GetBottomDist() + rInf.GetLineWidth();
+    return rInf.GetTopDist() + rInf.GetBottomDist() + gfx::Length::twip(rInf.GetLineWidth());
 }
 
 } // namespace sw
@@ -280,7 +280,7 @@ void SwFootnoteContFrame::Format( vcl::RenderContext* /*pRenderContext*/, const 
     const SwPageFrame* pPage = FindPageFrame();
     const SwPageFootnoteInfo &rInf = pPage->GetPageDesc()->GetFootnoteInfo();
     SwDoc* pDoc = getRootFrame()->GetCurrShell()->GetDoc();
-    const SwTwips nBorder = sw::FootnoteSeparatorHeight(*pDoc, rInf);
+    const SwTwips nBorder = sw::FootnoteSeparatorHeight(*pDoc, rInf).as_twip<SwTwips>();
     SwRectFnSet aRectFnSet(*this);
 
     if ( !isFramePrintAreaValid() )
@@ -1658,21 +1658,7 @@ void SwFootnoteBossFrame::AppendFootnote( SwContentFrame *pRef, SwTextFootnote *
             {
                 SwSection* pSwSection = rDoc.GetEndNoteInfo().GetSwSection(rDoc);
                 pEndnoteSection = new SwSectionFrame(*pSwSection, pPage);
-                SwLayoutFrame* pParent = pPage->GetEndNoteSectionUpper();
-                SwFrame* pBefore = pPage->FindLastBodyContent();
-                while (pBefore)
-                {
-                    // Check if the last content frame is directly under the body frame or there is
-                    // something in-between, e.g. a section frame.
-                    if (pBefore->GetUpper() == pParent)
-                    {
-                        break;
-                    }
-
-                    // If so, insert behind the parent of the content frame, not inside the parent.
-                    pBefore = pBefore->GetUpper();
-                }
-                pEndnoteSection->InsertBehind(pParent, pBefore);
+                pPage->InsertEndNoteSection(*pEndnoteSection);
                 pEndnoteSection->Init();
                 pEndnoteSection->SetEndNoteSection(true);
             }
@@ -1956,6 +1942,35 @@ void SwFootnoteBossFrame::CollectFootnotes( const SwContentFrame* _pRef,
     CollectFootnotes_(_pRef, pFootnote, _rFootnoteArr, _bCollectOnlyPreviousFootnotes ? this : nullptr);
 }
 
+static bool ShouldCollectFoundFootnote(const SwContentFrame* pRef, SwFootnoteFrame* pFootnote,
+                                const SwFootnoteBossFrame* pRefFootnoteBossFrame)
+{
+    bool bCollectFoundFootnote = false;
+    // Ignore endnotes which are on a separate endnote page.
+    bool bEndNote = pFootnote->GetAttr()->GetFootnote().IsEndNote();
+    if (pFootnote->GetRef() != pRef || bEndNote)
+        return false;
+
+    if (pRefFootnoteBossFrame)
+    {
+        SwFootnoteBossFrame* pBossOfFoundFootnote = pFootnote->FindFootnoteBossFrame(true);
+        OSL_ENSURE(pBossOfFoundFootnote,
+                   "<ShouldCollectFoundFootnote(..)> - footnote boss frame of "
+                   "found footnote frame missing.\nWrong layout!");
+        if (!pBossOfFoundFootnote || // don't crash, if no footnote boss is found.
+            pBossOfFoundFootnote->IsBefore(pRefFootnoteBossFrame))
+        {
+            bCollectFoundFootnote = true;
+        }
+    }
+    else
+    {
+        bCollectFoundFootnote = true;
+    }
+
+    return bCollectFoundFootnote;
+}
+
 static void FootnoteInArr( SwFootnoteFrames& rFootnoteArr, SwFootnoteFrame* pFootnote )
 {
     if ( rFootnoteArr.end() == std::find( rFootnoteArr.begin(), rFootnoteArr.end(), pFootnote ) )
@@ -2027,31 +2042,7 @@ void SwFootnoteBossFrame::CollectFootnotes_( const SwContentFrame*   _pRef,
             pNxtFootnote = nullptr;
         }
 
-        // OD 03.04.2003 #108446# - determine, if found footnote has to be collected.
-        bool bCollectFoundFootnote = false;
-        // Ignore endnotes which are on a separate endnote page.
-        bool bEndNote = _pFootnote->GetAttr()->GetFootnote().IsEndNote();
-        if (_pFootnote->GetRef() == _pRef && !bEndNote)
-        {
-            if (_pRefFootnoteBossFrame)
-            {
-                SwFootnoteBossFrame* pBossOfFoundFootnote = _pFootnote->FindFootnoteBossFrame( true );
-                OSL_ENSURE( pBossOfFoundFootnote,
-                        "<SwFootnoteBossFrame::CollectFootnotes_(..)> - footnote boss frame of found footnote frame missing.\nWrong layout!" );
-                if ( !pBossOfFoundFootnote ||    // don't crash, if no footnote boss is found.
-                     pBossOfFoundFootnote->IsBefore( _pRefFootnoteBossFrame )
-                   )
-                {
-                    bCollectFoundFootnote = true;
-                }
-            }
-            else
-            {
-                bCollectFoundFootnote = true;
-            }
-        }
-
-        if ( bCollectFoundFootnote )
+        if ( ShouldCollectFoundFootnote(_pRef, _pFootnote, _pRefFootnoteBossFrame) )
         {
             OSL_ENSURE( !_pFootnote->GetMaster(), "move FollowFootnote?" );
             SwFootnoteFrame *pNxt = _pFootnote->GetFollow();

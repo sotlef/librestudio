@@ -70,11 +70,9 @@ namespace cairocanvas
     {
     };
 
-    typedef ::canvas::CanvasCustomSpriteBase< CanvasCustomSpriteSpriteBase_Base,
-                                              SpriteHelper,
-                                              CanvasHelper,
-                                              ::osl::MutexGuard,
-                                              ::cppu::OWeakObject >                     CanvasCustomSpriteBaseT;
+    typedef ::canvas::CanvasCustomSpriteBase<CanvasCustomSpriteSpriteBase_Base, SpriteHelper,
+                                             CanvasHelper, ::osl::MutexGuard>
+        CanvasCustomSpriteBaseT;
 
     /* Definition of CanvasCustomSprite class */
 
@@ -128,7 +126,6 @@ namespace cairocanvas
         // SurfaceProvider
         virtual ::cairo::SurfaceSharedPtr getSurface() override;
         virtual ::cairo::SurfaceSharedPtr createSurface( const ::basegfx::B2ISize& rSize, int aContent ) override;
-        virtual ::cairo::SurfaceSharedPtr createSurface( ::Bitmap& rBitmap ) override;
         virtual ::cairo::SurfaceSharedPtr changeSurface() override;
         virtual OutputDevice* getOutputDevice() override;
 

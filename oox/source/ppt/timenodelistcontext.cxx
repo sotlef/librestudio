@@ -38,8 +38,10 @@
 #include <oox/ppt/slidetransition.hxx>
 #include <oox/token/namespaces.hxx>
 #include <oox/token/tokens.hxx>
+#include <basegfx/numeric/ftools.hxx>
 #include <o3tl/string_view.hxx>
 #include <sax/fastattribs.hxx>
+#include <algorithm>
 #include <utility>
 
 #include "animvariantcontext.hxx"
@@ -95,6 +97,12 @@ namespace {
         aPair.Second <<= static_cast<double>(rPoint.Y) / 100000.0;
         return Any(aPair);
     }
+
+    /** Converts a color component change from 1/1000 percent to the range 0 to 255. */
+    sal_Int32 lclPercentToRgbComponent(sal_Int32 nPercent)
+    {
+        return std::clamp<sal_Int32>(basegfx::fround(nPercent * 255.0 / MAX_PERCENT), 0, 255);
+    }
 }
 
 namespace oox::ppt {
@@ -116,12 +124,16 @@ namespace oox::ppt {
                 switch( colorSpace )
                 {
                 case AnimationColorSpace::HSL:
-                    aColor <<= Sequence< double >{ one / 100000.0, two / 100000.0, three / 100000.0 };
+                    // The hue is in 1/60000 degree and becomes degrees. Saturation and
+                    // luminance are in 1/1000 percent and become fractions of 1
+                    aColor <<= Sequence< double >{ static_cast<double>(one) / PER_DEGREE,
+                                                   static_cast<double>(two) / MAX_PERCENT,
+                                                   static_cast<double>(three) / MAX_PERCENT };
                     break;
                 case AnimationColorSpace::RGB:
-                    nColor = ( ( ( one * 128 ) / 1000 ) & 0xff ) << 16
-                        | ( ( ( two * 128 ) / 1000 ) & 0xff ) << 8
-                        | ( ( ( three * 128 ) / 1000 )  & 0xff );
+                    nColor = lclPercentToRgbComponent( one ) << 16
+                        | lclPercentToRgbComponent( two ) << 8
+                        | lclPercentToRgbComponent( three );
                     aColor <<= nColor;
                     break;
                 default:
@@ -151,6 +163,7 @@ namespace oox::ppt {
                 , mbIsNarration( false )
                 , mbFullScrn( false )
                 , mbHideDuringShow(false)
+                , mbMute(false)
             {
                 AttributeList attribs( xAttribs );
 
@@ -181,6 +194,7 @@ namespace oox::ppt {
                 else if (aElement == PPT_TOKEN(cMediaNode))
                 {
                     mpNode->getNodeProperties()[NP_HIDEDURINGSHOW] <<= mbHideDuringShow;
+                    mpNode->getNodeProperties()[NP_MUTE] <<= mbMute;
                 }
             }
 
@@ -194,6 +208,7 @@ namespace oox::ppt {
                     return new TimeTargetElementContext( *this, mpNode->getTarget() );
                 case PPT_TOKEN(cMediaNode):
                     mbHideDuringShow = !rAttribs.getBool(XML_showWhenStopped, true);
+                    mbMute = rAttribs.getBool(XML_mute, false);
                     break;
                 default:
                     break;
@@ -206,6 +221,7 @@ namespace oox::ppt {
         bool mbIsNarration;
         bool mbFullScrn;
         bool mbHideDuringShow;
+        bool mbMute;
     };
 
     /** CT_TLSetBehavior
@@ -306,13 +322,16 @@ namespace oox::ppt {
                         }
                         else if (msCommand.startsWith("playFrom"))
                         {
-                            std::u16string_view aMediaTime( msCommand.subView( 9, msCommand.getLength() - 10 ) );
-                            rtl_math_ConversionStatus eStatus;
-                            double fMediaTime = ::rtl::math::stringToDouble( aMediaTime, u'.', u',', &eStatus );
-                            if( eStatus == rtl_math_ConversionStatus_Ok )
+                            if (msCommand.getLength() >= 10)
                             {
-                                aParamValue.Name = "MediaTime";
-                                aParamValue.Value <<= fMediaTime;
+                                std::u16string_view aMediaTime( msCommand.subView( 9, msCommand.getLength() - 10 ) );
+                                rtl_math_ConversionStatus eStatus;
+                                double fMediaTime = ::rtl::math::stringToDouble( aMediaTime, u'.', u',', &eStatus );
+                                if( eStatus == rtl_math_ConversionStatus_Ok )
+                                {
+                                    aParamValue.Name = "MediaTime";
+                                    aParamValue.Value <<= fMediaTime;
+                                }
                             }
                             nCommand = EffectCommands::PLAY;
                         }

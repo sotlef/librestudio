@@ -1151,10 +1151,6 @@ static void ImplSalShow( HWND hWnd, bool bVisible, bool bNoActivate )
     }
 }
 
-void WinSalFrame::SetExtendedFrameStyle( SalExtStyle )
-{
-}
-
 void WinSalFrame::Show( bool bVisible, bool bNoActivate )
 {
     // Post this Message to the window, because this only works
@@ -2523,6 +2519,7 @@ static void lcl_LoadColorsFromTheme(StyleSettings& rStyleSet)
     rStyleSet.SetActiveTabColor(rThemeColors.GetWindowColor());
     rStyleSet.SetInactiveTabColor(rThemeColors.GetBaseColor());
     rStyleSet.SetDisableColor(rThemeColors.GetDisabledColor()); // tab outline
+    rStyleSet.SetDisableTextColor(rThemeColors.GetDisabledTextColor());
 
     // Highlight related colors
     rStyleSet.SetAccentColor(rThemeColors.GetAccentColor());
@@ -2935,7 +2932,6 @@ void WinSalFrame::FlashWindow() const
 SalFrame::SalPointerState WinSalFrame::GetPointerState()
 {
     SalPointerState aState;
-    aState.mnState = 0;
 
     if ( GetKeyState( VK_LBUTTON ) & 0x8000 )
         aState.mnState |= MOUSE_LEFT;

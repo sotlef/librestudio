@@ -69,6 +69,19 @@ bool isOperatorExpectingOperand(OpCode eOp)
            && eOp != ocSpill;
 }
 
+// True when the built-in function can be passed as a value, written as its
+// name without parentheses. TRUE and FALSE without parentheses are the
+// logical constants.
+bool isFunctionValueOpCode(OpCode eOp)
+{
+    if (eOp == ocTrue || eOp == ocFalse)
+        return false;
+    return (ocStartNoParameters <= eOp && eOp < ocStopNoParameters)
+           || (ocStartOneParameter <= eOp && eOp < ocStopOneParameter)
+           || (ocStartTwoParameters <= eOp && eOp < ocStopTwoParameters)
+           || eOp == ocAnd || eOp == ocOr;
+}
+
 SvNumFormatType lcl_GetRetFormat( OpCode eOpCode )
 {
     switch (eOpCode)
@@ -2535,7 +2548,7 @@ void FormulaCompiler::CallLine()
                         pArgArray[nArgCount - 1] = mpCode - 1; // Add rest of the arguments
                 }
                 if (bDoIICompute)
-                    HandleIIOpCode(&*pOpToken, pArgArray,
+                    HandleIIOpCode(pOpToken.get(), pArgArray,
                                     std::min(nArgCount, static_cast<sal_uInt32>(FORMULA_MAXPARAMSII)));
             }
             bool bDone = false;
@@ -2554,7 +2567,7 @@ void FormulaCompiler::CallLine()
                 nArgCount++;
             // Jumps are just normal functions for the FunctionAutoPilot tree view
             if (!mbJumpCommandReorder && pOpToken->GetType() == svJump)
-                pOpToken = new FormulaFAPToken( pOpToken->GetOpCode(), nArgCount, &*pOpToken );
+                pOpToken = new FormulaFAPToken( pOpToken->GetOpCode(), nArgCount, pOpToken.get() );
             else
             {
                 // instead of using ocCall, built-in functions use their own OpCodes, if they are called directly
@@ -2959,6 +2972,9 @@ void FormulaCompiler::CreateStringFromTokenArray( OUStringBuffer& rBuffer )
         }
         maArrIterator = FormulaTokenArrayPlainIterator( *mpArr );
     }
+    // Relative references in named expressions depend on this flag.
+    if (mpArr != pSaveArr)
+        mpArr->SetFromRangeName( pSaveArr->IsFromRangeName());
 
     // At least one character per token, plus some are references, some are
     // function names, some are numbers, ...
@@ -2999,7 +3015,17 @@ const FormulaToken* FormulaCompiler::CreateStringFromToken( OUStringBuffer& rBuf
     bool bCloseOptionalParam = false;
     const FormulaToken* t = pTokenP;
     OpCode eOp = t->GetOpCode();
-    if( eOp >= ocAnd && eOp <= ocOr )
+    // A built-in function without an opening parenthesis after it is passed
+    // as a value, not called. The iterator stands on the token only while
+    // the whole token array is written, so a token written on its own keeps
+    // its usual name.
+    bool bFunctionValue = false;
+    if (bAllowArrAdvance && FormulaGrammar::isOOXML(meGrammar) && isFunctionValueOpCode(eOp))
+    {
+        const FormulaToken* pNext = maArrIterator.PeekNextNoSpaces();
+        bFunctionValue = !pNext || pNext->GetOpCode() != ocOpen;
+    }
+    if( eOp >= ocAnd && eOp <= ocOr && !bFunctionValue )
     {
         // AND, OR infix?
         if ( bAllowArrAdvance )
@@ -3068,6 +3094,15 @@ const FormulaToken* FormulaCompiler::CreateStringFromToken( OUStringBuffer& rBuf
                     rBuffer.append( ' ');
             }
         }
+    }
+    else if (bFunctionValue)
+    {
+        // OOXML writes a function passed as a value with the _xleta. prefix in
+        // place of the _xlfn. prefix of a newer function.
+        OUString aName = mxSymbols->getSymbol(eOp);
+        aName.startsWith(u"_xlfn.", &aName);
+        aName.startsWith(u"_xlws.", &aName);
+        rBuffer.append(u"_xleta." + aName);
     }
     else if (eOp == ocTTT)
         rBuffer.append("TTT");

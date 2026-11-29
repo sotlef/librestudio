@@ -28,6 +28,7 @@
 #include <poolfmt.hxx>
 #include <fmtornt.hxx>
 #include <charfmt.hxx>
+#include <charformats.hxx>
 #include <fmtsrnd.hxx>
 #include <docary.hxx>
 #include <pagedesc.hxx>
@@ -1918,8 +1919,8 @@ SwPageDesc* DocumentStylePoolManager::GetPageDescFromPool( SwPoolFormatId nId, b
             pNewPgDsc->SetUseOn( UseOnPage::All );
             SwPageFootnoteInfo aInf( pNewPgDsc->GetFootnoteInfo() );
             aInf.SetLineWidth( 0 );
-            aInf.SetTopDist( 0 );
-            aInf.SetBottomDist( 0 );
+            aInf.SetTopDist(0_emu);
+            aInf.SetBottomDist(0_emu);
             pNewPgDsc->SetFootnoteInfo( aInf );
         }
         break;

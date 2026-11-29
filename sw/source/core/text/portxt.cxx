@@ -315,21 +315,11 @@ void SwTextPortion::BreakCut( SwTextFormatInfo &rInf, const SwTextGuess &rGuess 
     }
 }
 
-// is it a hyphenation of a compound word, which splits the compound word between the
-// compound constituents OR it hyphenates the compound word just before or inside its suffix?
-bool SwTextPortion::IsCompoundSplit( SwTextFormatInfo &rInf, const SwTextGuess &rGuess,
-                bool* pbHasSplitBefore )
+sal_Int16 SwTextPortion::GetCompoundSplit( SwTextFormatInfo &rInf, const OUString &rWord,
+                const sal_Int16 nHyphenationPos,
+                const bool bSplitOnly )
 {
-    if ( !rGuess.HyphWord().is() )
-        return false;
-
     LanguageType aLang = rInf.GetTextFrame()->GetLangOfChar(rInf.GetIdx(), 1, true);
-
-    // is compound-based "smart" hyphenation enabled?
-    SvxAdjustItem aAdjustItem =
-        rInf.GetTextFrame()->GetTextNodeForParaProps()->GetSwAttrSet().GetAdjust();
-    if ( !aAdjustItem.GetCompoundBased() )
-        return false;
 
     // need Hunspell dictionaries with compound-based heuristics
     // TODO update the list according to the dictionary update
@@ -353,7 +343,7 @@ bool SwTextPortion::IsCompoundSplit( SwTextFormatInfo &rInf, const SwTextGuess &
          LANGUAGE_SWEDISH_FINLAND != aLang &&
          LANGUAGE_USER_ESPERANTO != aLang )
     {
-          return false;
+          return -1;
     }
 
     LanguageTag aLanguageTag(aLang);
@@ -368,7 +358,9 @@ bool SwTextPortion::IsCompoundSplit( SwTextFormatInfo &rInf, const SwTextGuess &
     pVal[0].Handle  = UPH_HYPH_COMPOUND_MIN_LEADING;
     // 0: compound splitting: do not hyphenate inside second, third etc.
     //    constituent of compound words
-    pVal[0].Value <<= sal_Int16(0);
+    // 99:the same, plus do not hyphenate after the last constituent and
+    //     in the suffix
+    pVal[0].Value <<= sal_Int16(bSplitOnly ? 99: 0);
 
     pVal[1].Name    = UPN_HYPH_COMPOUND_MIN_TRAILING;
     pVal[1].Handle  = UPH_HYPH_COMPOUND_MIN_TRAILING;
@@ -381,32 +373,39 @@ bool SwTextPortion::IsCompoundSplit( SwTextFormatInfo &rInf, const SwTextGuess &
     pVal[1].Value   <<= sal_Int16(99);
 
     css::uno::Reference< css::linguistic2::XHyphenatedWord >
-        xHyphWord = xHyph->hyphenate( rGuess.HyphWord()->getWord(),
+        xHyphWord = xHyph->hyphenate( rWord,
                     aLanguageTag.getLocale(),
-                    rGuess.HyphWord()->getHyphenationPos() + 1,
+                    nHyphenationPos + 1,
                     aProperties );
 
-    // compound splitting resulted the same break, so the word is really a compound word
-    // and the break point split compound constituents or it breaks the compound word
-    // 1) just before its suffix or 2) inside its suffix
-    if ( xHyphWord.is() &&
-                    xHyphWord->getHyphenationPos() == rGuess.HyphWord()->getHyphenationPos() )
-    {
-        return true;
-    }
+    if ( xHyphWord.is() )
+        return xHyphWord->getHyphenationPos();
 
-    // when IsCompoundSplit() is false,  pbHasSplitBefore's return value is true, if
-    // * the word is a compound word AND the break point
-    // * is not in a compound splitting position OR just before or inside the suffix AND
-    // * not inside the first constituent
-    // otherwise is false.
-    // Note: This value is used to optimize the hyphenation of compound words, trying to
-    // show more from the first constituent(s) and the broken one before the hyphenation,
-    // if it's not possible to skip the hyphenation completely.
+    return -1;
+}
+
+// is it a hyphenation of a compound word, which splits the compound word between the
+// compound constituents OR it hyphenates the compound word just before or inside its suffix?
+// Extra condition: AdjustItem.GetCompoundBased()
+bool SwTextPortion::IsCompoundSplit( SwTextFormatInfo &rInf, const SwTextGuess &rGuess,
+                bool* pbHasSplitBefore )
+{
+    if ( !rGuess.HyphWord().is() )
+        return false;
+
+    // is compound-based "smart" hyphenation enabled?
+    SvxAdjustItem aAdjustItem =
+        rInf.GetTextFrame()->GetTextNodeForParaProps()->GetSwAttrSet().GetAdjust();
+    if ( !aAdjustItem.GetCompoundBased() )
+        return false;
+
+    sal_Int16 nSplitOffset = GetCompoundSplit( rInf, rGuess.HyphWord()->getWord(),
+                    rGuess.HyphWord()->getHyphenationPos(), /*bSplitOnly=*/false );
+
     if ( pbHasSplitBefore )
-        *pbHasSplitBefore = xHyphWord.is();
+        *pbHasSplitBefore = nSplitOffset > -1;
 
-    return false;
+    return nSplitOffset == rGuess.HyphWord()->getHyphenationPos();
 }
 
 void SwTextPortion::BreakUnderflow( SwTextFormatInfo &rInf )
@@ -1279,7 +1278,7 @@ void SwTextPortion::FormatEOL( SwTextFormatInfo &rInf )
     rInf.X( rInf.X() - nBlankSize );
     SetLen( GetLen() - nHoleLen );
     SwHolePortion* pHole = new SwHolePortion(*this, IsPaintTrailingSpaceDecorations(rInf));
-    pHole->SetBlankWidth(nBlankSize);
+    pHole->SetBlankWidth(gfx::Length::twip(nBlankSize));
     pHole->SetLen(nHoleLen);
     Insert( pHole );
 
@@ -1307,31 +1306,35 @@ SwPositiveSize SwTextPortion::GetTextSize( const SwTextSizeInfo &rInf ) const
     return aSize;
 }
 
+void SwTextPortion::PaintDecorations(const SwTextPaintInfo& rInf) const
+{
+    rInf.DrawBackBrush(*this);
+    rInf.DrawBorder(*this);
+
+    rInf.DrawCSDFHighlighting(*this);
+
+    // do we have to repaint a post it portion?
+    if (rInf.OnWin() && mpNextPortion && !mpNextPortion->Width())
+        mpNextPortion->PrePaint(rInf, this);
+}
+
+void SwTextPortion::PaintText(const SwTextPaintInfo& rInf, const bool bWrong) const
+{
+    const bool bGrammarCheck = rInf.GetGrammarCheckList() != nullptr;
+    const bool bSmartTags = rInf.GetSmartTags() != nullptr;
+
+    if (bWrong || bSmartTags || bGrammarCheck)
+        rInf.DrawMarkedText(*this, rInf.GetLen(), bWrong, bSmartTags, bGrammarCheck);
+    else
+        rInf.DrawText(*this, rInf.GetLen());
+}
+
 void SwTextPortion::Paint( const SwTextPaintInfo &rInf ) const
 {
     if( GetLen() )
     {
-        rInf.DrawBackBrush( *this );
-        rInf.DrawBorder( *this );
-
-        rInf.DrawCSDFHighlighting(*this);
-
-        // do we have to repaint a post it portion?
-        if( rInf.OnWin() && mpNextPortion && !mpNextPortion->Width() )
-            mpNextPortion->PrePaint( rInf, this );
-
-        auto const* pWrongList = rInf.GetpWrongList();
-        auto const* pGrammarCheckList = rInf.GetGrammarCheckList();
-        auto const* pSmarttags = rInf.GetSmartTags();
-
-        const bool bWrong = nullptr != pWrongList;
-        const bool bGrammarCheck = nullptr != pGrammarCheckList;
-        const bool bSmartTags = nullptr != pSmarttags;
-
-        if ( bWrong || bSmartTags || bGrammarCheck )
-            rInf.DrawMarkedText( *this, rInf.GetLen(), bWrong, bSmartTags, bGrammarCheck );
-        else
-            rInf.DrawText( *this, rInf.GetLen() );
+        PaintDecorations(rInf);
+        PaintText(rInf, rInf.GetpWrongList() != nullptr);
     }
 }
 
@@ -1521,7 +1524,7 @@ SwPositiveSize SwTextInputFieldPortion::GetTextSize( const SwTextSizeInfo &rInf 
 }
 
 SwHolePortion::SwHolePortion(const SwTextPortion& rPor, bool bShowUnderline)
-    : m_nBlankWidth( 0 )
+    : m_nBlankWidth( 0_emu )
     , m_bShowUnderline(bShowUnderline)
 {
     SetLen( TextFrameIndex(1) );
@@ -1607,8 +1610,8 @@ void SwHolePortion::dumpAsXml(xmlTextWriterPtr pWriter, const OUString& rText, T
     dumpAsXmlAttributes(pWriter, rText, nOffset);
     nOffset += GetLen();
 
-    (void)xmlTextWriterWriteAttribute(pWriter, BAD_CAST("blank-width"),
-                                      BAD_CAST(OString::number(m_nBlankWidth).getStr()));
+    (void)xmlTextWriterWriteAttribute(pWriter, BAD_CAST("blank-width-twips"),
+                                      BAD_CAST(OString::number(m_nBlankWidth.as_twip<SwTwips>()).getStr()));
 
     (void)xmlTextWriterWriteAttribute(pWriter, BAD_CAST("show-underline"),
                                       BAD_CAST(OString::boolean(m_bShowUnderline).getStr()));

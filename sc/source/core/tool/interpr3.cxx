@@ -2668,7 +2668,6 @@ void ScInterpreter::ScTTest()
     double fT, fF;
     SCSIZE nC1, nC2;
     SCSIZE nR1, nR2;
-    SCSIZE i, j;
     pMat1->GetDimensions(nC1, nR1);
     pMat2->GetDimensions(nC2, nR2);
     if (fTyp == 1.0)
@@ -2682,20 +2681,12 @@ void ScInterpreter::ScTTest()
         KahanSum fSum1    = 0.0;
         KahanSum fSum2    = 0.0;
         KahanSum fSumSqrD = 0.0;
-        double fVal1, fVal2;
-        for (i = 0; i < nC1; i++)
-            for (j = 0; j < nR1; j++)
-            {
-                if (!pMat1->IsStringOrEmpty(i,j) && !pMat2->IsStringOrEmpty(i,j))
-                {
-                    fVal1 = pMat1->GetDouble(i,j);
-                    fVal2 = pMat2->GetDouble(i,j);
-                    fSum1    += fVal1;
-                    fSum2    += fVal2;
-                    fSumSqrD += (fVal1 - fVal2)*(fVal1 - fVal2);
-                    fCount++;
-                }
-            }
+        pMat1->IterateNumericPairs(*pMat2, [&](double fVal1, double fVal2) {
+            fSum1 += fVal1;
+            fSum2 += fVal2;
+            fSumSqrD += (fVal1 - fVal2) * (fVal1 - fVal2);
+            fCount++;
+        });
         if (fCount < 1.0)
         {
             PushNoValue();
@@ -5024,18 +5015,11 @@ void ScInterpreter::CalculatePearsonCovar( bool _bPearson, bool _bStexy, bool _b
     KahanSum fSumX          = 0.0;
     KahanSum fSumY          = 0.0;
 
-    for (SCSIZE i = 0; i < nC1; i++)
-    {
-        for (SCSIZE j = 0; j < nR1; j++)
-        {
-            if (!pMat1->IsStringOrEmpty(i,j) && !pMat2->IsStringOrEmpty(i,j))
-            {
-                fSumX += pMat1->GetDouble(i,j);
-                fSumY += pMat2->GetDouble(i,j);
-                fCount++;
-            }
-        }
-    }
+    pMat1->IterateNumericPairs(*pMat2, [&](double fValX, double fValY) {
+        fSumX += fValX;
+        fSumY += fValY;
+        fCount++;
+    });
     if (fCount < (_bStexy ? 3.0 : (_bSample ? 2.0 : 1.0)))
         PushNoValue();
     else
@@ -5045,23 +5029,14 @@ void ScInterpreter::CalculatePearsonCovar( bool _bPearson, bool _bStexy, bool _b
         KahanSum fSumSqrDeltaY    = 0.0; // sum of (ValY-MeanY)^2
         const double fMeanX = fSumX.get() / fCount;
         const double fMeanY = fSumY.get() / fCount;
-        for (SCSIZE i = 0; i < nC1; i++)
-        {
-            for (SCSIZE j = 0; j < nR1; j++)
+        pMat1->IterateNumericPairs(*pMat2, [&](double fValX, double fValY) {
+            fSumDeltaXDeltaY += (fValX - fMeanX) * (fValY - fMeanY);
+            if ( _bPearson )
             {
-                if (!pMat1->IsStringOrEmpty(i,j) && !pMat2->IsStringOrEmpty(i,j))
-                {
-                    const double fValX = pMat1->GetDouble(i,j);
-                    const double fValY = pMat2->GetDouble(i,j);
-                    fSumDeltaXDeltaY += (fValX - fMeanX) * (fValY - fMeanY);
-                    if ( _bPearson )
-                    {
-                        fSumSqrDeltaX    += (fValX - fMeanX) * (fValX - fMeanX);
-                        fSumSqrDeltaY    += (fValY - fMeanY) * (fValY - fMeanY);
-                    }
-                }
+                fSumSqrDeltaX += (fValX - fMeanX) * (fValX - fMeanX);
+                fSumSqrDeltaY += (fValY - fMeanY) * (fValY - fMeanY);
             }
-        }
+        });
         if ( _bPearson )
         {
             // tdf#94962 - Values below the numerical limit lead to unexpected results
@@ -5134,18 +5109,11 @@ void ScInterpreter::CalculateSlopeIntercept(bool bSlope)
     KahanSum fSumX          = 0.0;
     KahanSum fSumY          = 0.0;
 
-    for (SCSIZE i = 0; i < nC1; i++)
-    {
-        for (SCSIZE j = 0; j < nR1; j++)
-        {
-            if (!pMat1->IsStringOrEmpty(i,j) && !pMat2->IsStringOrEmpty(i,j))
-            {
-                fSumX += pMat1->GetDouble(i,j);
-                fSumY += pMat2->GetDouble(i,j);
-                fCount++;
-            }
-        }
-    }
+    pMat1->IterateNumericPairs(*pMat2, [&](double fValX, double fValY) {
+        fSumX += fValX;
+        fSumY += fValY;
+        fCount++;
+    });
     if (fCount < 1.0)
         PushNoValue();
     else
@@ -5154,19 +5122,10 @@ void ScInterpreter::CalculateSlopeIntercept(bool bSlope)
         KahanSum fSumSqrDeltaX    = 0.0; // sum of (ValX-MeanX)^2
         double fMeanX = fSumX.get() / fCount;
         double fMeanY = fSumY.get() / fCount;
-        for (SCSIZE i = 0; i < nC1; i++)
-        {
-            for (SCSIZE j = 0; j < nR1; j++)
-            {
-                if (!pMat1->IsStringOrEmpty(i,j) && !pMat2->IsStringOrEmpty(i,j))
-                {
-                    double fValX = pMat1->GetDouble(i,j);
-                    double fValY = pMat2->GetDouble(i,j);
-                    fSumDeltaXDeltaY += (fValX - fMeanX) * (fValY - fMeanY);
-                    fSumSqrDeltaX    += (fValX - fMeanX) * (fValX - fMeanX);
-                }
-            }
-        }
+        pMat1->IterateNumericPairs(*pMat2, [&](double fValX, double fValY) {
+            fSumDeltaXDeltaY += (fValX - fMeanX) * (fValY - fMeanY);
+            fSumSqrDeltaX += (fValX - fMeanX) * (fValX - fMeanX);
+        });
         if (fSumSqrDeltaX == 0.0)
             PushError( FormulaError::DivisionByZero);
         else
@@ -5189,7 +5148,7 @@ void ScInterpreter::ScIntercept()
     CalculateSlopeIntercept(false);
 }
 
-void ScInterpreter::ScForecast()
+void ScInterpreter::ScForecast(bool bAllowTransposedArrays)
 {
     if ( !MustHaveParamCount( GetByte(), 3 ) )
         return;
@@ -5204,7 +5163,10 @@ void ScInterpreter::ScForecast()
     SCSIZE nR1, nR2;
     pMat1->GetDimensions(nC1, nR1);
     pMat2->GetDimensions(nC2, nR2);
-    if (nR1 != nR2 || nC1 != nC2)
+    const bool bTransposedArrays = bAllowTransposedArrays && nC1 == nR2 && nR1 == nC2
+                                   && (nC1 == 1 || nR1 == 1)
+                                   && (nC2 == 1 || nR2 == 1);
+    if ((nR1 != nR2 || nC1 != nC2) && !bTransposedArrays)
     {
         PushIllegalArgument();
         return;
@@ -5215,18 +5177,33 @@ void ScInterpreter::ScForecast()
     KahanSum fSumX          = 0.0;
     KahanSum fSumY          = 0.0;
 
-    for (SCSIZE i = 0; i < nC1; i++)
-    {
-        for (SCSIZE j = 0; j < nR1; j++)
+    const auto aIterateNumericPairs = [&](const auto& rFunc) {
+        if (bTransposedArrays)
         {
-            if (!pMat1->IsStringOrEmpty(i,j) && !pMat2->IsStringOrEmpty(i,j))
+            for (SCSIZE i = 0; i < nC1; i++)
             {
-                fSumX += pMat1->GetDouble(i,j);
-                fSumY += pMat2->GetDouble(i,j);
-                fCount++;
+                for (SCSIZE j = 0; j < nR1; j++)
+                {
+                    const SCSIZE nCol2 = j;
+                    const SCSIZE nRow2 = i;
+                    if (!pMat1->IsStringOrEmpty(i,j) && !pMat2->IsStringOrEmpty(nCol2,nRow2))
+                    {
+                        const double fValX = pMat1->GetDouble(i,j);
+                        const double fValY = pMat2->GetDouble(nCol2,nRow2);
+                        rFunc(fValX, fValY);
+                    }
+                }
             }
         }
-    }
+        else
+            pMat1->IterateNumericPairs(*pMat2, rFunc);
+    };
+
+    aIterateNumericPairs([&](double fValX, double fValY) {
+        fSumX += fValX;
+        fSumY += fValY;
+        fCount++;
+    });
     if (fCount < 1.0)
         PushNoValue();
     else
@@ -5235,19 +5212,10 @@ void ScInterpreter::ScForecast()
         KahanSum fSumSqrDeltaX    = 0.0; // sum of (ValX-MeanX)^2
         double fMeanX = fSumX.get() / fCount;
         double fMeanY = fSumY.get() / fCount;
-        for (SCSIZE i = 0; i < nC1; i++)
-        {
-            for (SCSIZE j = 0; j < nR1; j++)
-            {
-                if (!pMat1->IsStringOrEmpty(i,j) && !pMat2->IsStringOrEmpty(i,j))
-                {
-                    double fValX = pMat1->GetDouble(i,j);
-                    double fValY = pMat2->GetDouble(i,j);
-                    fSumDeltaXDeltaY += (fValX - fMeanX) * (fValY - fMeanY);
-                    fSumSqrDeltaX    += (fValX - fMeanX) * (fValX - fMeanX);
-                }
-            }
-        }
+        aIterateNumericPairs([&](double fValX, double fValY) {
+            fSumDeltaXDeltaY += (fValX - fMeanX) * (fValY - fMeanY);
+            fSumSqrDeltaX += (fValX - fMeanX) * (fValX - fMeanX);
+        });
         if (fSumSqrDeltaX == 0.0)
             PushError( FormulaError::DivisionByZero);
         else
