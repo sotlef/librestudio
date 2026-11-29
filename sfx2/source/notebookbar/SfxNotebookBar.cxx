@@ -105,6 +105,10 @@ static OUString lcl_getAppName( vcl::EnumContext::Application eApp )
             return u"Draw"_ustr;
         case vcl::EnumContext::Application::Formula:
             return u"Formula"_ustr;
+        case vcl::EnumContext::Application::Code:
+            return u"Code"_ustr;
+        case vcl::EnumContext::Application::Scribe:
+            return u"Scribe"_ustr;
         default:
             return OUString();
     }
@@ -128,6 +132,12 @@ static void lcl_setNotebookbarFileName( vcl::EnumContext::Application eApp, cons
         case vcl::EnumContext::Application::Draw:
             officecfg::Office::UI::ToolbarMode::ActiveDraw::set( sFileName, aBatch );
             break;
+        case vcl::EnumContext::Application::Code:
+            officecfg::Office::UI::ToolbarMode::ActiveCode::set( sFileName, aBatch );
+            break;
+        case vcl::EnumContext::Application::Scribe:
+            officecfg::Office::UI::ToolbarMode::ActiveScribe::set( sFileName, aBatch );
+            break;
         default:
             break;
     }
@@ -146,6 +156,10 @@ static OUString lcl_getNotebookbarFileName( vcl::EnumContext::Application eApp )
             return officecfg::Office::UI::ToolbarMode::ActiveImpress::get();
         case vcl::EnumContext::Application::Draw:
             return officecfg::Office::UI::ToolbarMode::ActiveDraw::get();
+        case vcl::EnumContext::Application::Code:
+            return officecfg::Office::UI::ToolbarMode::ActiveCode::get();
+        case vcl::EnumContext::Application::Scribe:
+            return officecfg::Office::UI::ToolbarMode::ActiveScribe::get();
 
         default:
             break;

@@ -43,7 +43,9 @@
 
 #include <com/sun/star/awt/XWindow2.hpp>
 #include <com/sun/star/code/semantic/theSemanticTokenController.hpp>
+#include <com/sun/star/frame/Desktop.hpp>
 #include <com/sun/star/frame/Frame.hpp>
+#include <com/sun/star/frame/XFramesSupplier.hpp>
 #include <com/sun/star/frame/XFrame2.hpp>
 #include <com/sun/star/frame/XModel3.hpp>
 #include <com/sun/star/frame/XSynchronousFrameLoader.hpp>
@@ -62,6 +64,7 @@
 #include <sal/log.hxx>
 #include <sfx2/app.hxx>
 #include <sfx2/viewfrm.hxx>
+#include <sfx2/viewsh.hxx>
 #include <toolkit/helper/vclunohelper.hxx>
 #include <unotools/bootstrap.hxx>
 #include <unotools/configmgr.hxx>
@@ -352,6 +355,28 @@ int ScribeApplication::Main()
         uno::Reference<frame::XFrame2> xFrame(frame::Frame::create(xContext));
         xFrame->initialize(xWin);
 
+        // Put the frame in the desktop's frame tree, which is what every window the
+        // office itself opens gets and nobody gives a frame built here
+        // (framework/source/services/taskcreatorsrv.cxx, implts_createFrame: create,
+        // initialize, then the parent container's append -- "the property
+        // creator/parent will be set on the new putted frame automatically").  The
+        // creator is what activation walks up to: when this window is activated,
+        // XFrameImpl::windowActivated calls activate(), which hands the parent
+        // setActiveFrame() and so makes this the desktop's active frame -- and
+        // SfxBaseController, listening for that frame action, makes the view frame
+        // the current one.  Until then SfxViewFrame::Current() is null here, and
+        // plenty of the office -- the interface mode among it -- asks that.
+        //
+        // Nothing here asks for the activation itself.  activate() only does
+        // anything while the frame is still inactive, and it is the window that is
+        // activated later, once the controller is listening; asking first would move
+        // the frame to its focused state with nobody to tell, and the activation
+        // that matters would then find nothing left to do.  The office's own task
+        // creator appends and stops, and the window brings the activation.
+        const uno::Reference<frame::XFramesSupplier> xDesktop(
+            frame::Desktop::create(xContext), uno::UNO_QUERY_THROW);
+        xDesktop->getFrames()->append(uno::Reference<frame::XFrame>(xFrame, uno::UNO_QUERY_THROW));
+
         rtl::Reference<SfxObjectShell> xDocShell = new scribe::DocShell();
         xDocShell->DoInitNew(SfxNewDocumentMacros::Allow);
         xDocShell->SetModified(false);
@@ -374,6 +399,29 @@ int ScribeApplication::Main()
         SfxViewFrame* pViewFrame = SfxViewFrame::GetFirst(xDocShell.get(), false);
         if (pViewFrame)
             pViewFrame->GetFrame().AppearWithUpdate();
+
+        // What this window's user interface works on, said to the office -- the one
+        // announcement of it this window ever makes, made here because that is where
+        // the frame has the controller the announcement is carried by: with no
+        // controller on the frame the broadcaster returns without remembering
+        // anything (sfx2/source/sidebar/ContextChangeBroadcaster.cxx), and the
+        // SfxShell::Activate() that says it for every office window never happens
+        // for a hand-built one (codeapp.cxx carries the trace of the run that
+        // measured it).  What the office has remembered is what it hands a ribbon
+        // when the ribbon starts listening
+        // (addContextChangeEventListener,
+        // framework/source/services/ContextChangeEventMultiplexer.cxx), and a ribbon
+        // listening with nothing remembered gets an empty one, which no page of it
+        // answers -- so it takes the pages that answer the default context in turn
+        // and stops at the last of them (NotebookbarTabControlBase::SetContext,
+        // vcl/source/control/tabctrl.cxx).  Measured on a live run: Code, which says
+        // this after its load, opens its ribbon on its first page; Scribe, whose only
+        // announcement was its Shell's constructor, opened on Macros.
+        if (pViewFrame)
+        {
+            if (SfxViewShell* pScribeShell = pViewFrame->GetViewShell())
+                pScribeShell->BroadcastContextForActivation(true);
+        }
 
         // The icon of the application, which the window manager draws in the title
         // bar and the task bar.  It is asked for after the load and not next to the

@@ -194,6 +194,8 @@ set(SCRIBE_UICONFIG_TOOLBAR_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/scribe/toolbar/standardbar.xml")
 set(SCRIBE_UICONFIG_STATUSBAR_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/scribe/statusbar/statusbar.xml")
+set(SCRIBE_UICONFIG_POPUPMENU_FILES
+    "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/scribe/popupmenu/notebookbar.xml")
 set(SCRIBE_UI_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/scribe/ui/editormdi.ui"
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/scribe/ui/editordocumentcontent.ui"
@@ -217,12 +219,28 @@ set(SCRIBE_UI_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/scribe/ui/optionspage_appearance.ui"
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/scribe/ui/optionspage_tabs.ui")
 
+# notebookbar.ui goes somewhere the other weld .ui files of this module do not:
+# the office builds the tabbed interface itself and asks for the file as
+# "modules/Scribe/ui/" + the mode's CommandArg (scribe/source/scribeviewshell.cxx
+# hands StateMethod that prefix, and framework/source/accelerators/presethandler.cxx
+# turns "modules/<short name>/<kind>" into the path below).
+set(SCRIBE_NOTEBOOKBAR_FILES
+    "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/scribe/ui/notebookbar.ui")
+
+install(FILES ${SCRIBE_NOTEBOOKBAR_FILES}
+    DESTINATION share/config/soffice.cfg/modules/Scribe/ui)
+
 install(FILES ${SCRIBE_UICONFIG_MENUBAR_FILES}
     DESTINATION share/config/soffice.cfg/modules/Scribe/menubar)
 install(FILES ${SCRIBE_UICONFIG_TOOLBAR_FILES}
     DESTINATION share/config/soffice.cfg/modules/Scribe/toolbar)
 install(FILES ${SCRIBE_UICONFIG_STATUSBAR_FILES}
     DESTINATION share/config/soffice.cfg/modules/Scribe/statusbar)
+# What the ribbon's button at the end of the tab row shows -- the office asks for
+# it by the resource name "popupmenu/notebookbar", so it goes beside the other
+# strips of the module (see the file's own comment).
+install(FILES ${SCRIBE_UICONFIG_POPUPMENU_FILES}
+    DESTINATION share/config/soffice.cfg/modules/Scribe/popupmenu)
 install(FILES ${SCRIBE_UI_FILES} DESTINATION share/config/soffice.cfg/scribe/ui)
 
 # The same files copied into the build tree, which is what a run from
@@ -232,6 +250,8 @@ foreach (_scribe_pair
         "SCRIBE_UICONFIG_MENUBAR_FILES:modules/Scribe/menubar"
         "SCRIBE_UICONFIG_TOOLBAR_FILES:modules/Scribe/toolbar"
         "SCRIBE_UICONFIG_STATUSBAR_FILES:modules/Scribe/statusbar"
+        "SCRIBE_UICONFIG_POPUPMENU_FILES:modules/Scribe/popupmenu"
+        "SCRIBE_NOTEBOOKBAR_FILES:modules/Scribe/ui"
         "SCRIBE_UI_FILES:scribe/ui")
     string(REPLACE ":" ";" _scribe_pair "${_scribe_pair}")
     list(GET _scribe_pair 0 _scribe_var)

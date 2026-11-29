@@ -55,7 +55,9 @@
 #include <vector>
 #include <sfx2/request.hxx>
 #include <sfx2/frame.hxx>
+#include <sfx2/notebookbar/SfxNotebookBar.hxx>
 #include <sfx2/sfxsids.hrc>
+#include <svl/eitem.hxx>
 #include <svl/stritem.hxx>
 #include <svl/voiditem.hxx>
 #include <sfx2/sidebar/SidebarChildWindow.hxx>
@@ -286,6 +288,19 @@ void Shell::Execute(SfxRequest& rReq)
 {
     switch (rReq.GetSlot())
     {
+        // The bar is built and owned by the office; all Code has to say is whether
+        // the mode that asked for one is still the active one, and which file the
+        // bar is described in (GetState below).
+        case SID_NOTEBOOKBAR:
+        {
+            const SfxStringItem* pFile = rReq.GetArg<SfxStringItem>(SID_NOTEBOOKBAR);
+            if (sfx2::SfxNotebookBar::IsActive())
+                sfx2::SfxNotebookBar::ExecMethod(GetViewFrame().GetBindings(),
+                                                 pFile ? pFile->GetValue() : OUString());
+            else
+                sfx2::SfxNotebookBar::CloseMethod(GetViewFrame().GetBindings());
+            break;
+        }
         case SID_CODE_BUILD:
         case SID_CODE_REBUILD:
         case SID_CODE_CLEAN:
@@ -581,6 +596,15 @@ void Shell::GetState(SfxItemSet& rSet)
 {
     // SID_NEWDOC/SID_SAVEDOC: leaving them untouched keeps both slots
     // enabled; nothing here depends on document state yet.
+
+    // The tabbed interface: the office builds it out of the file named here, and
+    // the answer is whether the window is wearing it -- which is the tick View >
+    // User Interface shows.  Asking is also what makes the bar appear the first
+    // time, exactly as it does for the office's own modules.
+    if (rSet.GetItemState(SID_NOTEBOOKBAR, false) != SfxItemState::UNKNOWN)
+        rSet.Put(SfxBoolItem(SID_NOTEBOOKBAR,
+                             sfx2::SfxNotebookBar::StateMethod(GetViewFrame().GetBindings(),
+                                                               u"modules/Code/ui/")));
 
     // Status bar items. The text is the workbench's current message
     // (XStatusBar::showMessage, notifications), "Ready" when it has none; the

@@ -148,6 +148,10 @@ namespace
                 return u"Formula"_ustr;
             case vcl::EnumContext::Application::Base:
                 return u"Base"_ustr;
+            case vcl::EnumContext::Application::Code:
+                return u"Code"_ustr;
+            case vcl::EnumContext::Application::Scribe:
+                return u"Scribe"_ustr;
             default:
                 return OUString();
         }

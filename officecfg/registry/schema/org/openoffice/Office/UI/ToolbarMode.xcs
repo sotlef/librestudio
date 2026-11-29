@@ -129,6 +129,16 @@
         <desc>Contains name of currently used implementation in the Draw module.</desc>
       </info>
     </prop>
+    <prop oor:name="ActiveCode" oor:type="xs:string" oor:nillable="false">
+      <info>
+        <desc>Contains name of currently used implementation in the Code module.</desc>
+      </info>
+    </prop>
+    <prop oor:name="ActiveScribe" oor:type="xs:string" oor:nillable="false">
+      <info>
+        <desc>Contains name of currently used implementation in the Scribe module.</desc>
+      </info>
+    </prop>
     <set oor:name="Applications" oor:node-type="Application">
       <info>
         <desc>Contains list of toolbar mode settings for each application.</desc>

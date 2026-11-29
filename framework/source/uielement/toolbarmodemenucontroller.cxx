@@ -109,6 +109,12 @@ void ToolbarModeMenuController::fillPopupMenu( Reference< css::awt::XPopupMenu >
         case vcl::EnumContext::Application::Base:
             aPath.append("Base");
             break;
+        case vcl::EnumContext::Application::Code:
+            aPath.append("Code");
+            break;
+        case vcl::EnumContext::Application::Scribe:
+            aPath.append("Scribe");
+            break;
         default:
             break;
     }
@@ -241,6 +247,12 @@ void SAL_CALL ToolbarModeMenuController::itemActivated( const css::awt::MenuEven
             break;
         case vcl::EnumContext::Application::Base:
             aPath.append("Base");
+            break;
+        case vcl::EnumContext::Application::Code:
+            aPath.append("Code");
+            break;
+        case vcl::EnumContext::Application::Scribe:
+            aPath.append("Scribe");
             break;
         default:
             break;

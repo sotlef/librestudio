@@ -13,6 +13,17 @@
   <prop oor:name="ActiveDraw">
     <value>notebookbar.ui</value>
   </prop>
+  <!-- The file the ribbon of our own modules is described in, named the way the
+       office names its own: this property is only the file name, whether a window
+       wears one at all is the mode the module's own Active property picks.  A
+       property of this kind with no value in any layer reads as an empty Any, and
+       asking for it then throws rather than answering "". -->
+  <prop oor:name="ActiveCode">
+    <value>notebookbar.ui</value>
+  </prop>
+  <prop oor:name="ActiveScribe">
+    <value>notebookbar.ui</value>
+  </prop>
   <node oor:name="Applications">
     <node oor:name="Writer" oor:op="replace">
       <prop oor:name="Active">
@@ -1024,6 +1035,169 @@
           </prop>
           <prop oor:name="Sidebar">
             <value>Arrow</value>
+          </prop>
+        </node>
+      </node>
+    </node>
+    <!-- The modules LibreStudio adds of its own.  These keys are the names
+         vcl::EnumContext::Application gives the module's document service,
+         because every reader of this set derives the key from that enum: with
+         no entry here the mode switch finds no node and does nothing at all.
+         The Tabbed mode below names the module's own ui file, which is installed
+         under "modules" and the module's own short name and "ui" rather than the
+         "ui" folder the rest of its weld files live in, because that is the prefix
+         the module hands to SfxNotebookBar::StateMethod.  HasMenubar stays true
+         here, unlike the office's own tabbed modes: theirs hide the menu bar
+         because the ribbon has a File tab that opens the menus, and this ribbon has
+         no such tab, so with the bar hidden there would be no way back out of the
+         mode. -->
+    <node oor:name="Code" oor:op="replace">
+      <prop oor:name="Active">
+        <value>Default</value>
+      </prop>
+      <node oor:name="Modes">
+        <node oor:name="Default" oor:op="replace">
+          <prop oor:name="Label">
+            <value xml:lang="en-US">Standard Toolbar</value>
+          </prop>
+          <prop oor:name="CommandArg">
+            <value>Default</value>
+          </prop>
+          <prop oor:name="MenuPosition">
+            <value>0</value>
+          </prop>
+          <prop oor:name="HasNotebookbar">
+            <value>false</value>
+          </prop>
+          <prop oor:name="Toolbars">
+            <value>
+              <it>private:resource/toolbar/standardbar</it>
+            </value>
+          </prop>
+          <prop oor:name="UserToolbars">
+            <value>
+            </value>
+          </prop>
+          <prop oor:name="Sidebar">
+            <value>Tabs</value>
+          </prop>
+        </node>
+        <node oor:name="Sidebar" oor:op="replace">
+          <prop oor:name="Label">
+            <value xml:lang="en-US">Sidebar</value>
+          </prop>
+          <prop oor:name="CommandArg">
+            <value>Sidebar</value>
+          </prop>
+          <prop oor:name="MenuPosition">
+            <value>1</value>
+          </prop>
+          <prop oor:name="HasNotebookbar">
+            <value>false</value>
+          </prop>
+          <prop oor:name="Toolbars">
+            <value>
+              <it>private:resource/toolbar/standardbar</it>
+            </value>
+          </prop>
+          <prop oor:name="UserToolbars">
+            <value>
+            </value>
+          </prop>
+          <prop oor:name="Sidebar">
+            <value>Opened</value>
+          </prop>
+        </node>
+        <node oor:name="Tabbed" oor:op="replace">
+          <prop oor:name="Label">
+            <value xml:lang="en-US">Tabbed</value>
+          </prop>
+          <prop oor:name="CommandArg">
+            <value>notebookbar.ui</value>
+          </prop>
+          <prop oor:name="MenuPosition">
+            <value>2</value>
+          </prop>
+          <prop oor:name="HasNotebookbar">
+            <value>true</value>
+          </prop>
+          <prop oor:name="Toolbars">
+            <value>
+            </value>
+          </prop>
+          <prop oor:name="UserToolbars">
+            <value>
+            </value>
+          </prop>
+          <prop oor:name="Sidebar">
+            <value>Arrow</value>
+          </prop>
+          <prop oor:name="HasMenubar">
+            <value>true</value>
+          </prop>
+        </node>
+      </node>
+    </node>
+    <!-- Scribe has no Sidebar mode and no mode that asks for one, because the
+         module registers no sidebar at all (scribe/source/scribeviewshell.cxx);
+         the mode would change nothing about its window. -->
+    <node oor:name="Scribe" oor:op="replace">
+      <prop oor:name="Active">
+        <value>notebookbar.ui</value>
+      </prop>
+      <node oor:name="Modes">
+        <node oor:name="Default" oor:op="replace">
+          <prop oor:name="Label">
+            <value xml:lang="en-US">Standard Toolbar</value>
+          </prop>
+          <prop oor:name="CommandArg">
+            <value>Default</value>
+          </prop>
+          <prop oor:name="MenuPosition">
+            <value>0</value>
+          </prop>
+          <prop oor:name="HasNotebookbar">
+            <value>false</value>
+          </prop>
+          <prop oor:name="Toolbars">
+            <value>
+              <it>private:resource/toolbar/standardbar</it>
+            </value>
+          </prop>
+          <prop oor:name="UserToolbars">
+            <value>
+            </value>
+          </prop>
+          <prop oor:name="Sidebar">
+            <value>Tabs</value>
+          </prop>
+        </node>
+        <node oor:name="Tabbed" oor:op="replace">
+          <prop oor:name="Label">
+            <value xml:lang="en-US">Tabbed</value>
+          </prop>
+          <prop oor:name="CommandArg">
+            <value>notebookbar.ui</value>
+          </prop>
+          <prop oor:name="MenuPosition">
+            <value>1</value>
+          </prop>
+          <prop oor:name="HasNotebookbar">
+            <value>true</value>
+          </prop>
+          <prop oor:name="Toolbars">
+            <value>
+            </value>
+          </prop>
+          <prop oor:name="UserToolbars">
+            <value>
+            </value>
+          </prop>
+          <prop oor:name="Sidebar">
+            <value>Arrow</value>
+          </prop>
+          <prop oor:name="HasMenubar">
+            <value>true</value>
           </prop>
         </node>
       </node>

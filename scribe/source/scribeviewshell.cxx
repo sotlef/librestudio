@@ -44,12 +44,14 @@
 #include <sfx2/dispatch.hxx>
 #include <sfx2/frame.hxx>
 #include <sfx2/msg.hxx>
+#include <sfx2/notebookbar/SfxNotebookBar.hxx>
 #include <sfx2/objface.hxx>
 #include <sfx2/request.hxx>
 #include <sfx2/sfxsids.hrc>
 #include <sfx2/viewfrm.hxx>
 #include <svl/eitem.hxx>
 #include <svl/stritem.hxx>
+#include <vcl/EnumContext.hxx>
 #include <vcl/menu.hxx>
 #include <vcl/svapp.hxx>
 #include <vcl/weld/Builder.hxx>
@@ -122,6 +124,16 @@ Shell::Shell(SfxViewFrame& rFrame, SfxViewShell* /*pOldSh*/)
 {
     InitPanels();
     spInstance = this;
+
+    // What the user interface here works on, remembered for the announcement that
+    // scribeapp.cxx makes once the window is loaded -- the office hands the ribbon
+    // the context stored for its frame when the ribbon starts listening
+    // (framework/source/services/ContextChangeEventMultiplexer.cxx), and this
+    // window's shell is never walked through the SfxShell::Activate() that would
+    // otherwise make it, so without these two calls nobody ever says one.  Every
+    // real view shell says it (sc/source/ui/view/tabvwsh4.cxx says it from
+    // Activate()); Code's Shell only remembers it, as here.
+    SetContextName(vcl::EnumContext::GetContextName(vcl::EnumContext::Context::Default));
 
     // The panel does the tab work on the main thread and reports back here: the
     // status bar's text, the name a document has to get to be saved, and the
@@ -674,6 +686,19 @@ void Shell::Execute(SfxRequest& rReq)
 {
     switch (rReq.GetSlot())
     {
+        // The bar is built and owned by the office; all Scribe has to say is whether
+        // the mode that asked for one is still the active one, and which file the
+        // bar is described in (StateMethod below).
+        case SID_NOTEBOOKBAR:
+        {
+            const SfxStringItem* pFile = rReq.GetArg<SfxStringItem>(SID_NOTEBOOKBAR);
+            if (sfx2::SfxNotebookBar::IsActive())
+                sfx2::SfxNotebookBar::ExecMethod(GetViewFrame().GetBindings(),
+                                                 pFile ? pFile->GetValue() : OUString());
+            else
+                sfx2::SfxNotebookBar::CloseMethod(GetViewFrame().GetBindings());
+            break;
+        }
         case SID_SCRIBE_NEWFILE:
             mxPanel->NewUntitled();
             break;
@@ -1096,6 +1121,14 @@ void Shell::GetState(SfxItemSet& rSet)
     if (rSet.GetItemState(SID_SCRIBE_RETRUN, false) != SfxItemState::UNKNOWN
         && RunManager::Get().LastCommandLine().isEmpty())
         rSet.DisableItem(SID_SCRIBE_RETRUN);
+    // The tabbed interface: the office builds it out of the file named here, and
+    // the answer is whether the window is wearing it -- which is the tick View >
+    // User Interface shows.  Asking is also what makes the bar appear the first
+    // time, exactly as it does for the office's own modules.
+    if (rSet.GetItemState(SID_NOTEBOOKBAR, false) != SfxItemState::UNKNOWN)
+        rSet.Put(SfxBoolItem(SID_NOTEBOOKBAR,
+                             sfx2::SfxNotebookBar::StateMethod(GetViewFrame().GetBindings(),
+                                                               u"modules/Scribe/ui/")));
     // The tick on Run > Output is the pane's own state, and the view frame is the one
     // that knows where its child windows are (starmath answers its command window's
     // state the same way).

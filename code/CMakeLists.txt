@@ -402,6 +402,12 @@ set(CODE_UICONFIG_TOOLBAR_FILES
 set(CODE_UICONFIG_STATUSBAR_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/code/statusbar/statusbar.xml"
 )
+# What the ribbon's button at the end of the tab row shows.  The office asks for
+# it by the resource name "popupmenu/notebookbar" (see the file's own comment), so
+# it goes into the module's popupmenu directory beside the other strips.
+set(CODE_UICONFIG_POPUPMENU_FILES
+    "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/code/popupmenu/notebookbar.xml"
+)
 
 install(FILES ${CODE_UICONFIG_MENUBAR_FILES}
     DESTINATION share/config/soffice.cfg/modules/Code/menubar)
@@ -409,12 +415,15 @@ install(FILES ${CODE_UICONFIG_TOOLBAR_FILES}
     DESTINATION share/config/soffice.cfg/modules/Code/toolbar)
 install(FILES ${CODE_UICONFIG_STATUSBAR_FILES}
     DESTINATION share/config/soffice.cfg/modules/Code/statusbar)
+install(FILES ${CODE_UICONFIG_POPUPMENU_FILES}
+    DESTINATION share/config/soffice.cfg/modules/Code/popupmenu)
 
 set(_code_uiconfig_outputs "")
 foreach (_code_uiconfig_pair
         "CODE_UICONFIG_MENUBAR_FILES:menubar"
         "CODE_UICONFIG_TOOLBAR_FILES:toolbar"
-        "CODE_UICONFIG_STATUSBAR_FILES:statusbar")
+        "CODE_UICONFIG_STATUSBAR_FILES:statusbar"
+        "CODE_UICONFIG_POPUPMENU_FILES:popupmenu")
     string(REPLACE ":" ";" _code_uiconfig_pair "${_code_uiconfig_pair}")
     list(GET _code_uiconfig_pair 0 _code_uiconfig_var)
     list(GET _code_uiconfig_pair 1 _code_uiconfig_category)
@@ -489,6 +498,31 @@ foreach (_code_ui_src IN LISTS CODE_UI_FILES)
         COMMENT "Copying ${_code_ui_name} into build-tree soffice.cfg/code/ui"
         VERBATIM)
     list(APPEND _code_uiconfig_outputs "${_code_ui_dest}")
+endforeach ()
+
+# notebookbar.ui is the one weld .ui of this module that is NOT under code/ui:
+# the office builds the tabbed interface itself and asks for the file as
+# "modules/Code/ui/" + the mode's CommandArg (SfxNotebookBar::StateMethod is
+# handed that prefix by code/source/codeviewshell.cxx, and framework's
+# PresetHandler turns "modules/<short name>/<kind>" into the path below,
+# framework/source/accelerators/presethandler.cxx).
+set(CODE_NOTEBOOKBAR_FILES
+    "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/code/ui/notebookbar.ui")
+install(FILES ${CODE_NOTEBOOKBAR_FILES}
+    DESTINATION share/config/soffice.cfg/modules/Code/ui)
+foreach (_code_nb_src IN LISTS CODE_NOTEBOOKBAR_FILES)
+    get_filename_component(_code_nb_name "${_code_nb_src}" NAME)
+    set(_code_nb_dest
+        "${LIBRESTUDIO_SHARE_DIR}/config/soffice.cfg/modules/Code/ui/${_code_nb_name}")
+    add_custom_command(
+        OUTPUT "${_code_nb_dest}"
+        COMMAND ${CMAKE_COMMAND} -E make_directory
+                "${LIBRESTUDIO_SHARE_DIR}/config/soffice.cfg/modules/Code/ui"
+        COMMAND ${CMAKE_COMMAND} -E copy "${_code_nb_src}" "${_code_nb_dest}"
+        DEPENDS "${_code_nb_src}"
+        COMMENT "Copying ${_code_nb_name} into build-tree soffice.cfg/modules/Code/ui"
+        VERBATIM)
+    list(APPEND _code_uiconfig_outputs "${_code_nb_dest}")
 endforeach ()
 
 # the tool descriptions, where the services look for them: share/code/tooldescriptions

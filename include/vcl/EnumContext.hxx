@@ -44,6 +44,12 @@ public:
         Formula,
         Base,
 
+        // The document modules LibreStudio adds of its own.  Keep these above
+        // Any and NONE: LAST is the greatest enumerator and sizes the table of
+        // application names in EnumContext.cxx.
+        Code,
+        Scribe,
+
         // For your convenience to avoid duplicate code in the common
         // case that Draw and Impress use identical context configurations.
         DrawImpress,

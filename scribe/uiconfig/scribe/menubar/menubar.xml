@@ -43,6 +43,20 @@
             <menu:menuitem menu:id=".uno:SelectAll"/>
         </menu:menupopup>
     </menu:menu>
+    <!-- View: how the window itself is arranged, rather than what is done to the
+         text in it.  It holds the mode the interface is drawn in and which
+         toolbars are shown at all, and neither row is answered by this module:
+         the mode list is read from the modes written for Scribe in
+         officecfg/registry/data/org/openoffice/Office/UI/ToolbarMode.xcu, and the
+         toolbar list is built from what the window already stores about its own
+         panels.  Both are commands of the office, which is why there is nothing
+         for them in the shell. -->
+    <menu:menu menu:id=".uno:ViewMenu">
+        <menu:menupopup>
+            <menu:menuitem menu:id=".uno:ToolbarMode" menu:style="text"/>
+            <menu:menuitem menu:id=".uno:AvailableToolbars" menu:style="text"/>
+        </menu:menupopup>
+    </menu:menu>
     <!-- The two menus that make a text editor a text editor rather than a bare
          text window, in the order the users of such an editor expect (Encoding
          before Language/Syntax).  Neither has any items written here: what is in

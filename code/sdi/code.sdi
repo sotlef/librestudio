@@ -494,6 +494,14 @@ shell code_Shell
 {
     import CodeView;
 
+    // Declared by the office (sfx.sdi); saying it here is what makes the tabbed
+    // interface askable of this module, and below is the ui file it is drawn from.
+    SID_NOTEBOOKBAR
+    [
+        ExecMethod  = Execute;
+        StateMethod = GetState;
+    ]
+
     SID_NEWDOC
     [
         ExecMethod  = Execute;

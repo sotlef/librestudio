@@ -38,7 +38,9 @@
 
 #include <com/sun/star/awt/XWindow2.hpp>
 #include <com/sun/star/code/core/theCode.hpp>
+#include <com/sun/star/frame/Desktop.hpp>
 #include <com/sun/star/frame/Frame.hpp>
+#include <com/sun/star/frame/XFramesSupplier.hpp>
 #include <com/sun/star/frame/XFrame2.hpp>
 #include <com/sun/star/frame/XModel3.hpp>
 #include <com/sun/star/frame/XSynchronousFrameLoader.hpp>
@@ -374,6 +376,20 @@ int CodeApplication::Main()
 
         uno::Reference<frame::XFrame2> xFrame(frame::Frame::create(xContext));
         xFrame->initialize(xWin);
+
+        // The frame tree, which a frame the office opens gets from its task creator
+        // and a frame built here gets from nobody: appending to the desktop's frames
+        // is what gives this frame its creator, and the creator is what activation
+        // walks up to -- see scribe/source/scribeapp.cxx, where the same lines carry
+        // the full trace.  Without a creator the window can hold the focus and still
+        // never become the desktop's active frame, so the view frame never becomes
+        // the current one and a command dispatched "on the active frame" has nothing
+        // to go to.  The activation itself is left to the window, as the office
+        // leaves it: asking here would be swallowed, because activate() only does
+        // anything while the frame is still inactive.
+        const uno::Reference<frame::XFramesSupplier> xDesktop(
+            frame::Desktop::create(xContext), uno::UNO_QUERY_THROW);
+        xDesktop->getFrames()->append(uno::Reference<frame::XFrame>(xFrame, uno::UNO_QUERY_THROW));
 
         rtl::Reference<SfxObjectShell> xDocShell = new ::code::DocShell();
         xDocShell->DoInitNew(SfxNewDocumentMacros::Allow);

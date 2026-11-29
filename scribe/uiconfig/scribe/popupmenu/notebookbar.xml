@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ * This file is part of the LibreOffice project.
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/.
+ *
+-->
+<!-- What the button at the right end of the ribbon's tab row shows.  The office
+     builds that button itself (NotebookbarTabControlBase's m_pOpenMenu) and, when
+     it is clicked, asks com.sun.star.comp.framework.ResourceMenuController for the
+     module's own "notebookbar" popup menu (sfx2/source/notebookbar/
+     NotebookbarTabControl.cxx, OpenNotebookbarPopupMenu, and
+     framework/source/uielement/resourcemenucontroller.cxx, which turns the name
+     into the private:resource/popupmenu/notebookbar this file is installed under).
+     A module without this file gets a menu with no rows in it: the office still
+     runs the popup, it just has nothing to show, which is what the button did
+     here before this file existed.
+
+     The rows are the commands this module already answers, the same ones the menu
+     bar offers: nothing is put on a ribbon or into this menu that the shell does
+     not execute.  The mode row is first because it is how the ribbon is left
+     again: officecfg's Controller.xcu binds .uno:ToolbarMode to
+     ToolbarModeMenuController for every module, and popups are filled by the same
+     MenuBarManager::FillMenu that fills the menu bar, so the row brings its
+     Standard Toolbar / Tabbed submenu here too. -->
+<menu:menupopup xmlns:menu="http://openoffice.org/2001/menu">
+  <menu:menuitem menu:id=".uno:ToolbarMode" menu:style="text"/>
+  <menu:menuitem menu:id=".uno:AvailableToolbars" menu:style="text"/>
+  <menu:menuseparator/>
+  <menu:menuitem menu:id=".uno:ScribeRunOutput"/>
+  <menu:menuseparator/>
+  <menu:menuitem menu:id=".uno:ScribeOptions" menu:style="text"/>
+</menu:menupopup>
