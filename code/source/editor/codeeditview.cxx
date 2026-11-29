@@ -355,9 +355,19 @@ void CodeEditView::MeasureFont(vcl::RenderContext& rRenderContext)
     m_aFont = Application::GetSettings().GetStyleSettings().GetFieldFont();
     m_aFont.SetFamilyName(FontName);
     m_aFont.SetPitch(PITCH_FIXED);
-    if (FontSize > 0)
+    // The height the platform put on the system's fonts is points, not pixels:
+    // gtk3's pango_to_vcl takes pango's size, qt's toVclFont takes
+    // QFontInfo::pointSize, and Windows' ImplSalLogFontToFontW divides the pixel
+    // height by LOGPIXELSY and multiplies it by 72.  This window's device has its
+    // map mode off, so a height given to it is pixels, and reading the system's
+    // points as those pixels drew the text DPI/72 times too small -- the 9 point
+    // field font of a Plasma desktop came out 9 pixels tall at 144 dpi, half the
+    // 18 pixel text the toolkit drew around it.  The size the user set was always
+    // in points, so both answers go through the same conversion.
+    const sal_Int32 nPoints = FontSize > 0 ? FontSize : m_aFont.GetFontHeight();
+    if (nPoints > 0)
         m_aFont.SetFontSize(Size(0, std::max<tools::Long>(
-                                        1, FontSize * rRenderContext.GetDPIY() / 72)));
+                                        1, nPoints * rRenderContext.GetDPIY() / 72)));
     if (m_nZoom != 100)
         m_aFont.SetFontSize(
             Size(0, std::max<tools::Long>(1, m_aFont.GetFontHeight() * m_nZoom / 100)));
