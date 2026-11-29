@@ -352,6 +352,7 @@ set(VCL_SOURCES
     vcl/source/bitmap/BlendFrameCache
     vcl/source/bitmap/Octree
     vcl/source/bitmap/salbmp
+    vcl/source/canvas/CanvasFactory
     vcl/source/image/Image
     vcl/source/image/ImageTree
     vcl/source/image/ImageRepository
@@ -662,6 +663,7 @@ if (USE_HEADLESS_CODE)
         vcl/headless/svpgdi
         vcl/headless/SvpGraphicsBackend
         vcl/headless/CairoCommon
+        vcl/headless/cairo
         vcl/headless/cairohelper
         vcl/headless/BitmapHelper
         vcl/headless/svpdummies

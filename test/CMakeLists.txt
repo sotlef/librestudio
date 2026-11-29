@@ -154,6 +154,7 @@ set(TEST_SOURCES
     test/source/callgrind
     test/source/xmltesttools
     test/source/htmltesttools
+    test/source/pdftesttools
     test/source/screenshot_test
     test/source/unoapi_property_testers
     test/source/lokcallback

@@ -53,7 +53,7 @@
 # udkapi), use_libraries basegfx comphelper $(if $(ENABLE_WASM_STRIP_CANVAS),
 # ,cppcanvas) cppu cppuhelper sal salhelper drawinglayer drawinglayercore vcl
 # test unotest svt tl utl, use_externals(boost_headers), use_ure + use_vcl
-# (3 protector pairs), use_components (7 names, see below), use_configuration
+# (3 protector pairs), use_components (6 names, see below), use_configuration
 # -> CONFIGURATION. ENABLE_WASM_STRIP_CANVAS is not defined anywhere in this
 # port (grepped for it project-wide; matches drawinglayer/CMakeLists.txt's
 # own header note that it "is not defined in this build, matching upstream
@@ -70,36 +70,41 @@
 #   - "framework/util/fwk" -> "fwk" (framework/CMakeLists.txt).
 #   All five (configmgr, i18npool, ucb1, ucpfile1, fwk) resolve to real,
 #   already-registered components.
-#   - "canvas/source/vcl/vclcanvas" and "canvas/source/factory/canvasfactory"
-#     do NOT resolve -- FLAGGED, not invented. canvas/CMakeLists.txt only
-#     ports canvastools (canvas/source/tools/*); its own header comment says
-#     outright that Library_canvasfactory.mk and Library_vclcanvas.mk
-#     (the canvas::Factory service and the VCL canvas back end) are "not
-#     needed by anything ported so far and are not ported yet" -- that was
-#     true until now, since drawinglayer_processors is the first thing in
-#     this port to actually need them. No librestudio_add_component() call
-#     for either exists anywhere in the tree (grepped project-wide), so
-#     COMPONENTS below omits both rather than inventing lookup keys that
-#     would just hit librestudio_add_cppunit_test()'s own FATAL_ERROR at
-#     configure time. Concretely, this leaves a real runtime gap: qa/unit/
+#   - "canvas/source/vcl/vclcanvas" does NOT resolve -- FLAGGED, not invented.
+#     canvas/CMakeLists.txt only ports canvastools (canvas/source/tools/*);
+#     its own header comment says outright that Library_vclcanvas.mk (the VCL
+#     canvas back end) is "not needed by anything ported so far and is not
+#     ported yet" -- and drawinglayer_processors is the first thing in this
+#     port to actually need it.  This .mk's list used to name canvasfactory
+#     alongside it; upstream has since merged that library into Library_vcl,
+#     so the canvas::Factory service itself now arrives through
+#     vcl.common.component, which this port does register, and the name is
+#     gone from the .mk (grepped: no .mk in the tree names
+#     canvas/source/factory any more). No librestudio_add_component() call
+#     for vclcanvas exists anywhere in the tree (grepped project-wide), so
+#     COMPONENTS below omits it rather than inventing a lookup key that would
+#     just hit librestudio_add_cppunit_test()'s own FATAL_ERROR at configure
+#     time. Concretely, the runtime gap stands either way: qa/unit/
 #     vclmetafileprocessor2d.cxx's setupCanvas() calls
-#     mVclDevice->GetCanvas(), which (via canvas::vclcanvas + the
-#     canvas::Factory UNO service canvas::vclcanvas registers itself
-#     through) needs those two components in UNO_SERVICES to hand back a
-#     working rendering::XCanvas -- without them it will most likely return
-#     an empty reference at run time and the "draw the metafile using
-#     canvas" assertions later in that test case will fail. strokeattribute
-#     and vclpixelprocessor2d do not touch canvas at all (grepped both .cxx
-#     files for "canvas"/"createInstance"/"rendering::", no hits), so only
-#     part of one of the three source files is affected. This is a
-#     pre-existing porting gap (canvas's own back-end libraries being
-#     unported), not something to work around here; a later wave that ports
-#     Library_vclcanvas.mk/Library_canvasfactory.mk into canvas/
-#     CMakeLists.txt should add "vclcanvas"/"canvasfactory" (or whatever
-#     names it registers them under) to this test's COMPONENTS list.
+#     mVclDevice->GetCanvas(), which needs the factory to instantiate
+#     canvas::vclcanvas -- and with that back end unregistered it will most
+#     likely return an empty reference at run time, so the "draw the metafile
+#     using canvas" assertions later in that test case will fail.
+#     strokeattribute, vclpixelprocessor2d and the two added
+#     GlowPrimitive2dTest/ReflectionPrimitive2dTest do not touch canvas at
+#     all (grepped all four .cxx files for
+#     "canvas"/"createInstance"/"rendering::", 0 hits each), so only part of
+#     one of the five source files is affected. This is a pre-existing
+#     porting gap (canvas's own back-end library being unported), not
+#     something to work around here; a later wave that ports
+#     Library_vclcanvas.mk into canvas/CMakeLists.txt should add "vclcanvas"
+#     (or whatever name it registers it under) to this test's COMPONENTS
+#     list.
 librestudio_add_cppunit_test(drawinglayer_processors
     SOURCES
         drawinglayer/qa/unit/strokeattribute
+        drawinglayer/qa/unit/GlowPrimitive2dTest
+        drawinglayer/qa/unit/ReflectionPrimitive2dTest
         drawinglayer/qa/unit/vclmetafileprocessor2d
         drawinglayer/qa/unit/vclpixelprocessor2d
     LIBRARIES basegfx comphelper cppcanvas cppu cppuhelper sal salhelper
