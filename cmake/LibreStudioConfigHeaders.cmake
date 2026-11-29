@@ -499,6 +499,25 @@ foreach (_switch USING_X11 USE_HEADLESS_CODE ENABLE_WASM_STRIP_SPLASH ENABLE_GEN
     endif ()
 endforeach ()
 
+# QT6_USING_X11 takes configure.ac's own single condition -- USING_X11, tested
+# inside its Qt6 block at ~14405 -- instead of "is the Qt6 plug-in built",
+# because this port's ENABLE_QT6 option is declared in vcl/CMakeLists.txt and is
+# therefore not readable from here: this file is included above
+# add_subdirectory(vcl).  Nothing is lost by that.  The four files that read the
+# macro (QtTools.hxx, QtFrame.cxx, QtInstance.cxx, QtX11Support.cxx) are all
+# sources of the Qt plug-in, so the value is inert in a build that compiles
+# none of them, and a build that compiles them wants 1 exactly when it is an X11
+# build -- which is the whole reason the plug-in's headers need the #undef list
+# the macro guards.  Getting it wrong is not a behaviour difference but a parse
+# error: Xlib's None arrives through vcl/inc/unx/sessioninhibitor.hxx and the
+# next enum member called None, in
+# include/vcl/accessibility/AccessibleTextAttributeHelper.hxx, is then "expected
+# identifier before numeric constant".
+set(QT6_USING_X11_CONFIG 0)
+if (USING_X11)
+    set(QT6_USING_X11_CONFIG 1)
+endif ()
+
 set(ENABLE_CAIRO_CANVAS 1)      # cairo is linked into libvcl through
                                 # USE_HEADLESS_CODE, and upstream's option is on
                                 # by default when it is available

@@ -1482,6 +1482,18 @@ if (ENABLE_QT6)
     # qmake mechanism.
     pkg_check_modules(QT6 REQUIRED IMPORTED_TARGET Qt6Core Qt6Gui Qt6Widgets)
 
+    # configure.ac:14405-14409, reached only inside this same Qt6 block: with
+    # USING_X11, Qt6 gains xcb ("needed for key modifier handling in X11", its
+    # own words) through QT6_CFLAGS/QT6_LIBS, and QT6_USING_X11 is defined --
+    # see cmake/config/config_vclplug.h.in for what that macro switches.  The
+    # library is a real link dependency here rather than only the macro's
+    # justification: vcl/qt5/QtX11Support.cxx, which Library_vclplug_qt6.mk
+    # adds $(if $(USING_X11), ...) and which the source list below therefore
+    # carries, calls xcb_change_property.
+    if (USING_X11)
+        pkg_check_modules(QT6_XCB REQUIRED IMPORTED_TARGET xcb)
+    endif ()
+
     # Meta Object Compiler lookup. configure.ac (lines 14357-14369) builds
     # moc6_search_path by hand from every Qt6 libdir's libexec/ sibling, then the
     # plain libdirs, then $PATH, and calls
@@ -1716,6 +1728,10 @@ if (ENABLE_QT6)
         PkgConfig::EPOXY ${LIBRESTUDIO_GRAPHITE2_TARGET}
         PkgConfig::QT6
         m dl)
+
+    if (USING_X11)
+        target_link_libraries(vclplug_qt6 PRIVATE PkgConfig::QT6_XCB)
+    endif ()
 
     # $(if $(filter TRUE,$(ENABLE_CAIRO_CANVAS) $(USE_HEADLESS_CODE)),cairo)
     # from the externals list (lines 58-68). Both switches are TRUE in this
