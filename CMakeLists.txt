@@ -851,6 +851,16 @@ librestudio_pkgconfig(NAME CLUCENE MODULES libclucene-core DRIVER clucene
 # pkg_check_modules like everything else in this section.
 find_package(box2d REQUIRED)
 
+# md4c is the one lazily-resolved external whose probe is hoisted above the
+# configuration headers: config_md4c.h has to say which md4c this build
+# compiles against, because sw/source/filter/md/mdcallbcks.cxx chooses md4c's
+# two callback-API shapes from it ("#if MD4C_MAJOR > 0 || (MD4C_MAJOR == 0 &&
+# MD4C_MINOR >= 6)").  Same reason liblangtag is probed above for
+# LIBLANGTAG_INLINE_FIX.  This only moves the decision earlier -- sc's and
+# sw's own librestudio_pkgconfig(MODULES md4c) calls hit the memoisation in
+# _librestudio_dependency_cached() and return the already-resolved target.
+librestudio_pkgconfig(MODULES md4c)
+
 # --- configuration headers ----------------------------------------------------
 #
 # Generated once everything above has been found, because several of their
