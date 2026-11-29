@@ -425,7 +425,7 @@ add_dependencies(xo officecfg_headers udkapi_normal_headers offapi_normal_header
 target_compile_definitions(xo PRIVATE XMLOFF_DLLIMPLEMENTATION)
 target_link_libraries(xo PRIVATE
     basegfx chart2api comphelper cppu cppuhelper docmodel i18nlangtag sal
-    salhelper sax svl tl utl vcl
+    salhelper sax sfx svl tl utl vcl
     Boost::boost)
 
 # The component's implementations are split across four files -- one per

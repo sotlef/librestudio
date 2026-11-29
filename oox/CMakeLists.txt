@@ -408,7 +408,7 @@ target_compile_definitions(oox PRIVATE OOX_DLLIMPLEMENTATION)
 
 target_link_libraries(oox PRIVATE
     basegfx comphelper cppu cppuhelper docmodel drawinglayer editeng
-    i18nlangtag msfilter sal sax sfx svl svt svx svxcore sot tl utl vcl
+    i18nlangtag msfilter sal salhelper sax sfx svl svt svx svxcore sot tl utl vcl
     xmlscript xo
     Boost::boost)
 
