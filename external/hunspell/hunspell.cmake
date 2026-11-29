@@ -31,12 +31,11 @@ function(librestudio_vendor_hunspell)
     librestudio_fetch_tarball(hunspell hunspell-1.7.3.tar.gz
         433274dac0619cb00c2e18b43a3dd3a9d50da5b5613fa9b5c21781e35dd76bc1)
 
-    # UnpackedTarball_hunspell.mk's own single patch, at the module's
-    # default patchlevel 1 (no gb_UnpackedTarball_set_patchlevel call for
-    # hunspell anywhere in the tree -- grepped -- and solenv/gbuild/
-    # UnpackedTarball.mk's own gb_UnpackedTarball_PATCHLEVEL_DEFAULT is 1).
-    librestudio_apply_patches(hunspell "${hunspell_SOURCE_DIR}" "${_librestudio_driver_dir}" 1
-        fix_morphological_analysis_for_compound_words.patch)
+    # UnpackedTarball_hunspell.mk applies no patches at all now -- its one
+    # patch (fix_morphological_analysis_for_compound_words.patch) and the
+    # tarball's own patch list were dropped upstream, the file is gone from
+    # external/hunspell -- so there is nothing here to apply and no
+    # librestudio_apply_patches call to make.
 
     find_program(MAKE_EXECUTABLE make REQUIRED)
     include(ExternalProject)

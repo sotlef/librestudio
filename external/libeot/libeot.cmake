@@ -29,16 +29,12 @@ function(librestudio_vendor_libeot)
     librestudio_fetch_tarball(libeot libeot-0.01.tar.bz2
         cf5091fa8e7dcdbe667335eb90a2cfdd0a3fe8f8c7c8d1ece44d9d055736a06a)
 
-    # UnpackedTarball_libeot.mk's own 4 patches, in its own $(libeot_patches)
-    # order, at the module's own explicit default patchlevel 1
-    # (gb_UnpackedTarball_set_patchlevel,libeot,1). debug-no-werror.patch.0
-    # and ubsan.patch.0 each carry their own ".0" suffix, overriding to
-    # level 0; the other two fall through to the level-1 default.
-    librestudio_apply_patches(libeot "${libeot_SOURCE_DIR}" "${_librestudio_driver_dir}" 1
-        0001-remove-unused-err.h.patch
-        debug-no-werror.patch.0
-        ubsan.patch.0
-        0001-const-up-tripletEncodings.patch)
+    # UnpackedTarball_libeot.mk applies no patches at all now: all four
+    # (0001-remove-unused-err.h, debug-no-werror, ubsan,
+    # 0001-const-up-tripletEncodings) were dropped upstream and their files
+    # are gone from external/libeot, so there is no librestudio_apply_patches
+    # call left to make here -- including the level-1 default that
+    # gb_UnpackedTarball_set_patchlevel,libeot,1 used to set.
 
     find_program(MAKE_EXECUTABLE make REQUIRED)
     include(ExternalProject)

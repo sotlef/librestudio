@@ -18,11 +18,9 @@ function(librestudio_vendor_epubgen)
     librestudio_fetch_tarball(libepubgen libepubgen-0.1.1.tar.xz
         03e084b994cbeffc8c3dd13303b2cb805f44d8f2c3b79f7690d7e3fc7f6215ad)
 
-    # UnpackedTarball_libepubgen.mk's own 2 patches, default patchlevel 0
-    # (tdf-119539.patch.1 carries its own ".1" suffix).
-    librestudio_apply_patches(libepubgen "${libepubgen_SOURCE_DIR}" "${_librestudio_driver_dir}" 0
-        tdf-120491.patch
-        tdf-119539.patch.1)
+    # UnpackedTarball_libepubgen.mk applies no patches at all now -- both
+    # tdf-120491.patch and tdf-119539.patch.1 were dropped upstream and their
+    # files are gone from external/libepubgen -- so nothing is applied here.
 
     find_program(MAKE_EXECUTABLE make REQUIRED)
     include(ExternalProject)

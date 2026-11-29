@@ -26,25 +26,23 @@ function(librestudio_vendor_coinmp)
     librestudio_fetch_tarball(coinmp CoinMP-1.8.4.tgz
         3459fb0ccbdd39342744684338984ac4cc153fb0434f4cae8cf74bd67490a38d)
 
-    # UnpackedTarball_coinmp.mk's own patch list (17 entries;
-    # windows.build.patch.1 is real but `if (COM=MSC)`-gated in the .mk
-    # itself and skipped here -- not a Windows build).
+    # UnpackedTarball_coinmp.mk's own patch list, 12 entries as that file
+    # stands now.  Upstream dropped coinmp-msvc-disable-sse2, register,
+    # configure-exit, pedantic-errors, bind2nd, clang-with-path and
+    # windows.build -- the patch files are gone from external/coinmp, not
+    # merely unlisted -- and added deprecated-copy and implicit-fallthrough.
     # gb_UnpackedTarball_set_patchlevel,coinmp,0 is the module default;
     # every patch below with a numeric suffix overrides it per-patch, the
     # rest fall through to 0.
     librestudio_apply_patches(coinmp "${coinmp_SOURCE_DIR}" "${_librestudio_driver_dir}" 0
         no-binaries.patch.1
         werror-undef.patch.0
-        coinmp-msvc-disable-sse2.patch.1
+        deprecated-copy.patch.0
+        implicit-fallthrough.patch.0
         ubsan.patch.0
         rpath.patch
         libtool.patch
         Wnon-c-typedef-for-linkage.patch
-        register.patch
-        configure-exit.patch
-        pedantic-errors.patch
-        bind2nd.patch.1
-        clang-with-path.patch
         odr.patch
         const.patch.1
         const2.patch.1

@@ -31,11 +31,13 @@ function(librestudio_vendor_wps)
 
     # UnpackedTarball_libwps.mk's own patch list, default patchlevel 0.
     # rpath.patch.0 conditional on librevenge having been vendored.
+    # Upstream dropped 0001-const-up-some-things and tdf148749 -- their
+    # files are gone from external/libwps -- and added the long-double
+    # overloads one.
     set(_libwps_patches
         libtool.patch.0
         enumarith.patch
-        0001-const-up-some-things.patch.1
-        tdf148749.patch.1
+        0001-use-the-long-double-overloads-of-ldexp-and-pow.patch.1
         libwps-bundled-soname.patch.0)
     if (NOT LIBRESTUDIO_REVENGE_FOUND)
         list(PREPEND _libwps_patches rpath.patch.0)
