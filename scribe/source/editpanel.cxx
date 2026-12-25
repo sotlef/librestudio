@@ -82,6 +82,48 @@ void ShowTabOf(void* pPanel, const OUString& rUrl)
 {
     static_cast<EditorPanel*>(pPanel)->ShowTab(rUrl);
 }
+
+code::CodeEditView::FindOptions ToEditorFindOptions(const FindOptions& rOptions)
+{
+    code::CodeEditView::FindOptions aOptions;
+    aOptions.bMatchCase = rOptions.bMatchCase;
+    aOptions.bWholeWord = rOptions.bWholeWord;
+    switch (rOptions.eMode)
+    {
+        case FindMode::Normal:
+            aOptions.eMode = code::CodeEditView::SearchMode::Normal;
+            break;
+        case FindMode::Extended:
+            aOptions.eMode = code::CodeEditView::SearchMode::Extended;
+            break;
+        case FindMode::Regex:
+            aOptions.eMode = code::CodeEditView::SearchMode::Regex;
+            break;
+    }
+    aOptions.bWrapAround = rOptions.bWrapAround;
+    return aOptions;
+}
+
+FindStatus ToFindStatus(code::CodeEditView::SearchStatus eStatus)
+{
+    using Status = code::CodeEditView::SearchStatus;
+    switch (eStatus)
+    {
+        case Status::Found:
+            return FindStatus::Found;
+        case Status::NotFound:
+            return FindStatus::NotFound;
+        case Status::Empty:
+            return FindStatus::Empty;
+        case Status::InvalidPattern:
+            return FindStatus::InvalidPattern;
+        case Status::InvalidReplacement:
+            return FindStatus::InvalidReplacement;
+        case Status::ReadOnly:
+            return FindStatus::ReadOnly;
+    }
+    return FindStatus::NotFound;
+}
 }
 
 EditorPanel::EditorPanel(vcl::Window* pParent)
@@ -1369,6 +1411,65 @@ void EditorPanel::FocusEditor()
     DocumentContent* pContent = CurrentContent();
     if (pContent && pContent->mxView)
         pContent->mxView->TakeFocus();
+}
+
+FindOutcome EditorPanel::FindNext(const OUString& rFind, const FindOptions& rOptions,
+                                               bool bBackward)
+{
+    FindOutcome aOutcome;
+    DocumentContent* pContent = CurrentContent();
+    if (!pContent || !pContent->mxView)
+        return aOutcome;
+    const code::CodeEditView::FindResult aResult
+        = pContent->mxView->FindNext(rFind, ToEditorFindOptions(rOptions), bBackward);
+    aOutcome.eStatus = ToFindStatus(aResult.eStatus);
+    if (aResult.eStatus == code::CodeEditView::SearchStatus::Found)
+        pContent->mxView->RevealRange(aResult.aRange, false);
+    if (aResult.eStatus == code::CodeEditView::SearchStatus::Found && m_aChangedHdl)
+        m_aChangedHdl();
+    return aOutcome;
+}
+
+FindOutcome EditorPanel::ReplaceSelection(const OUString& rFind,
+                                                       const OUString& rReplacement,
+                                                       const FindOptions& rOptions)
+{
+    FindOutcome aOutcome;
+    DocumentContent* pContent = CurrentContent();
+    if (!pContent || !pContent->mxView)
+        return aOutcome;
+    const code::CodeEditView::ReplaceResult aResult = pContent->mxView->ReplaceSelection(
+        rFind, rReplacement, ToEditorFindOptions(rOptions));
+    aOutcome.eStatus = ToFindStatus(aResult.eStatus);
+    aOutcome.nReplaced = aResult.nReplaced;
+    if (aResult.nReplaced > 0 && m_aChangedHdl)
+        m_aChangedHdl();
+    return aOutcome;
+}
+
+FindOutcome EditorPanel::ReplaceAll(const OUString& rFind,
+                                                 const OUString& rReplacement,
+                                                 const FindOptions& rOptions)
+{
+    FindOutcome aOutcome;
+    DocumentContent* pContent = CurrentContent();
+    if (!pContent || !pContent->mxView)
+        return aOutcome;
+    const code::CodeEditView::ReplaceResult aResult
+        = pContent->mxView->ReplaceAll(rFind, rReplacement, ToEditorFindOptions(rOptions));
+    aOutcome.eStatus = ToFindStatus(aResult.eStatus);
+    aOutcome.nReplaced = aResult.nReplaced;
+    if (aResult.nReplaced > 0 && m_aChangedHdl)
+        m_aChangedHdl();
+    return aOutcome;
+}
+
+OUString EditorPanel::SelectedText() const
+{
+    const DocumentContent* pContent = Showing();
+    if (!pContent || !pContent->mxView)
+        return OUString();
+    return pContent->mxView->GetSelectedText();
 }
 
 bool EditorPanel::DoEditCommand(EditCommand eCommand)

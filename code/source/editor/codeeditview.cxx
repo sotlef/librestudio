@@ -27,7 +27,9 @@
 // this module already asks what a file's bytes are (code/source/services/
 // encoding.cxx).  u_strToUpper/u_strToLower come with ustring.h, u_isupper and
 // U16_NEXT with uchar.h.
+#include <unicode/regex.h>
 #include <unicode/uchar.h>
+#include <unicode/unistr.h>
 #include <unicode/ustring.h>
 #include "../uibridge.hxx"
 
@@ -685,6 +687,256 @@ sal_Int32 OffsetOf(const std::vector<OUString>& rLines, sal_Int32 nLine, sal_Int
     for (sal_Int32 n = 0; n < nLine; ++n)
         nOffset += rLines[n].getLength() + 1;
     return nOffset;
+}
+
+std::vector<sal_Int32> LineStartsOf(const std::vector<OUString>& rLines)
+{
+    std::vector<sal_Int32> aStarts;
+    aStarts.reserve(rLines.size());
+    sal_Int32 nOffset = 0;
+    for (const OUString& rLine : rLines)
+    {
+        aStarts.push_back(nOffset);
+        nOffset += rLine.getLength() + 1;
+    }
+    return aStarts;
+}
+
+css::code::core::Position PositionOfOffset(const std::vector<OUString>& rLines,
+                                           const std::vector<sal_Int32>& rStarts, sal_Int32 nOffset)
+{
+    const auto it = std::upper_bound(rStarts.begin(), rStarts.end(), nOffset);
+    sal_Int32 nLine = static_cast<sal_Int32>(it - rStarts.begin()) - 1;
+    nLine = std::clamp<sal_Int32>(nLine, 0, static_cast<sal_Int32>(rLines.size()) - 1);
+    const sal_Int32 nColumn
+        = std::clamp<sal_Int32>(nOffset - rStarts[nLine], 0, rLines[nLine].getLength());
+    return { nLine, nColumn };
+}
+
+icu::UnicodeString ToUnicode(const OUString& rText)
+{
+    return icu::UnicodeString(reinterpret_cast<const char16_t*>(rText.getStr()), rText.getLength());
+}
+
+OUString FromUnicode(const icu::UnicodeString& rText)
+{
+    return OUString(reinterpret_cast<const sal_Unicode*>(rText.getBuffer()), rText.length());
+}
+
+int HexValueOf(sal_Unicode c)
+{
+    if (c >= '0' && c <= '9')
+        return c - '0';
+    if (c >= 'a' && c <= 'f')
+        return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F')
+        return c - 'A' + 10;
+    return -1;
+}
+
+void AppendCodePoint(OUStringBuffer& rBuffer, sal_uInt32 nCode)
+{
+    if (nCode <= 0xFFFF)
+        rBuffer.append(static_cast<sal_Unicode>(nCode));
+    else if (nCode <= 0x10FFFF)
+    {
+        nCode -= 0x10000;
+        rBuffer.append(static_cast<sal_Unicode>(0xD800 + (nCode >> 10)));
+        rBuffer.append(static_cast<sal_Unicode>(0xDC00 + (nCode & 0x3FF)));
+    }
+}
+
+/// The escapes the extended search mode understands: \n, \r, \t, \0,
+/// \xHH, \x{...}, \uHHHH and the other C escapes; an unknown one is kept
+/// as the two characters it was typed as.
+OUString DecodeExtendedEscapes(const OUString& rText)
+{
+    OUStringBuffer aResult;
+    const sal_Int32 nLength = rText.getLength();
+    for (sal_Int32 i = 0; i < nLength; ++i)
+    {
+        const sal_Unicode c = rText[i];
+        if (c != '\\' || i + 1 >= nLength)
+        {
+            aResult.append(c);
+            continue;
+        }
+        const sal_Unicode e = rText[++i];
+        switch (e)
+        {
+            case 'n':
+                aResult.append('\n');
+                break;
+            case 'r':
+                aResult.append('\r');
+                break;
+            case 't':
+                aResult.append('\t');
+                break;
+            case '0':
+                aResult.append(sal_Unicode(0));
+                break;
+            case 'a':
+                aResult.append('\a');
+                break;
+            case 'b':
+                aResult.append('\b');
+                break;
+            case 'f':
+                aResult.append('\f');
+                break;
+            case 'v':
+                aResult.append('\v');
+                break;
+            case '\\':
+                aResult.append('\\');
+                break;
+            case 'x':
+            case 'u':
+            {
+                const sal_Int32 nStart = i + 1;
+                if (e == 'x' && nStart < nLength && rText[nStart] == '{')
+                {
+                    const sal_Int32 nClose = rText.indexOf('}', nStart + 1);
+                    if (nClose > nStart + 1)
+                    {
+                        sal_uInt32 nValue = 0;
+                        bool bValid = true;
+                        for (sal_Int32 n = nStart + 1; n < nClose; ++n)
+                        {
+                            const int nDigit = HexValueOf(rText[n]);
+                            if (nDigit < 0 || n - nStart > 6)
+                            {
+                                bValid = false;
+                                break;
+                            }
+                            nValue = (nValue << 4) | sal_uInt32(nDigit);
+                        }
+                        if (bValid && nValue <= 0x10FFFF)
+                        {
+                            AppendCodePoint(aResult, nValue);
+                            i = nClose;
+                            break;
+                        }
+                    }
+                }
+                const sal_Int32 nMaxDigits = e == 'x' ? 2 : 4;
+                sal_Int32 nCount = 0;
+                while (nCount < nMaxDigits && nStart + nCount < nLength
+                       && HexValueOf(rText[nStart + nCount]) >= 0)
+                    ++nCount;
+                if (e == 'u' && nCount != 4)
+                    nCount = 0;
+                if (nCount == 0)
+                {
+                    aResult.append('\\').append(e);
+                    break;
+                }
+                sal_uInt32 nValue = 0;
+                for (sal_Int32 n = 0; n < nCount; ++n)
+                    nValue = (nValue << 4) | sal_uInt32(HexValueOf(rText[nStart + n]));
+                AppendCodePoint(aResult, nValue);
+                i += nCount;
+                break;
+            }
+            default:
+                aResult.append('\\').append(e);
+                break;
+        }
+    }
+    return aResult.makeStringAndClear();
+}
+
+/// A literal text made safe for the ICU matcher: punctuation is escaped, and
+/// the characters an extended search can name (a line break, a tab, a NUL)
+/// become their regex escapes rather than a backslash before a control byte.
+OUString EscapeRegexLiteral(const OUString& rText)
+{
+    OUStringBuffer aEscaped;
+    for (sal_Int32 i = 0; i < rText.getLength(); ++i)
+    {
+        const sal_Unicode c = rText[i];
+        switch (c)
+        {
+            case '\n':
+                aEscaped.append("\\n");
+                break;
+            case '\r':
+                aEscaped.append("\\r");
+                break;
+            case '\t':
+                aEscaped.append("\\t");
+                break;
+            case 0:
+                aEscaped.append("\\x{0}");
+                break;
+            default:
+                if (c < 128 && !rtl::isAsciiAlphanumeric(c) && c != ' ' && c != '_')
+                    aEscaped.append('\\');
+                aEscaped.append(c);
+                break;
+        }
+    }
+    return aEscaped.makeStringAndClear();
+}
+
+/// The text taken literally (after the extended escapes, when that is the
+/// mode) unless it is a regular expression, with the whole word frame if
+/// asked for -- the same shape codeservices::FindPattern gives the search in
+/// files, so the two kinds of search agree about what a match is.
+OUString FindPatternOf(const OUString& rFind, CodeEditView::SearchMode eMode, bool bWholeWord)
+{
+    OUString aPattern;
+    if (eMode == CodeEditView::SearchMode::Regex)
+        aPattern = rFind;
+    else
+    {
+        const OUString aLiteral = eMode == CodeEditView::SearchMode::Extended
+                                      ? DecodeExtendedEscapes(rFind)
+                                      : rFind;
+        aPattern = EscapeRegexLiteral(aLiteral);
+    }
+    if (bWholeWord)
+        aPattern = u"\\b(?:"_ustr + aPattern + u")\\b"_ustr;
+    return aPattern;
+}
+
+std::unique_ptr<icu::RegexMatcher> MakeMatcher(const OUString& rFind,
+                                               const CodeEditView::FindOptions& rOptions,
+                                               UErrorCode& rError)
+{
+    const OUString aPattern = FindPatternOf(rFind, rOptions.eMode, rOptions.bWholeWord);
+    uint32_t nFlags = UREGEX_MULTILINE;
+    if (!rOptions.bMatchCase)
+        nFlags |= UREGEX_CASE_INSENSITIVE;
+    return std::make_unique<icu::RegexMatcher>(ToUnicode(aPattern), nFlags, rError);
+}
+
+struct MatchOffsets
+{
+    sal_Int32 nStart;
+    sal_Int32 nEnd;
+};
+
+std::vector<MatchOffsets> CollectMatches(icu::RegexMatcher& rMatcher,
+                                         const icu::UnicodeString& rInput, UErrorCode& rError)
+{
+    std::vector<MatchOffsets> aMatches;
+    rMatcher.reset(rInput);
+    rError = U_ZERO_ERROR;
+    while (rMatcher.find(rError) && U_SUCCESS(rError))
+    {
+        const sal_Int32 nStart = rMatcher.start(rError);
+        const sal_Int32 nEnd = rMatcher.end(rError);
+        if (U_FAILURE(rError))
+            break;
+        if (!aMatches.empty() && nStart == aMatches.back().nStart && nEnd == aMatches.back().nEnd)
+            break;
+        aMatches.push_back({ nStart, nEnd });
+        if (nStart == nEnd && nStart >= rInput.length())
+            break;
+    }
+    return aMatches;
 }
 }
 
@@ -1916,6 +2168,231 @@ void CodeEditView::SelectAll()
     m_bRect = false;
     m_aAnchor = { 0, 0 };
     MoveCaret({ static_cast<sal_Int32>(m_aLines.size()) - 1, m_aLines.back().getLength() }, true);
+}
+
+OUString CodeEditView::GetSelectedText() const
+{
+    if (!HasSelection())
+        return OUString();
+    return m_bRect ? RectText() : TextIn(Selection());
+}
+
+CodeEditView::FindResult CodeEditView::FindNext(const OUString& rFind,
+                                                const FindOptions& rOptions,
+                                                bool bBackward) const
+{
+    FindResult aResult;
+    if (rFind.isEmpty())
+    {
+        aResult.eStatus = SearchStatus::Empty;
+        return aResult;
+    }
+    const OUString aText = GetText();
+    const icu::UnicodeString aInput = ToUnicode(aText);
+    UErrorCode eError = U_ZERO_ERROR;
+    std::unique_ptr<icu::RegexMatcher> xMatcher = MakeMatcher(rFind, rOptions, eError);
+    if (U_FAILURE(eError))
+    {
+        aResult.eStatus = SearchStatus::InvalidPattern;
+        return aResult;
+    }
+
+    sal_Int32 nStartOffset = 0;
+    if (HasSelection() && !m_bRect)
+    {
+        const Range aSelection = Selection();
+        const Position aAt = bBackward ? aSelection.Start : aSelection.End;
+        nStartOffset = OffsetOf(m_aLines, aAt.Line, aAt.Column);
+    }
+    else
+    {
+        const Position aCaret = ClampPosition(m_aCaret);
+        nStartOffset = OffsetOf(m_aLines, aCaret.Line, aCaret.Column);
+    }
+
+    const std::vector<MatchOffsets> aMatches = CollectMatches(*xMatcher, aInput, eError);
+    if (aMatches.empty())
+    {
+        aResult.eStatus = SearchStatus::NotFound;
+        return aResult;
+    }
+
+    const MatchOffsets* pChosen = nullptr;
+    if (!bBackward)
+    {
+        for (const MatchOffsets& rMatch : aMatches)
+            if (rMatch.nStart >= nStartOffset)
+            {
+                pChosen = &rMatch;
+                break;
+            }
+        if (!pChosen && rOptions.bWrapAround)
+            pChosen = &aMatches.front();
+    }
+    else
+    {
+        for (const MatchOffsets& rMatch : aMatches)
+            if (rMatch.nStart < nStartOffset)
+                pChosen = &rMatch;
+        if (!pChosen && rOptions.bWrapAround)
+            pChosen = &aMatches.back();
+    }
+    if (!pChosen)
+    {
+        aResult.eStatus = SearchStatus::NotFound;
+        return aResult;
+    }
+
+    const std::vector<sal_Int32> aStarts = LineStartsOf(m_aLines);
+    aResult.eStatus = SearchStatus::Found;
+    aResult.aRange.Start = PositionOfOffset(m_aLines, aStarts, pChosen->nStart);
+    aResult.aRange.End = PositionOfOffset(m_aLines, aStarts, pChosen->nEnd);
+    return aResult;
+}
+
+CodeEditView::ReplaceResult CodeEditView::ReplaceSelection(const OUString& rFind,
+                                                           const OUString& rReplacement,
+                                                           const FindOptions& rOptions)
+{
+    ReplaceResult aResult;
+    if (m_bObserveMode)
+    {
+        aResult.eStatus = SearchStatus::ReadOnly;
+        return aResult;
+    }
+    if (rFind.isEmpty())
+    {
+        aResult.eStatus = SearchStatus::Empty;
+        return aResult;
+    }
+    if (!HasSelection() || m_bRect)
+    {
+        aResult.eStatus = SearchStatus::NotFound;
+        return aResult;
+    }
+
+    const OUString aText = GetText();
+    const icu::UnicodeString aInput = ToUnicode(aText);
+    UErrorCode eError = U_ZERO_ERROR;
+    std::unique_ptr<icu::RegexMatcher> xMatcher = MakeMatcher(rFind, rOptions, eError);
+    if (U_FAILURE(eError))
+    {
+        aResult.eStatus = SearchStatus::InvalidPattern;
+        return aResult;
+    }
+    const Range aSelection = Selection();
+    const sal_Int32 nSelStart = OffsetOf(m_aLines, aSelection.Start.Line, aSelection.Start.Column);
+    const sal_Int32 nSelEnd = OffsetOf(m_aLines, aSelection.End.Line, aSelection.End.Column);
+    xMatcher->reset(aInput);
+    if (!xMatcher->find(nSelStart, eError) || U_FAILURE(eError)
+        || xMatcher->start(eError) != nSelStart || xMatcher->end(eError) != nSelEnd)
+    {
+        aResult.eStatus = SearchStatus::NotFound;
+        return aResult;
+    }
+
+    OUString aNewText = rReplacement;
+    if (rOptions.eMode == SearchMode::Regex)
+    {
+        icu::UnicodeString aReplaced;
+        xMatcher->appendReplacement(aReplaced, ToUnicode(rReplacement), eError);
+        if (U_FAILURE(eError))
+        {
+            aResult.eStatus = SearchStatus::InvalidReplacement;
+            return aResult;
+        }
+        icu::UnicodeString aPart;
+        aReplaced.extractBetween(nSelStart, aReplaced.length(), aPart);
+        aNewText = FromUnicode(aPart);
+    }
+    else if (rOptions.eMode == SearchMode::Extended)
+        aNewText = DecodeExtendedEscapes(rReplacement);
+
+    Replace(aSelection, aNewText, true);
+    aResult.eStatus = SearchStatus::Found;
+    aResult.nReplaced = 1;
+    return aResult;
+}
+
+CodeEditView::ReplaceResult CodeEditView::ReplaceAll(const OUString& rFind,
+                                                     const OUString& rReplacement,
+                                                     const FindOptions& rOptions)
+{
+    ReplaceResult aResult;
+    if (m_bObserveMode)
+    {
+        aResult.eStatus = SearchStatus::ReadOnly;
+        return aResult;
+    }
+    if (rFind.isEmpty())
+    {
+        aResult.eStatus = SearchStatus::Empty;
+        return aResult;
+    }
+
+    const OUString aText = GetText();
+    const icu::UnicodeString aInput = ToUnicode(aText);
+    UErrorCode eError = U_ZERO_ERROR;
+    std::unique_ptr<icu::RegexMatcher> xMatcher = MakeMatcher(rFind, rOptions, eError);
+    if (U_FAILURE(eError))
+    {
+        aResult.eStatus = SearchStatus::InvalidPattern;
+        return aResult;
+    }
+    const std::vector<MatchOffsets> aMatches = CollectMatches(*xMatcher, aInput, eError);
+    if (aMatches.empty())
+    {
+        aResult.eStatus = SearchStatus::NotFound;
+        return aResult;
+    }
+
+    OUString aReplacementText = rReplacement;
+    if (rOptions.eMode != SearchMode::Regex)
+    {
+        if (rOptions.eMode == SearchMode::Extended)
+            aReplacementText = DecodeExtendedEscapes(rReplacement);
+        OUStringBuffer aEscaped;
+        for (sal_Int32 i = 0; i < aReplacementText.getLength(); ++i)
+        {
+            const sal_Unicode c = aReplacementText[i];
+            if (c == '$' || c == '\\')
+                aEscaped.append('\\');
+            aEscaped.append(c);
+        }
+        aReplacementText = aEscaped.makeStringAndClear();
+    }
+    xMatcher->reset(aInput);
+    eError = U_ZERO_ERROR;
+    const icu::UnicodeString aReplaced
+        = xMatcher->replaceAll(ToUnicode(aReplacementText), eError);
+    if (U_FAILURE(eError))
+    {
+        aResult.eStatus = SearchStatus::InvalidReplacement;
+        return aResult;
+    }
+    aResult.eStatus = SearchStatus::Found;
+    aResult.nReplaced = static_cast<sal_Int32>(aMatches.size());
+    const OUString aNewText = FromUnicode(aReplaced);
+    if (aNewText == aText)
+        return aResult;
+
+    const Position aCaretBefore = ClampPosition(m_aCaret);
+    const Position aAnchorBefore = ClampPosition(m_aAnchor);
+    Range aAll;
+    aAll.Start = { 0, 0 };
+    aAll.End = { static_cast<sal_Int32>(m_aLines.size()) - 1,
+                 m_aLines.back().getLength() };
+    m_bRect = false;
+    Replace(aAll, aNewText, true);
+    // Replace leaves the caret at the end of what it wrote; put the caret and
+    // the view back where the user was, clamped to the document that came back.
+    m_aCaret = ClampPosition(aCaretBefore);
+    m_aAnchor = ClampPosition(aAnchorBefore);
+    m_nWantedColumn = VisualColumn(m_aLines[m_aCaret.Line], m_aCaret.Column);
+    ScrollInto(m_aCaret, false);
+    CaretMoved();
+    Invalidate();
+    return aResult;
 }
 
 bool CodeEditView::KeyInput(const KeyEvent& rEvent) { return HandleKey(rEvent); }

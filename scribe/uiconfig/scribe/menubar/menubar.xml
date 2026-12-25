@@ -42,6 +42,11 @@
             <menu:menuitem menu:id=".uno:Copy"/>
             <menu:menuitem menu:id=".uno:Paste"/>
             <menu:menuitem menu:id=".uno:SelectAll"/>
+            <menu:menuseparator/>
+            <menu:menuitem menu:id=".uno:ScribeFind"/>
+            <menu:menuitem menu:id=".uno:ScribeFindNext"/>
+            <menu:menuitem menu:id=".uno:ScribeFindPrevious"/>
+            <menu:menuitem menu:id=".uno:ScribeReplace"/>
         </menu:menupopup>
     </menu:menu>
     <!-- View: how the window itself is arranged, rather than what is done to the

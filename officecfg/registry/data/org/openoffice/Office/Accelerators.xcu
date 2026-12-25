@@ -467,6 +467,32 @@ Ctrl+Shift+u aka U_SHIFT_MOD1 under GTK/IBUS is for unicode key input
             <value xml:lang="en-US">.uno:ScribeOpenLastClosed</value>
           </prop>
         </node>
+        <!-- Find and Replace: the keys every text editor gives them, Ctrl+F,
+           Ctrl+H, F3 and Shift+F3. -->
+        <node oor:name="F_MOD1" oor:op="replace">
+          <prop oor:name="Command">
+            <value xml:lang="x-no-translate">L10N SHORTCUTS - NO TRANSLATE</value>
+            <value xml:lang="en-US">.uno:ScribeFind</value>
+          </prop>
+        </node>
+        <node oor:name="H_MOD1" oor:op="replace">
+          <prop oor:name="Command">
+            <value xml:lang="x-no-translate">L10N SHORTCUTS - NO TRANSLATE</value>
+            <value xml:lang="en-US">.uno:ScribeReplace</value>
+          </prop>
+        </node>
+        <node oor:name="F3" oor:op="replace">
+          <prop oor:name="Command">
+            <value xml:lang="x-no-translate">L10N SHORTCUTS - NO TRANSLATE</value>
+            <value xml:lang="en-US">.uno:ScribeFindNext</value>
+          </prop>
+        </node>
+        <node oor:name="F3_SHIFT" oor:op="replace">
+          <prop oor:name="Command">
+            <value xml:lang="x-no-translate">L10N SHORTCUTS - NO TRANSLATE</value>
+            <value xml:lang="en-US">.uno:ScribeFindPrevious</value>
+          </prop>
+        </node>
         <!-- Macros: Ctrl+Shift+R and Ctrl+Shift+P, the two keys the users of a
              tabbed text editor already have for the two things a macro is for,
              and Ctrl+Shift+M for keeping one.  Not Ctrl+Shift+S, which the key

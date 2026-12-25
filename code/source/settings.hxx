@@ -53,9 +53,19 @@ struct BehaviorSettings
     /// the state Find in Files comes back with
     OUString aFindLookIn;
     OUString aFindFileTypes;
+    /// how Scribe's Find reads what was typed
+    enum FindMode : sal_Int32
+    {
+        FindNormal = 0,
+        FindExtended = 1,
+        FindRegex = 2
+    };
     bool bFindMatchCase = false;
     bool bFindWholeWord = false;
     bool bFindRegex = false;
+    sal_Int32 nFindMode = FindNormal;
+    bool bFindBackward = false;
+    bool bFindWrapAround = true;
     bool bFindPreserveCase = false;
     bool bFindExternal = false;
     bool bFindMisc = false;

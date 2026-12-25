@@ -181,6 +181,57 @@ public:
     void Paste();
     void SelectAll();
 
+    /// How Find reads the text it was given: literally, with the extended
+    /// escapes (\n, \r, \t, \0, \x..., \u...), or as an ICU regular expression.
+    enum class SearchMode
+    {
+        Normal,
+        Extended,
+        Regex
+    };
+    /// What Find and Replace ask of the text: the choices a host's dialog
+    /// shows, with wrapping kept here because a search that reaches the end
+    /// either starts again from the other side or says it found nothing.
+    struct FindOptions
+    {
+        bool bMatchCase = false;
+        bool bWholeWord = false;
+        SearchMode eMode = SearchMode::Normal;
+        bool bWrapAround = true;
+    };
+    enum class SearchStatus
+    {
+        Found,
+        NotFound,
+        Empty,
+        InvalidPattern,
+        InvalidReplacement,
+        ReadOnly
+    };
+    struct FindResult
+    {
+        SearchStatus eStatus = SearchStatus::NotFound;
+        css::code::core::Range aRange;
+    };
+    struct ReplaceResult
+    {
+        SearchStatus eStatus = SearchStatus::NotFound;
+        sal_Int32 nReplaced = 0;
+    };
+    /// Finds the next match of rFind after the selection (or from the caret when
+    /// nothing is selected), or the previous one before it when bBackward.  Does
+    /// not move the selection: RevealRange shows the result and selects it.
+    FindResult FindNext(const OUString& rFind, const FindOptions& rOptions, bool bBackward) const;
+    /// Replaces the selection when it is exactly a match of rFind.
+    ReplaceResult ReplaceSelection(const OUString& rFind, const OUString& rReplacement,
+                                   const FindOptions& rOptions);
+    /// Replaces every match of rFind in the whole text as one undo step.
+    ReplaceResult ReplaceAll(const OUString& rFind, const OUString& rReplacement,
+                             const FindOptions& rOptions);
+    /// The selected text, with a line break between lines; empty when nothing is
+    /// selected.
+    OUString GetSelectedText() const;
+
     // The line commands and the case of the text, as calls rather than as keys.
     // They began as the answer to Ctrl+D, Ctrl+Shift+L and the rest of KeyInput,
     // which is why they were private; a menu has to reach them too.  "Code" has no

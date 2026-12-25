@@ -281,4 +281,16 @@
 #define SID_SCRIBE_RENAMEFILE (SID_SCRIBE_START + 55)
 #define SID_SCRIBE_DELETEFILE (SID_SCRIBE_START + 56)
 
+// --- Edit: Find and Replace -------------------------------------------------
+//
+// Find opens the dialog on the last search (or on what is selected), Replace
+// opens the same dialog with the replace field in front; Find Next and Find
+// Previous repeat the last search without opening it.  Find is available in
+// observe mode, where the text can be read and searched; Replace is not,
+// because it would change the text that being observed forbids changing.
+#define SID_SCRIBE_FIND (SID_SCRIBE_START + 58)
+#define SID_SCRIBE_FINDNEXT (SID_SCRIBE_START + 59)
+#define SID_SCRIBE_FINDPREVIOUS (SID_SCRIBE_START + 60)
+#define SID_SCRIBE_REPLACE (SID_SCRIBE_START + 61)
+
 /* vim:set shiftwidth=4 softtabstop=4 expandtab: */

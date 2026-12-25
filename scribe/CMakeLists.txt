@@ -47,6 +47,9 @@ add_executable(scribe
     # end's, so it lives here rather than beside the menu that opens it (unlike the
     # menu itself, which only asks the panel through scribecore).
     "${CMAKE_SOURCE_DIR}/scribe/source/windowsdialog.cxx"
+    # Edit > Find... / Replace...: the dialog of the search in the tab that is
+    # showing, its options and histories kept in the editor's settings file.
+    "${CMAKE_SOURCE_DIR}/scribe/source/finddialog.cxx"
     # Options...: the dialog of code/source, compiled here as well as into "code"
     # because both applications open their own tree of pages through it; and
     # Scribe's pages, which are what that tree holds here (tabs and indentation,
@@ -220,6 +223,10 @@ set(SCRIBE_UI_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/scribe/ui/macromanagedialog.ui"
     # Window > Windows...: the table of every open tab.
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/scribe/ui/windowsdialog.ui"
+    # Edit > Find... / Replace...: the dialog and the page loaded into each of
+    # its two tabs.
+    "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/scribe/ui/finddialog.ui"
+    "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/scribe/ui/findpage.ui"
     # The pages of the Options dialog.  The dialog itself is
     # code/uiconfig/code/ui/optionsdialog.ui, which code_uiconfig (a dependency of
     # this target) already puts in the build tree for the same reason the editor's

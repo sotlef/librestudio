@@ -11,6 +11,7 @@
 
 #include "appstate.hxx"
 #include "editpanel.hxx"
+#include "finddialog.hxx" // Edit > Find... / Replace...
 #include "macrodialogs.hxx" // the Save Recording and Manage Macros dialogs
 #include "macromanager.hxx" // the commands a macro is made of
 // Options...: the dialog "Code" wrote and both applications open, and Scribe's
@@ -22,6 +23,7 @@
 #include "runoutputwindow.hxx" // the Output pane the commands' printout goes to
 #include "scribedocshell.hxx" // the model this view registers itself with
 #include "session.hxx"
+#include "settings.hxx" // code/source: the options and histories Find keeps
 #include "store.hxx"
 #include "windowsdialog.hxx" // Window > Windows..., the tabs all at once
 
@@ -238,6 +240,10 @@ void Shell::StateChanged()
     rBindings.Invalidate(SID_SCRIBE_PREVIOUS_TAB);
     rBindings.Invalidate(SID_SCRIBE_WINDOWS);
     rBindings.Invalidate(SID_SCRIBE_OPENLASTCLOSED);
+    rBindings.Invalidate(SID_SCRIBE_FIND);
+    rBindings.Invalidate(SID_SCRIBE_FINDNEXT);
+    rBindings.Invalidate(SID_SCRIBE_FINDPREVIOUS);
+    rBindings.Invalidate(SID_SCRIBE_REPLACE);
     mxSession->Changed();
 }
 
@@ -798,6 +804,68 @@ void Shell::Execute(SfxRequest& rReq)
                 mxPanel->ReopenCurrentAs(aEncoding);
             break;
         }
+        case SID_SCRIBE_FIND:
+        case SID_SCRIBE_REPLACE:
+            if (mxPanel && mxPanel->TabCount() != 0)
+            {
+                RunFindDialog(rReq.GetFrameWeld(), *mxPanel,
+                              rReq.GetSlot() == SID_SCRIBE_REPLACE);
+                mxPanel->FocusEditor();
+            }
+            break;
+        case SID_SCRIBE_FINDNEXT:
+        case SID_SCRIBE_FINDPREVIOUS:
+        {
+            if (!mxPanel || mxPanel->TabCount() == 0)
+                break;
+            const bool bNext = rReq.GetSlot() == SID_SCRIBE_FINDNEXT;
+            const ::code::BehaviorSettings aSettings = ::code::Settings::GetBehavior();
+            const OUString aFind = aSettings.aFindHistory.empty()
+                                       ? OUString()
+                                       : aSettings.aFindHistory.front();
+            if (aFind.isEmpty())
+            {
+                // Nothing has been searched for yet: ask for it the way Find does.
+                RunFindDialog(rReq.GetFrameWeld(), *mxPanel, false);
+                mxPanel->FocusEditor();
+                break;
+            }
+            FindOptions aOptions;
+            aOptions.bMatchCase = aSettings.bFindMatchCase;
+            aOptions.bWholeWord = aSettings.bFindWholeWord;
+            switch (aSettings.nFindMode)
+            {
+                case ::code::BehaviorSettings::FindExtended:
+                    aOptions.eMode = FindMode::Extended;
+                    break;
+                case ::code::BehaviorSettings::FindRegex:
+                    aOptions.eMode = FindMode::Regex;
+                    break;
+                default:
+                    aOptions.eMode = FindMode::Normal;
+                    break;
+            }
+            aOptions.bBackward = aSettings.bFindBackward;
+            aOptions.bWrapAround = aSettings.bFindWrapAround;
+            const bool bBackward = bNext ? aSettings.bFindBackward : !aSettings.bFindBackward;
+            const FindOutcome aOutcome = mxPanel->FindNext(aFind, aOptions, bBackward);
+            switch (aOutcome.eStatus)
+            {
+                case FindStatus::Found:
+                    SetStatusMessage(OUString());
+                    mxPanel->FocusEditor();
+                    break;
+                case FindStatus::NotFound:
+                    SetStatusMessage(u"No matches found."_ustr);
+                    break;
+                case FindStatus::InvalidPattern:
+                    SetStatusMessage(u"The regular expression is not valid."_ustr);
+                    break;
+                default:
+                    break;
+            }
+            break;
+        }
         case SID_SCRIBE_STATUS_LANGUAGE:
             // The bar's four clickable fields, in the order they stand.  Each of
             // them keeps answering with what it answered (GetState below), which is
@@ -1090,7 +1158,9 @@ void Shell::GetState(SfxItemSet& rSet)
             SID_SCRIBE_ZOOMOUT,              SID_SCRIBE_ZOOMRESET,
             SID_SCRIBE_OBSERVMODE,           SID_SCRIBE_COPYFILEPATH,
             SID_SCRIBE_COPYFILENAME,         SID_SCRIBE_OPENFILEDIR,
-            SID_SCRIBE_RENAMEFILE,           SID_SCRIBE_DELETEFILE };
+            SID_SCRIBE_RENAMEFILE,           SID_SCRIBE_DELETEFILE,
+            SID_SCRIBE_FIND,                 SID_SCRIBE_FINDNEXT,
+            SID_SCRIBE_FINDPREVIOUS,         SID_SCRIBE_REPLACE };
     for (sal_uInt16 nSlot : aNeedTab)
         if (rSet.GetItemState(nSlot, false) != SfxItemState::UNKNOWN && nTabs == 0)
             rSet.DisableItem(nSlot);
@@ -1116,7 +1186,8 @@ void Shell::GetState(SfxItemSet& rSet)
         SID_SCRIBE_INVERTCASE,      SID_SCRIBE_TOGGLECOMMENT,
         SID_SCRIBE_MOVELINEUP,      SID_SCRIBE_MOVELINEDOWN,
         SID_SCRIBE_INDENTBLOCK,     SID_SCRIBE_OUTDENTBLOCK,
-        SID_SCRIBE_TABTOSPACE,      SID_SCRIBE_SPACETOTAB };
+        SID_SCRIBE_TABTOSPACE,      SID_SCRIBE_SPACETOTAB,
+        SID_SCRIBE_REPLACE };
     for (sal_uInt16 nSlot : aNeedEditing)
         if (bObserving && rSet.GetItemState(nSlot, false) != SfxItemState::UNKNOWN)
             rSet.DisableItem(nSlot);

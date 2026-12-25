@@ -1135,6 +1135,79 @@ SfxVoidItem ScribeOptionsMenu SID_SCRIBE_OPTIONS_MENU
     GroupId = SfxGroupId::View;
 ]
 
+// Edit > Find..., Find Next, Find Previous, Replace...: the search in the tab that
+// is showing.  Find and Replace open scribe/source/finddialog.cxx and are not
+// recorded -- a dialog would come back at playback; Find Next and Find Previous
+// only move the selection to the next occurrence the last search described, so
+// they can be replayed like any other selection-moving command.
+SfxVoidItem ScribeFind SID_SCRIBE_FIND
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    NoRecord;
+
+    AccelConfig = TRUE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
+SfxVoidItem ScribeFindNext SID_SCRIBE_FINDNEXT
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = TRUE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
+SfxVoidItem ScribeFindPrevious SID_SCRIBE_FINDPREVIOUS
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = TRUE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
+SfxVoidItem ScribeReplace SID_SCRIBE_REPLACE
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    NoRecord;
+
+    AccelConfig = TRUE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
 // Options > Options...: the dialog the choices live in.  The command has no state to
 // answer for: it is enabled whenever there is a shell to open the window from, which
 // is what its presence in the shell below gives it.
@@ -1300,6 +1373,34 @@ shell scribe_Shell
     ]
 
     SID_SCRIBE_REOPEN_ENCODING
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    // Edit > Find and Replace.  Find Next and Find Previous need no state beyond
+    // the tab; Find needs one because there is no text to search without a tab,
+    // and Replace is greyed in observe mode with the other commands that change
+    // text (Shell::GetState).
+    SID_SCRIBE_FIND
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_FINDNEXT
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_FINDPREVIOUS
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_REPLACE
     [
         ExecMethod = Execute;
         StateMethod = GetState;

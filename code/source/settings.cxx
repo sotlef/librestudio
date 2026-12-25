@@ -292,6 +292,12 @@ BehaviorSettings GetBehavior()
         aSettings.bFindMatchCase = aTree.get("find.matchCase", aSettings.bFindMatchCase);
         aSettings.bFindWholeWord = aTree.get("find.matchWholeWord", aSettings.bFindWholeWord);
         aSettings.bFindRegex = aTree.get("find.useRegex", aSettings.bFindRegex);
+        aSettings.nFindMode = std::clamp<sal_Int32>(
+            aTree.get("find.mode", aSettings.bFindRegex ? sal_Int32(BehaviorSettings::FindRegex)
+                                                        : sal_Int32(BehaviorSettings::FindNormal)),
+            BehaviorSettings::FindNormal, BehaviorSettings::FindRegex);
+        aSettings.bFindBackward = aTree.get("find.backward", aSettings.bFindBackward);
+        aSettings.bFindWrapAround = aTree.get("find.wrapAround", aSettings.bFindWrapAround);
         aSettings.bFindPreserveCase = aTree.get("find.preserveCase", aSettings.bFindPreserveCase);
         aSettings.bFindExternal = aTree.get("find.includeExternal", aSettings.bFindExternal);
         aSettings.bFindMisc = aTree.get("find.includeMisc", aSettings.bFindMisc);
@@ -327,6 +333,9 @@ void SetBehavior(const BehaviorSettings& rSettings)
     aTree.put("find.matchCase", rSettings.bFindMatchCase);
     aTree.put("find.matchWholeWord", rSettings.bFindWholeWord);
     aTree.put("find.useRegex", rSettings.bFindRegex);
+    aTree.put("find.mode", rSettings.nFindMode);
+    aTree.put("find.backward", rSettings.bFindBackward);
+    aTree.put("find.wrapAround", rSettings.bFindWrapAround);
     aTree.put("find.preserveCase", rSettings.bFindPreserveCase);
     aTree.put("find.includeExternal", rSettings.bFindExternal);
     aTree.put("find.includeMisc", rSettings.bFindMisc);

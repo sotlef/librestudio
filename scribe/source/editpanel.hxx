@@ -72,6 +72,41 @@ enum class ToolCommand
     ToggleObserveMode
 };
 
+/// What Edit > Find/Replace asks of the tab that is showing.  The editor's
+/// own search types are mapped at the boundary the way ToolCommand's are, so
+/// that this header does not have to know the editor's header.
+enum class FindMode
+{
+    Normal,
+    Extended,
+    Regex
+};
+
+struct FindOptions
+{
+    bool bMatchCase = false;
+    bool bWholeWord = false;
+    FindMode eMode = FindMode::Normal;
+    bool bBackward = false;
+    bool bWrapAround = true;
+};
+
+enum class FindStatus
+{
+    Found,
+    NotFound,
+    Empty,
+    InvalidPattern,
+    InvalidReplacement,
+    ReadOnly
+};
+
+struct FindOutcome
+{
+    FindStatus eStatus = FindStatus::NotFound;
+    sal_Int32 nReplaced = 0;
+};
+
 /// The endings a file can be written with, in this window's words.  The editor's
 /// own enum is mapped at the boundary the way ToolCommand's entries are, so that
 /// this header does not have to know the editor's header.  Mixed is the answer of
@@ -291,6 +326,19 @@ public:
     /// Does what the Edit menu asks in the tab that is showing; false when
     /// there is no tab to do it in.
     bool DoEditCommand(EditCommand eCommand);
+
+    /// Edit > Find / Replace, and the two commands that repeat the last search:
+    /// all four work on the tab that is showing and need one.  FindNext selects
+    /// and reveals the match; ReplaceSelection changes the selection only when
+    /// it is itself a match; ReplaceAll changes every match as one undo step.
+    FindOutcome FindNext(const OUString& rFind, const FindOptions& rOptions, bool bBackward);
+    FindOutcome ReplaceSelection(const OUString& rFind, const OUString& rReplacement,
+                                 const FindOptions& rOptions);
+    FindOutcome ReplaceAll(const OUString& rFind, const OUString& rReplacement,
+                           const FindOptions& rOptions);
+    /// The text selected in the tab that is showing, empty when nothing is; a
+    /// multi-line selection keeps its line breaks.
+    OUString SelectedText() const;
 
     /// Tools > the line, word and case commands, and Observe Mode.  All of them
     /// work on the tab that is showing and need one, which is what false means;
