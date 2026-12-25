@@ -51,8 +51,6 @@ GuideEditView::GuideEditView() { SetAcceptsTab(true); }
 
 GuideEditView::~GuideEditView() = default;
 
-rtl::Reference<comphelper::OAccessible> GuideEditView::CreateAccessible() { return {}; }
-
 void GuideEditView::makeEditEngine()
 {
     WeldEditView::makeEditEngine();
@@ -72,8 +70,11 @@ void GuideEditView::LoadRtf(const OUString& rRtf)
     EditEngine* pEngine = GetEditEngine();
     if (!pEngine)
         return;
-    if (EditView* pView = GetEditView())
-        pView->SetSelection(ESelection(0, 0));
+    // Reading a document drops the paragraphs the view's selection still points
+    // at, and layout notifications sent in the middle of the read would query
+    // accessibility for a selection that no longer exists. Hold layout until the
+    // new text and a valid caret are in place.
+    const bool bWasUpdateLayout = pEngine->SetUpdateLayout(false);
     pEngine->EnableUndo(false);
     if (!rRtf.isEmpty())
     {
@@ -91,6 +92,7 @@ void GuideEditView::LoadRtf(const OUString& rRtf)
     pEngine->ClearModifyFlag();
     if (EditView* pView = GetEditView())
         pView->SetSelection(ESelection(0, 0));
+    pEngine->SetUpdateLayout(bWasUpdateLayout);
     Invalidate();
 }
 

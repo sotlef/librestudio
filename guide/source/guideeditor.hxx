@@ -39,7 +39,6 @@ public:
 
 protected:
     void makeEditEngine() override;
-    rtl::Reference<comphelper::OAccessible> CreateAccessible() override;
 
 private:
     SfxItemSet CurrentAttribs() const;

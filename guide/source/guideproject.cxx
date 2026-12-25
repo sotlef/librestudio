@@ -19,6 +19,7 @@
 #include <boost/property_tree/ptree.hpp>
 
 #include <algorithm>
+#include <set>
 #include <sstream>
 
 namespace guide
@@ -125,6 +126,8 @@ bool GuideProject::Load(const OUString& rUrl, OUString& rError)
             return false;
         }
         std::vector<GuideTopic> aTopics;
+        std::set<OUString> aIds;
+        sal_Int32 nGeneratedId = 0;
         if (auto aList = aTree.get_child_optional("topics"))
             for (const auto& rEntry : *aList)
             {
@@ -135,7 +138,16 @@ bool GuideProject::Load(const OUString& rUrl, OUString& rError)
                 aTopic.aParent = GetText(rNode, "parent", OUString());
                 aTopic.aContent = GetText(rNode, "content", OUString());
                 if (aTopic.aId.isEmpty())
-                    aTopic.aId = u"topic-"_ustr + OUString::number(aTopics.size() + 1);
+                {
+                    do
+                        aTopic.aId = u"topic-"_ustr + OUString::number(++nGeneratedId);
+                    while (aIds.count(aTopic.aId));
+                }
+                if (!aIds.insert(aTopic.aId).second)
+                {
+                    rError = u"The project file is damaged"_ustr;
+                    return false;
+                }
                 if (aTopic.aTitle.isEmpty())
                     aTopic.aTitle = u"Untitled"_ustr;
                 aTopics.push_back(std::move(aTopic));
@@ -144,6 +156,37 @@ bool GuideProject::Load(const OUString& rUrl, OUString& rError)
         {
             rError = u"The project has no topics"_ustr;
             return false;
+        }
+        auto findTopic = [&aTopics](const OUString& rId) -> GuideTopic*
+        {
+            for (GuideTopic& rTopic : aTopics)
+                if (rTopic.aId == rId)
+                    return &rTopic;
+            return nullptr;
+        };
+        for (GuideTopic& rTopic : aTopics)
+            if (!rTopic.aParent.isEmpty()
+                && (rTopic.aParent == rTopic.aId || !aIds.count(rTopic.aParent)))
+                rTopic.aParent.clear();
+        for (GuideTopic& rTopic : aTopics)
+        {
+            std::set<OUString> aSeen;
+            GuideTopic* pTopic = &rTopic;
+            while (!pTopic->aParent.isEmpty())
+            {
+                const OUString aParentId = pTopic->aParent;
+                if (aParentId == rTopic.aId || !aSeen.insert(aParentId).second)
+                {
+                    rTopic.aParent.clear();
+                    break;
+                }
+                pTopic = findTopic(aParentId);
+                if (!pTopic)
+                {
+                    rTopic.aParent.clear();
+                    break;
+                }
+            }
         }
         maTopics = std::move(aTopics);
         msUrl = rUrl;
@@ -182,8 +225,15 @@ bool GuideProject::Save(const OUString& rUrl, OUString& rError)
         std::ostringstream aStream;
         pt::write_json(aStream, aTree);
         const std::string aJson = aStream.str();
-        if (!WriteFile(rUrl, OString(aJson.c_str(), aJson.size())))
+        const OUString aTemp = rUrl + u".tmp"_ustr;
+        if (!WriteFile(aTemp, OString(aJson.c_str(), aJson.size())))
         {
+            rError = u"Cannot write the project file"_ustr;
+            return false;
+        }
+        if (osl::File::move(aTemp, rUrl) != osl::FileBase::E_None)
+        {
+            osl::File::remove(aTemp);
             rError = u"Cannot write the project file"_ustr;
             return false;
         }

@@ -179,6 +179,8 @@ shell guide_Shell
     SID_GUIDE_OPENPROJECT [ ExecMethod = Execute; StateMethod = GetState; ]
     SID_GUIDE_SAVEPROJECT [ ExecMethod = Execute; StateMethod = GetState; ]
     SID_GUIDE_SAVEPROJECTAS [ ExecMethod = Execute; ]
+    SID_SAVEDOC [ ExecMethod = Execute; StateMethod = GetState; ]
+    SID_SAVEASDOC [ ExecMethod = Execute; StateMethod = GetState; ]
     SID_GUIDE_EXPORTHTML [ ExecMethod = Execute; StateMethod = GetState; ]
     SID_GUIDE_NEWTOPIC [ ExecMethod = Execute; StateMethod = GetState; ]
     SID_GUIDE_NEWSUBTOPIC [ ExecMethod = Execute; StateMethod = GetState; ]

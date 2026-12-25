@@ -38,6 +38,7 @@ public:
 
     void Execute(SfxRequest& rReq);
     void GetState(SfxItemSet& rSet);
+    bool PrepareClose(bool bUI = true) override;
 
     bool OpenProject(const OUString& rUrl);
     void NewProject();
@@ -50,6 +51,8 @@ private:
     void SetStatusMessage(const OUString& rMessage);
     void StateChanged();
     void UpdateWindowTitle();
+    bool AskSaveChanges(const OUString& rAction);
+    bool DoSaveProject(bool bSaveAs);
 
     std::vector<OUString> PickOpenFiles();
     OUString PickSaveName(const OUString& rTitle, const OUString& rDefaultName);

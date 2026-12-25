@@ -21,6 +21,7 @@
 #include <sfx2/bindings.hxx>
 #include <sfx2/dispatch.hxx>
 #include <sfx2/objface.hxx>
+#include <sfx2/objsh.hxx>
 #include <sfx2/request.hxx>
 #include <sfx2/sfxsids.hrc>
 #include <sfx2/viewfrm.hxx>
@@ -30,6 +31,8 @@
 #include <vcl/EnumContext.hxx>
 #include <vcl/svapp.hxx>
 #include <vcl/syswin.hxx>
+#include <vcl/vclenum.hxx>
+#include <vcl/weld/MessageDialog.hxx>
 
 #include <guideids.hxx>
 
@@ -121,6 +124,64 @@ void Shell::UpdateWindowTitle()
     aTitle += u" - LibreStudio Guide"_ustr;
     if (pWindow->GetText() != aTitle)
         pWindow->SetText(aTitle);
+}
+
+bool Shell::PrepareClose(bool bUI)
+{
+    if (!SfxViewShell::PrepareClose(bUI))
+        return false;
+    if (mxPanel)
+        if (SfxObjectShell* pDocShell = GetObjectShell())
+            pDocShell->SetModified(mxPanel->IsModified());
+    return true;
+}
+
+bool Shell::AskSaveChanges(const OUString& rAction)
+{
+    if (!mxPanel || !mxPanel->IsModified())
+        return true;
+    std::unique_ptr<weld::MessageDialog> xBox(Application::CreateMessageDialog(
+        GetViewFrame().GetFrameWeld(), VclMessageType::Question, VclButtonsType::NONE,
+        u"Save the changes to \""_ustr + mxPanel->ProjectName() + u"\" before "_ustr + rAction
+            + u"?"_ustr));
+    xBox->set_secondary_text(u"Your changes will be lost if you don't save them."_ustr);
+    xBox->add_button(mxPanel->HasProjectFile() ? u"Save"_ustr : u"Save As…"_ustr, RET_YES);
+    xBox->add_button(u"Don't Save"_ustr, RET_NO);
+    xBox->add_button(u"Cancel"_ustr, RET_CANCEL);
+    xBox->set_default_response(RET_YES);
+    switch (xBox->run())
+    {
+        case RET_YES:
+            return DoSaveProject(false);
+        case RET_NO:
+            return true;
+        default:
+            return false;
+    }
+}
+
+bool Shell::DoSaveProject(bool bSaveAs)
+{
+    if (!mxPanel)
+        return false;
+    OUString aUrl;
+    if (bSaveAs || !mxPanel->HasProjectFile())
+    {
+        const OUString aDefault = mxPanel->HasProjectFile() ? mxPanel->ProjectName()
+                                                             : u"Project.lsguide"_ustr;
+        aUrl = PickSaveName(bSaveAs ? u"Save Project As"_ustr : u"Save Project"_ustr, aDefault);
+        if (aUrl.isEmpty())
+            return false;
+    }
+    else
+        aUrl = mxPanel->ProjectUrl();
+    if (!mxPanel->SaveProject(aUrl))
+        return false;
+    if (aUrl.lastIndexOf('/') > 0)
+        msLastFolder = aUrl.copy(0, aUrl.lastIndexOf('/'));
+    SetStatusMessage(u"Project saved"_ustr);
+    StateChanged();
+    return true;
 }
 
 void Shell::NewProject()
@@ -224,40 +285,32 @@ void Shell::Execute(SfxRequest& rReq)
     switch (rReq.GetSlot())
     {
         case SID_GUIDE_NEWPROJECT:
-            NewProject();
+            if (AskSaveChanges(u"creating a new project"_ustr))
+                NewProject();
             break;
         case SID_GUIDE_OPENPROJECT:
         {
+            if (!AskSaveChanges(u"opening another project"_ustr))
+                break;
             const std::vector<OUString> aFiles = PickOpenFiles();
             if (!aFiles.empty())
                 OpenProject(aFiles.front());
             break;
         }
         case SID_GUIDE_SAVEPROJECT:
+        case SID_SAVEDOC:
         {
-            if (!mxPanel->HasProjectFile())
-            {
-                const OUString aUrl = PickSaveName(u"Save Project"_ustr, u"Project.lsguide"_ustr);
-                if (aUrl.isEmpty() || !mxPanel->SaveProject(aUrl))
-                    break;
-            }
-            else if (!mxPanel->SaveProject(mxPanel->ProjectUrl()))
-                break;
-            SetStatusMessage(u"Project saved"_ustr);
-            StateChanged();
+            const bool bSaved = DoSaveProject(false);
+            if (rReq.GetSlot() == SID_SAVEDOC)
+                rReq.SetReturnValue(SfxBoolItem(SID_SAVEDOC, bSaved));
             break;
         }
         case SID_GUIDE_SAVEPROJECTAS:
+        case SID_SAVEASDOC:
         {
-            const OUString aUrl = PickSaveName(u"Save Project As"_ustr,
-                                               mxPanel->HasProjectFile()
-                                                   ? mxPanel->ProjectName()
-                                                   : u"Project.lsguide"_ustr);
-            if (!aUrl.isEmpty() && mxPanel->SaveProject(aUrl))
-            {
-                SetStatusMessage(u"Project saved"_ustr);
-                StateChanged();
-            }
+            const bool bSaved = DoSaveProject(true);
+            if (rReq.GetSlot() == SID_SAVEASDOC)
+                rReq.SetReturnValue(SfxBoolItem(SID_SAVEASDOC, bSaved));
             break;
         }
         case SID_GUIDE_EXPORTHTML:
