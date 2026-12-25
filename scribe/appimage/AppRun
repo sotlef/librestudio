@@ -1,0 +1,31 @@
+#!/bin/sh
+set -eu
+
+APPDIR=${APPDIR:-$(dirname "$(readlink -f "$0")")}
+SCRIBE_DIR="$APPDIR/usr/lib/scribe"
+PROGRAM="$SCRIBE_DIR/program"
+
+LD_LIBRARY_PATH="$PROGRAM${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export LD_LIBRARY_PATH
+export SAL_USE_VCLPLUGIN="${SAL_USE_VCLPLUGIN:-gtk3}"
+
+PROFILE=${SCRIBE_USER_INSTALLATION:-${XDG_CONFIG_HOME:-$HOME/.config}/librestudio-scribe}
+mkdir -p "$PROFILE" "$PROFILE/cache"
+PROFILE_URL=$(printf '%s' "$PROFILE" | sed -e 's/%/%25/g' -e 's/ /%20/g' -e 's/#/%23/g' -e 's/?/%3F/g')
+
+if [ -f "$PROGRAM/loaders.cache.in" ]; then
+    sed "s|@APPDIR@|$APPDIR|g" "$PROGRAM/loaders.cache.in" \
+        > "$PROFILE/cache/gdk-pixbuf.loaders"
+    GDK_PIXBUF_MODULE_FILE="$PROFILE/cache/gdk-pixbuf.loaders"
+    export GDK_PIXBUF_MODULE_FILE
+fi
+
+for arg in "$@"; do
+    case "$arg" in
+        -env:UserInstallation=*)
+            exec "$PROGRAM/scribe" "$@"
+            ;;
+    esac
+done
+
+exec "$PROGRAM/scribe" "-env:UserInstallation=file://$PROFILE_URL" "$@"

@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=LibreStudio Scribe
+GenericName=Text Editor
+Comment=A tabbed text editor with folding and a session that never loses your work
+Exec=AppRun %F
+Icon=librestudio-scribe
+Terminal=false
+Categories=Utility;TextEditor;
+MimeType=text/plain;text/x-csrc;text/x-c++src;text/x-python;text/x-go;text/rust;text/javascript;application/json;application/xml;text/markdown;text/x-ini;text/x-cmake;
+Keywords=text;editor;code;scribe;folding;tabs;
+StartupWMClass=scribe

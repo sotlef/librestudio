@@ -43,6 +43,11 @@ Requires a JDK." OFF)
 option(LIBRESTUDIO_ENABLE_GPGME
     "Build comphelper's GPGME-backed document signing support. Requires libgpgmepp." OFF)
 
+option(LIBRESTUDIO_ENABLE_SCRIBE_APPIMAGE
+    "Build a Scribe AppImage as part of the default build. Requires appimagetool, see LIBRESTUDIO_APPMAGETOOL." OFF)
+set(LIBRESTUDIO_APPMAGETOOL "" CACHE FILEPATH
+    "Path to appimagetool for LIBRESTUDIO_ENABLE_SCRIBE_APPIMAGE; empty looks in PATH and at the APPMAGETOOL environment variable")
+
 # NSS has no usable Windows packaging (upstream builds its own); OpenSSL does.
 if (WIN32)
     set(_librestudio_default_tls_backend "OPENSSL")

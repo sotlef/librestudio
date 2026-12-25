@@ -293,3 +293,45 @@ add_custom_target(scribe_uiconfig ALL DEPENDS ${_scribe_uiconfig_outputs})
 # Building the executable is not enough to run it: its menus, toolbars, status
 # bar and .ui files have to be in the build tree's share/config too.
 add_dependencies(scribe scribe_uiconfig)
+
+if (LIBRESTUDIO_ENABLE_SCRIBE_APPIMAGE)
+    if (LIBRESTUDIO_APPMAGETOOL)
+        set(_scribe_appimagetool "${LIBRESTUDIO_APPMAGETOOL}")
+    elseif (DEFINED ENV{APPMAGETOOL} AND NOT "$ENV{APPMAGETOOL}" STREQUAL "")
+        set(_scribe_appimagetool "$ENV{APPMAGETOOL}")
+    else ()
+        find_program(_scribe_appimagetool_found NAMES appimagetool appimagetool.AppImage)
+        set(_scribe_appimagetool "${_scribe_appimagetool_found}")
+    endif ()
+    if (NOT _scribe_appimagetool OR NOT EXISTS "${_scribe_appimagetool}")
+        message(FATAL_ERROR
+            "LIBRESTUDIO_ENABLE_SCRIBE_APPIMAGE needs appimagetool: set "
+            "LIBRESTUDIO_APPMAGETOOL to its path, set the APPMAGETOOL environment "
+            "variable, or put appimagetool in PATH")
+    endif ()
+
+    set(_scribe_appimage_deps)
+    foreach (_scribe_appimage_target IN ITEMS
+            scribe scribeui codeservices configmgr desktopbe1 docmodel fsstorage gcc3_uno
+            i18npool lng localedata_en localedata_euro package2 stocservices ucb1 ucpfile1
+            uui avmedia chart2api dbtools editeng svxcore svx unoxml xo xstor fps_office
+            vclplug_gtk3 filterconfig i18nsearch vcl_uiconfig code_uiconfig scribe_uiconfig
+            postprocess_images officecfg_registry
+            program_services_rdb program_types_rdb program_offapi_rdb program_oovbaapi_rdb
+            program_codeapi_rdb)
+        if (TARGET ${_scribe_appimage_target})
+            list(APPEND _scribe_appimage_deps ${_scribe_appimage_target})
+        endif ()
+    endforeach ()
+
+    add_custom_target(scribe_appimage ALL
+        COMMAND ${CMAKE_COMMAND} -E env
+                "APPMAGETOOL=${_scribe_appimagetool}"
+                "BUILD_DIR=${CMAKE_BINARY_DIR}"
+                "OUT_DIR=${CMAKE_BINARY_DIR}/scribe-appimage"
+                bash "${CMAKE_CURRENT_SOURCE_DIR}/appimage/build-appimage.sh"
+        DEPENDS ${_scribe_appimage_deps}
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+        COMMENT "Building Scribe AppImage"
+        VERBATIM)
+endif ()
