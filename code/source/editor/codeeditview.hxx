@@ -565,6 +565,8 @@ private:
     bool m_bFoldingEnabled = false;
     /// start line of the fold whose chevron or tree line the mouse is over
     sal_Int32 m_nHoverFoldStart = -1;
+    /// true while the pointer is over the gutter and shows the arrow cursor
+    bool m_bGutterCursor = false;
     /// false in a host that has no breakpoints to show (SetBreakpointArea)
     bool m_bBreakpointArea = true;
     /// what the host's language table says a line comment starts with (empty: the

@@ -3240,7 +3240,16 @@ bool CodeEditView::MouseMove(const MouseEvent& rEvent)
             MoveCaret(PositionAt(rEvent.GetPosPixel()), true);
         return true;
     }
-    UpdateFoldHover(rEvent.IsLeaveWindow() ? Point(-1, -1) : rEvent.GetPosPixel());
+    const bool bLeave = rEvent.IsLeaveWindow();
+    const Point aMouse = bLeave ? Point(-1, -1) : rEvent.GetPosPixel();
+    UpdateFoldHover(aMouse);
+    const bool bGutter = !bLeave && m_bFontMeasured && aMouse.X() >= 0
+                         && aMouse.X() < GutterWidth();
+    if (bGutter != m_bGutterCursor && GetDrawingArea())
+    {
+        m_bGutterCursor = bGutter;
+        GetDrawingArea()->set_cursor(bGutter ? PointerStyle::Arrow : PointerStyle::Text);
+    }
     return false;
 }
 
