@@ -435,6 +435,8 @@ private:
     /// scanner: the host's table when it gave one, the file name otherwise -- the
     /// same answer ToggleComment works from.
     std::vector<OUString> CommentMarksForDocument() const;
+    /// Whether this document is INI, whose folds are its [section] blocks.
+    bool IsIniDocument() const;
     void RebuildFolds();
     void RebuildVisibleLines();
     void ShiftFoldedStarts(const Range& rRange, const OUString& rNewText);

@@ -181,16 +181,66 @@ bool StartsWithClosingToken(const OUString& rLine)
            || aTrimmed.startsWith("</");
 }
 
+bool IsIniSectionHeader(const OUString& rLine)
+{
+    const OUString aTrimmed = rLine.trim();
+    if (aTrimmed.getLength() < 2 || aTrimmed[0] != '[')
+        return false;
+    const sal_Int32 nClose = aTrimmed.indexOf(']');
+    return nClose != -1 && aTrimmed.copy(nClose + 1).trim().isEmpty();
+}
+
+OUString XmlTagNameOf(const OUString& rLine, bool bClosing)
+{
+    const OUString aTrimmed = rLine.trim();
+    if (!aTrimmed.startsWith("<"))
+        return {};
+    sal_Int32 nStart = 1;
+    if (bClosing)
+    {
+        if (!aTrimmed.startsWith("</"))
+            return {};
+        nStart = 2;
+    }
+    else
+    {
+        if (aTrimmed.startsWith("</") || aTrimmed.startsWith("<!") || aTrimmed.startsWith("<?"))
+            return {};
+        const sal_Int32 nClose = aTrimmed.indexOf('>');
+        if (nClose == -1)
+            return {};
+        if (nClose > 0 && aTrimmed[nClose - 1] == '/')
+            return {};
+    }
+    sal_Int32 nEnd = nStart;
+    while (nEnd < aTrimmed.getLength())
+    {
+        const sal_Unicode c = aTrimmed[nEnd];
+        if (c == '>' || c == '/' || c == ' ' || c == '\t' || c == '\r' || c == '\n')
+            break;
+        ++nEnd;
+    }
+    return nEnd > nStart ? aTrimmed.copy(nStart, nEnd - nStart) : OUString();
+}
+
+bool IsEmptyXmlElementPair(const OUString& rOpenLine, const OUString& rCloseLine)
+{
+    const OUString aOpen = XmlTagNameOf(rOpenLine, false);
+    return !aOpen.isEmpty() && aOpen == XmlTagNameOf(rCloseLine, true);
+}
+
 /// The blocks that can be folded: a brace pair opening on one line and closing
-/// on a later one, or a line whose following lines are indented further.  The two
-/// are one list because a line with a brace pair spans the block's closing brace
-/// while indentation alone stops before a closing token, which the brace and
-/// the closing-token-extension rule of the indentation scan take care of.  Braces
-/// in strings, characters and comments do not count.
+/// on a later one, a line whose following lines are indented further, or in an
+/// INI file a [section] through the last non-empty line before the next one.
+/// The first two are one list because a line with a brace pair spans the block's
+/// closing brace while indentation alone stops before a closing token, which the
+/// brace and the closing-token-extension rule of the indentation scan take care
+/// of.  Braces in strings, characters and comments do not count.
 std::vector<FoldSpan> ComputeFolds(
     const std::vector<OUString>& rLines, const std::vector<OUString>& rLineComments,
     sal_Int32 nTabWidth,
-    std::vector<std::vector<std::pair<sal_Int32, sal_Int32>>>* pProtected)
+    std::vector<std::vector<std::pair<sal_Int32, sal_Int32>>>* pProtected,
+    bool bIniSections)
 {
     const sal_Int32 nLines = static_cast<sal_Int32>(rLines.size());
     std::vector<FoldSpan> aResult;
@@ -363,6 +413,30 @@ std::vector<FoldSpan> ComputeFolds(
             eQuote = Quote::None;
     }
 
+    if (bIniSections)
+    {
+        sal_Int32 nHeader = -1;
+        auto CloseSectionAt = [&](sal_Int32 nLimit)
+        {
+            if (nHeader < 0)
+                return;
+            sal_Int32 nLast = nLimit - 1;
+            while (nLast > nHeader && rLines[nLast].trim().isEmpty())
+                --nLast;
+            if (nLast > nHeader)
+                aResult.push_back({ nHeader, nLast });
+        };
+        for (sal_Int32 nLine = 0; nLine < nLines; ++nLine)
+        {
+            if (!IsIniSectionHeader(rLines[nLine]))
+                continue;
+            CloseSectionAt(nLine);
+            nHeader = nLine;
+        }
+        CloseSectionAt(nLines);
+        return aResult;
+    }
+
     if (nLines < 2)
         return aResult;
 
@@ -375,8 +449,16 @@ std::vector<FoldSpan> ComputeFolds(
         sal_Int32 nNext = nLine + 1;
         while (nNext < nLines && rLines[nNext].trim().isEmpty())
             ++nNext;
-        if (nNext >= nLines || IndentWidthOf(rLines[nNext], nTabWidth) <= nIndent)
+        if (nNext >= nLines)
             continue;
+        if (IndentWidthOf(rLines[nNext], nTabWidth) <= nIndent)
+        {
+            // An empty multi-line element has no indented body to start an
+            // indentation fold, but its own closing tag still makes a block.
+            if (IsEmptyXmlElementPair(rLines[nLine], rLines[nNext]))
+                aIndentEnd[nLine] = nNext;
+            continue;
+        }
         sal_Int32 nLast = nNext;
         for (sal_Int32 nScan = nNext + 1; nScan < nLines; ++nScan)
         {
@@ -853,6 +935,22 @@ OUString CodeEditView::GetText() const
 
 // ---- folding --------------------------------------------------------------
 
+bool CodeEditView::IsIniDocument() const
+{
+    try
+    {
+        const OUString aForced = m_xDocument->getForcedMimeType();
+        if (!aForced.isEmpty())
+            return aForced == u"text/x-ini"_ustr;
+        const OUString aUrl = m_xDocument->getUrl().toAsciiLowerCase();
+        return aUrl.endsWith(".ini") || aUrl.endsWith(".cfg") || aUrl.endsWith(".conf");
+    }
+    catch (const uno::Exception&)
+    {
+        return false;
+    }
+}
+
 std::vector<OUString> CodeEditView::CommentMarksForDocument() const
 {
     if (!m_aLineCommentMarks.empty())
@@ -938,7 +1036,8 @@ void CodeEditView::RebuildFolds()
         return;
 
     const std::vector<FoldSpan> aSpans
-        = ComputeFolds(m_aLines, CommentMarksForDocument(), TabWidth, &m_aProtectedRanges);
+        = ComputeFolds(m_aLines, CommentMarksForDocument(), TabWidth, &m_aProtectedRanges,
+                       IsIniDocument());
     if (!m_bFoldingEnabled)
         return;
     for (const FoldSpan& rSpan : aSpans)
