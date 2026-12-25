@@ -149,6 +149,259 @@ Color ColorOf(const Palette& rPalette, const SemanticToken& rToken)
     }
     return rPalette.aText;
 }
+
+struct FoldSpan
+{
+    sal_Int32 nStart = 0;
+    sal_Int32 nEnd = 0;
+};
+
+sal_Int32 IndentWidthOf(const OUString& rLine, sal_Int32 nTabWidth)
+{
+    sal_Int32 nWidth = 0;
+    for (sal_Int32 i = 0; i < rLine.getLength(); ++i)
+    {
+        if (rLine[i] == ' ')
+            ++nWidth;
+        else if (rLine[i] == '\t')
+            nWidth += nTabWidth - nWidth % nTabWidth;
+        else
+            break;
+    }
+    return nWidth;
+}
+
+bool StartsWithClosingBracket(const OUString& rLine)
+{
+    const OUString aTrimmed = rLine.trim();
+    return aTrimmed.startsWith("}") || aTrimmed.startsWith("]") || aTrimmed.startsWith(")");
+}
+
+/// The blocks that can be folded: a brace pair opening on one line and closing
+/// on a later one, or a line whose following lines are indented further.  The two
+/// are one list because a line with a brace pair spans the block's closing brace
+/// while indentation alone stops before a closing bracket, which the brace and
+/// the bracket-extension rule of the indentation scan take care of.  Braces in
+/// strings, characters and comments do not count.
+std::vector<FoldSpan> ComputeFolds(
+    const std::vector<OUString>& rLines, const std::vector<OUString>& rLineComments,
+    sal_Int32 nTabWidth,
+    std::vector<std::vector<std::pair<sal_Int32, sal_Int32>>>* pProtected)
+{
+    const sal_Int32 nLines = static_cast<sal_Int32>(rLines.size());
+    std::vector<FoldSpan> aResult;
+    if (pProtected)
+        pProtected->assign(nLines, {});
+    if (nLines == 0)
+        return aResult;
+
+    auto AddProtected = [&](sal_Int32 nLine, sal_Int32 nStart, sal_Int32 nEnd)
+    {
+        if (!pProtected || nEnd <= nStart || nLine < 0 || nLine >= nLines)
+            return;
+        auto& rRanges = (*pProtected)[nLine];
+        if (!rRanges.empty() && rRanges.back().second >= nStart)
+            rRanges.back().second = std::max(rRanges.back().second, nEnd);
+        else
+            rRanges.emplace_back(nStart, nEnd);
+    };
+
+    std::vector<sal_Int32> aBraceEnd(nLines, -1);
+    std::vector<sal_Int32> aBraceStack;
+    bool bBlockComment = false;
+    enum class Quote
+    {
+        None,
+        Single,
+        Double,
+        Backtick,
+        TripleSingle,
+        TripleDouble
+    };
+    Quote eQuote = Quote::None;
+
+    for (sal_Int32 nLine = 0; nLine < nLines; ++nLine)
+    {
+        const OUString& rLine = rLines[nLine];
+        const sal_Int32 nLen = rLine.getLength();
+        sal_Int32 i = 0;
+        sal_Int32 nProtectedStart = -1;
+        auto FlushProtected = [&](sal_Int32 nEnd)
+        {
+            if (nProtectedStart >= 0)
+            {
+                AddProtected(nLine, nProtectedStart, nEnd);
+                nProtectedStart = -1;
+            }
+        };
+
+        while (i < nLen)
+        {
+            if (bBlockComment)
+            {
+                if (nProtectedStart < 0)
+                    nProtectedStart = 0;
+                if (rLine[i] == '*' && i + 1 < nLen && rLine[i + 1] == '/')
+                {
+                    bBlockComment = false;
+                    i += 2;
+                    FlushProtected(i);
+                }
+                else
+                    ++i;
+                continue;
+            }
+            const sal_Unicode c = rLine[i];
+            if (eQuote != Quote::None)
+            {
+                if (nProtectedStart < 0)
+                    nProtectedStart = 0;
+                const sal_Unicode cQuote = eQuote == Quote::Single || eQuote == Quote::TripleSingle
+                                               ? '\''
+                                           : eQuote == Quote::Double || eQuote == Quote::TripleDouble
+                                               ? '"'
+                                               : '`';
+                if ((eQuote == Quote::TripleSingle || eQuote == Quote::TripleDouble)
+                    && c == cQuote && i + 2 < nLen && rLine[i + 1] == cQuote
+                    && rLine[i + 2] == cQuote)
+                {
+                    eQuote = Quote::None;
+                    i += 3;
+                    FlushProtected(i);
+                    continue;
+                }
+                if (c == '\\'
+                    && (eQuote == Quote::Single || eQuote == Quote::Double
+                        || eQuote == Quote::Backtick))
+                {
+                    i += 2;
+                    continue;
+                }
+                if (c == cQuote && eQuote != Quote::TripleSingle
+                    && eQuote != Quote::TripleDouble)
+                {
+                    eQuote = Quote::None;
+                    ++i;
+                    FlushProtected(i);
+                    continue;
+                }
+                ++i;
+                continue;
+            }
+
+            bool bLineComment = false;
+            for (const OUString& rMark : rLineComments)
+                if (!rMark.isEmpty() && rLine.match(rMark, i))
+                {
+                    bLineComment = true;
+                    break;
+                }
+            if (bLineComment)
+            {
+                AddProtected(nLine, i, nLen);
+                break;
+            }
+            if (c == '/' && i + 1 < nLen && rLine[i + 1] == '*')
+            {
+                bBlockComment = true;
+                nProtectedStart = i;
+                i += 2;
+                continue;
+            }
+            if (c == '"' && i + 2 < nLen && rLine[i + 1] == '"' && rLine[i + 2] == '"')
+            {
+                eQuote = Quote::TripleDouble;
+                nProtectedStart = i;
+                i += 3;
+                continue;
+            }
+            if (c == '\'' && i + 2 < nLen && rLine[i + 1] == '\'' && rLine[i + 2] == '\'')
+            {
+                eQuote = Quote::TripleSingle;
+                nProtectedStart = i;
+                i += 3;
+                continue;
+            }
+            // an apostrophe or C++14 digit separator is not a character literal
+            if (c == '\'' && i > 0
+                && (rtl::isAsciiAlphanumeric(rLine[i - 1]) || rLine[i - 1] == '_'))
+            {
+                ++i;
+                continue;
+            }
+            if (c == '"' || c == '\'' || c == '`')
+            {
+                eQuote = c == '"' ? Quote::Double : c == '\'' ? Quote::Single : Quote::Backtick;
+                nProtectedStart = i;
+                ++i;
+                continue;
+            }
+            if (c == '{')
+                aBraceStack.push_back(nLine);
+            else if (c == '}')
+            {
+                if (!aBraceStack.empty())
+                {
+                    const sal_Int32 nOpen = aBraceStack.back();
+                    aBraceStack.pop_back();
+                    if (nOpen < nLine)
+                        aBraceEnd[nOpen] = std::max(aBraceEnd[nOpen], nLine);
+                }
+            }
+            ++i;
+        }
+        if (nProtectedStart >= 0)
+            FlushProtected(nLen);
+        // Single-line quotes do not continue without a backslash at the end;
+        // keeping one open over a stray apostrophe would hide every brace below.
+        if ((eQuote == Quote::Single || eQuote == Quote::Double)
+            && (nLen == 0 || rLine[nLen - 1] != '\\'))
+            eQuote = Quote::None;
+    }
+
+    if (nLines < 2)
+        return aResult;
+
+    std::vector<sal_Int32> aIndentEnd(nLines, -1);
+    for (sal_Int32 nLine = 0; nLine < nLines; ++nLine)
+    {
+        if (rLines[nLine].trim().isEmpty())
+            continue;
+        const sal_Int32 nIndent = IndentWidthOf(rLines[nLine], nTabWidth);
+        sal_Int32 nNext = nLine + 1;
+        while (nNext < nLines && rLines[nNext].trim().isEmpty())
+            ++nNext;
+        if (nNext >= nLines || IndentWidthOf(rLines[nNext], nTabWidth) <= nIndent)
+            continue;
+        sal_Int32 nLast = nNext;
+        for (sal_Int32 nScan = nNext + 1; nScan < nLines; ++nScan)
+        {
+            if (rLines[nScan].trim().isEmpty())
+                continue;
+            if (IndentWidthOf(rLines[nScan], nTabWidth) <= nIndent)
+                break;
+            nLast = nScan;
+        }
+        for (sal_Int32 nScan = nLast + 1; nScan < nLines; ++nScan)
+        {
+            if (rLines[nScan].trim().isEmpty())
+                continue;
+            if (StartsWithClosingBracket(rLines[nScan]))
+                nLast = nScan;
+            break;
+        }
+        if (nLast > nLine)
+            aIndentEnd[nLine] = nLast;
+    }
+
+    for (sal_Int32 nLine = 0; nLine < nLines; ++nLine)
+    {
+        const sal_Int32 nEnd = aBraceEnd[nLine] > nLine ? aBraceEnd[nLine] : aIndentEnd[nLine];
+        if (nEnd > nLine)
+            aResult.push_back({ nLine, nEnd });
+    }
+    return aResult;
+}
 }
 
 // What the threads that ask the services leave for the main thread.
@@ -265,6 +518,11 @@ tools::Long CodeEditView::MarginWidth() const
     return m_bBreakpointArea ? m_nLineHeight : 0;
 }
 
+tools::Long CodeEditView::FoldMarginWidth() const
+{
+    return m_bFoldingEnabled ? m_nLineHeight : 0;
+}
+
 void CodeEditView::SetBreakpointArea(bool bShow)
 {
     if (m_bBreakpointArea == bShow)
@@ -333,6 +591,12 @@ void CodeEditView::SettingsChanged()
 {
     LoadSettings();
     m_aBlink.SetTimeout(CaretBlinkMs);
+    if (m_bFoldingEnabled)
+    {
+        RebuildFolds();
+        RebuildVisibleLines();
+        ClampCaretToVisible();
+    }
     CaretMoved();
     m_bFontMeasured = false;
     if (GetDrawingArea())
@@ -468,6 +732,9 @@ void CodeEditView::Refresh()
     if (!m_aLines.empty())
         m_nTextLength += sal_Int32(m_aLines.size()) - 1;
 
+    RebuildFolds();
+    RebuildVisibleLines();
+
     // Tokens of another version of the text would colour the wrong words.  The
     // text this view has just edited itself is the exception: the tokens it
     // had, shifted by its edits (ShiftTokens), are still a good guess until the
@@ -495,6 +762,7 @@ void CodeEditView::Refresh()
 
     m_aCaret = ClampPosition(m_aCaret);
     m_aAnchor = ClampPosition(m_aAnchor);
+    ClampCaretToVisible();
 
     // what the file is like: the status area says so
     {
@@ -560,6 +828,422 @@ OUString CodeEditView::GetText() const
         aText.append(m_aLines[i]);
     }
     return aText.makeStringAndClear();
+}
+
+// ---- folding --------------------------------------------------------------
+
+std::vector<OUString> CodeEditView::CommentMarksForDocument() const
+{
+    if (!m_aLineCommentMarks.empty())
+        return m_aLineCommentMarks;
+    OUString aUrl;
+    try
+    {
+        aUrl = m_xDocument->getUrl().toAsciiLowerCase();
+    }
+    catch (const uno::Exception&)
+    {
+    }
+    const bool bHash = aUrl.endsWith(".py") || aUrl.endsWith(".sh")
+                       || aUrl.endsWith(".cmake") || aUrl.endsWith("cmakelists.txt")
+                       || aUrl.endsWith(".yml") || aUrl.endsWith(".yaml")
+                       || aUrl.endsWith(".toml");
+    return { bHash ? u"#"_ustr : u"//"_ustr };
+}
+
+void CodeEditView::SetLineCommentMarks(std::vector<OUString> aMarks)
+{
+    if (m_aLineCommentMarks == aMarks)
+        return;
+    m_aLineCommentMarks = std::move(aMarks);
+    if (!m_bFoldingEnabled)
+        return;
+    RebuildFolds();
+    RebuildVisibleLines();
+    ClampCaretToVisible();
+    if (GetDrawingArea())
+        ConfigureScrollBars();
+    Invalidate();
+    CaretMoved();
+}
+
+bool CodeEditView::IsLineHidden(sal_Int32 nLine) const
+{
+    if (nLine < 0 || static_cast<size_t>(nLine) >= m_aLineRows.size())
+        return false;
+    return m_aLineRows[nLine] < 0;
+}
+
+sal_Int32 CodeEditView::RowOfLine(sal_Int32 nLine) const
+{
+    if (nLine < 0 || static_cast<size_t>(nLine) >= m_aLineRows.size())
+        return -1;
+    return m_aLineRows[nLine];
+}
+
+void CodeEditView::RebuildVisibleLines()
+{
+    const sal_Int32 nLines = static_cast<sal_Int32>(m_aLines.size());
+    m_aVisibleLines.clear();
+    m_aLineRows.assign(nLines, -1);
+    if (nLines == 0)
+        return;
+
+    std::vector<bool> aHidden(nLines, false);
+    if (m_bFoldingEnabled)
+        for (const FoldRange& rFold : m_aFolds)
+            if (rFold.bFolded)
+                for (sal_Int32 nLine = std::max<sal_Int32>(0, rFold.nStart + 1);
+                     nLine <= rFold.nEnd && nLine < nLines; ++nLine)
+                    aHidden[nLine] = true;
+
+    m_aVisibleLines.reserve(nLines);
+    for (sal_Int32 nLine = 0; nLine < nLines; ++nLine)
+    {
+        if (aHidden[nLine])
+            continue;
+        m_aLineRows[nLine] = static_cast<sal_Int32>(m_aVisibleLines.size());
+        m_aVisibleLines.push_back(nLine);
+    }
+}
+
+void CodeEditView::RebuildFolds()
+{
+    const std::vector<sal_Int32> aWasFolded = m_aFoldedStarts;
+    m_aFolds.clear();
+    m_aFoldedStarts.clear();
+    m_aProtectedRanges.clear();
+    if (m_aLines.empty())
+        return;
+
+    const std::vector<FoldSpan> aSpans
+        = ComputeFolds(m_aLines, CommentMarksForDocument(), TabWidth, &m_aProtectedRanges);
+    if (!m_bFoldingEnabled)
+        return;
+    for (const FoldSpan& rSpan : aSpans)
+    {
+        FoldRange aFold;
+        aFold.nStart = rSpan.nStart;
+        aFold.nEnd = rSpan.nEnd;
+        aFold.bFolded
+            = std::binary_search(aWasFolded.begin(), aWasFolded.end(), rSpan.nStart);
+        if (aFold.bFolded)
+            m_aFoldedStarts.push_back(rSpan.nStart);
+        m_aFolds.push_back(aFold);
+    }
+}
+
+void CodeEditView::ShiftFoldedStarts(const Range& rRange, const OUString& rNewText)
+{
+    if (!m_bFoldingEnabled || m_aFoldedStarts.empty())
+        return;
+
+    const Position aEndNew = EndOf(rRange.Start, rNewText);
+    const sal_Int32 nLineDelta = aEndNew.Line - rRange.End.Line;
+    sal_Int32 nNewlines = 0;
+    for (sal_Int32 i = 0; i < rNewText.getLength(); ++i)
+        if (rNewText[i] == '\n')
+            ++nNewlines;
+
+    std::vector<sal_Int32> aShifted;
+    for (sal_Int32 nStart : m_aFoldedStarts)
+    {
+        if (nStart < rRange.Start.Line)
+            aShifted.push_back(nStart);
+        else if (nStart > rRange.End.Line)
+            aShifted.push_back(nStart + nLineDelta);
+        else if (nStart == rRange.Start.Line)
+        {
+            if (rRange.Start.Column > 0)
+                aShifted.push_back(nStart);
+            else if (nNewlines > 0 && rNewText.endsWith(u"\n"_ustr))
+                aShifted.push_back(nStart + nNewlines);
+            else if (rRange.End.Line == rRange.Start.Line && nNewlines == 0)
+                aShifted.push_back(nStart);
+        }
+    }
+    std::sort(aShifted.begin(), aShifted.end());
+    aShifted.erase(std::unique(aShifted.begin(), aShifted.end()), aShifted.end());
+    m_aFoldedStarts = std::move(aShifted);
+}
+
+CodeEditView::FoldRange* CodeEditView::FindFoldAtLine(sal_Int32 nLine)
+{
+    auto it = std::lower_bound(m_aFolds.begin(), m_aFolds.end(), nLine,
+                               [](const FoldRange& rFold, sal_Int32 nLine)
+                               { return rFold.nStart < nLine; });
+    return it != m_aFolds.end() && it->nStart == nLine ? &*it : nullptr;
+}
+
+const CodeEditView::FoldRange* CodeEditView::FindFoldAtLine(sal_Int32 nLine) const
+{
+    auto it = std::lower_bound(m_aFolds.begin(), m_aFolds.end(), nLine,
+                               [](const FoldRange& rFold, sal_Int32 nLine)
+                               { return rFold.nStart < nLine; });
+    return it != m_aFolds.end() && it->nStart == nLine ? &*it : nullptr;
+}
+
+const CodeEditView::FoldRange* CodeEditView::EnclosingFoldedFold(sal_Int32 nLine) const
+{
+    const FoldRange* pBest = nullptr;
+    for (const FoldRange& rFold : m_aFolds)
+        if (rFold.bFolded && rFold.nStart < nLine && nLine <= rFold.nEnd
+            && (!pBest || rFold.nStart < pBest->nStart
+                || (rFold.nStart == pBest->nStart && rFold.nEnd > pBest->nEnd)))
+            pBest = &rFold;
+    return pBest;
+}
+
+bool CodeEditView::MakeLineVisible(sal_Int32 nLine)
+{
+    bool bChanged = false;
+    for (FoldRange& rFold : m_aFolds)
+        if (rFold.bFolded && rFold.nStart < nLine && nLine <= rFold.nEnd)
+        {
+            rFold.bFolded = false;
+            bChanged = true;
+        }
+    if (!bChanged)
+        return false;
+    m_aFoldedStarts.clear();
+    for (const FoldRange& rFold : m_aFolds)
+        if (rFold.bFolded)
+            m_aFoldedStarts.push_back(rFold.nStart);
+    RebuildVisibleLines();
+    if (GetDrawingArea())
+        ConfigureScrollBars();
+    Invalidate();
+    return true;
+}
+
+void CodeEditView::ClampCaretToVisible()
+{
+    if (!m_bFoldingEnabled || m_aLines.empty())
+        return;
+    auto ClampOne = [this](Position& rPosition)
+    {
+        rPosition = ClampPosition(rPosition);
+        if (!IsLineHidden(rPosition.Line))
+            return;
+        if (const FoldRange* pFold = EnclosingFoldedFold(rPosition.Line))
+        {
+            rPosition.Line = pFold->nStart;
+            rPosition.Column = std::min(rPosition.Column, m_aLines[rPosition.Line].getLength());
+        }
+    };
+    ClampOne(m_aCaret);
+    ClampOne(m_aAnchor);
+}
+
+void CodeEditView::SetFoldingEnabled(bool bEnabled)
+{
+    if (m_bFoldingEnabled == bEnabled)
+        return;
+    m_bFoldingEnabled = bEnabled;
+    if (bEnabled)
+        RebuildFolds();
+    else
+    {
+        m_aFolds.clear();
+        m_aFoldedStarts.clear();
+    }
+    RebuildVisibleLines();
+    ClampCaretToVisible();
+    if (!m_aLines.empty())
+    {
+        const Position aCaret = ClampPosition(m_aCaret);
+        m_nWantedColumn = VisualColumn(m_aLines[aCaret.Line], aCaret.Column);
+    }
+    if (GetDrawingArea())
+        ConfigureScrollBars();
+    Invalidate();
+}
+
+bool CodeEditView::HasFoldedRanges() const
+{
+    for (const FoldRange& rFold : m_aFolds)
+        if (rFold.bFolded)
+            return true;
+    return false;
+}
+
+bool CodeEditView::CanFold() const
+{
+    if (!m_bFoldingEnabled)
+        return false;
+    for (const FoldRange& rFold : m_aFolds)
+        if (!rFold.bFolded && rFold.nStart <= m_aCaret.Line && m_aCaret.Line <= rFold.nEnd)
+            return true;
+    return false;
+}
+
+bool CodeEditView::CanUnfold() const
+{
+    if (!m_bFoldingEnabled)
+        return false;
+    const FoldRange* pFold = FindFoldAtLine(m_aCaret.Line);
+    return pFold && pFold->bFolded;
+}
+
+bool CodeEditView::FoldAtLine(sal_Int32 nLine)
+{
+    FoldRange* pFold = FindFoldAtLine(nLine);
+    if (!pFold || pFold->bFolded)
+        return false;
+    CloseCompletion();
+    CloseSignatureHelp();
+    pFold->bFolded = true;
+    auto it = std::lower_bound(m_aFoldedStarts.begin(), m_aFoldedStarts.end(), nLine);
+    if (it == m_aFoldedStarts.end() || *it != nLine)
+        m_aFoldedStarts.insert(it, nLine);
+
+    const Position aCaretBefore = m_aCaret;
+    const Position aAnchorBefore = m_aAnchor;
+    RebuildVisibleLines();
+    ClampCaretToVisible();
+    const bool bMoved = m_aCaret.Line != aCaretBefore.Line
+                        || m_aCaret.Column != aCaretBefore.Column
+                        || m_aAnchor.Line != aAnchorBefore.Line
+                        || m_aAnchor.Column != aAnchorBefore.Column;
+    if (!m_aLines.empty())
+    {
+        const Position aCaret = ClampPosition(m_aCaret);
+        m_nWantedColumn = VisualColumn(m_aLines[aCaret.Line], aCaret.Column);
+    }
+    if (GetDrawingArea())
+        ConfigureScrollBars();
+    if (bMoved)
+        ScrollInto(m_aCaret, false);
+    Invalidate();
+    CaretMoved();
+    return true;
+}
+
+bool CodeEditView::UnfoldAtLine(sal_Int32 nLine)
+{
+    FoldRange* pFold = FindFoldAtLine(nLine);
+    if (!pFold || !pFold->bFolded)
+        return false;
+    CloseCompletion();
+    CloseSignatureHelp();
+    pFold->bFolded = false;
+    m_aFoldedStarts.erase(std::remove(m_aFoldedStarts.begin(), m_aFoldedStarts.end(), nLine),
+                          m_aFoldedStarts.end());
+    RebuildVisibleLines();
+    ClampCaretToVisible();
+    if (!m_aLines.empty())
+    {
+        const Position aCaret = ClampPosition(m_aCaret);
+        m_nWantedColumn = VisualColumn(m_aLines[aCaret.Line], aCaret.Column);
+    }
+    if (GetDrawingArea())
+        ConfigureScrollBars();
+    Invalidate();
+    CaretMoved();
+    return true;
+}
+
+bool CodeEditView::Fold()
+{
+    if (!m_bFoldingEnabled)
+        return false;
+    const FoldRange* pTarget = nullptr;
+    for (const FoldRange& rFold : m_aFolds)
+    {
+        if (rFold.bFolded || m_aCaret.Line < rFold.nStart || m_aCaret.Line > rFold.nEnd)
+            continue;
+        if (!pTarget)
+            pTarget = &rFold;
+        else
+        {
+            const sal_Int32 nSpan = rFold.nEnd - rFold.nStart;
+            const sal_Int32 nBestSpan = pTarget->nEnd - pTarget->nStart;
+            if (nSpan < nBestSpan || (nSpan == nBestSpan && rFold.nStart > pTarget->nStart))
+                pTarget = &rFold;
+        }
+    }
+    return pTarget && FoldAtLine(pTarget->nStart);
+}
+
+bool CodeEditView::Unfold()
+{
+    if (!m_bFoldingEnabled)
+        return false;
+    const FoldRange* pFold = FindFoldAtLine(m_aCaret.Line);
+    if (!pFold || !pFold->bFolded)
+        return false;
+    return UnfoldAtLine(m_aCaret.Line);
+}
+
+bool CodeEditView::FoldAll()
+{
+    if (!m_bFoldingEnabled || m_aFolds.empty())
+        return false;
+    bool bChanged = false;
+    m_aFoldedStarts.clear();
+    for (FoldRange& rFold : m_aFolds)
+    {
+        if (!rFold.bFolded)
+            bChanged = true;
+        rFold.bFolded = true;
+        m_aFoldedStarts.push_back(rFold.nStart);
+    }
+    if (!bChanged)
+        return false;
+    CloseCompletion();
+    CloseSignatureHelp();
+
+    const Position aCaretBefore = m_aCaret;
+    const Position aAnchorBefore = m_aAnchor;
+    RebuildVisibleLines();
+    ClampCaretToVisible();
+    const bool bMoved = m_aCaret.Line != aCaretBefore.Line
+                        || m_aCaret.Column != aCaretBefore.Column
+                        || m_aAnchor.Line != aAnchorBefore.Line
+                        || m_aAnchor.Column != aAnchorBefore.Column;
+    if (!m_aLines.empty())
+    {
+        const Position aCaret = ClampPosition(m_aCaret);
+        m_nWantedColumn = VisualColumn(m_aLines[aCaret.Line], aCaret.Column);
+    }
+    if (GetDrawingArea())
+        ConfigureScrollBars();
+    if (bMoved)
+        ScrollInto(m_aCaret, false);
+    Invalidate();
+    CaretMoved();
+    return true;
+}
+
+bool CodeEditView::UnfoldAll()
+{
+    if (!m_bFoldingEnabled || !HasFoldedRanges())
+        return false;
+    CloseCompletion();
+    CloseSignatureHelp();
+    m_aFoldedStarts.clear();
+    for (FoldRange& rFold : m_aFolds)
+        rFold.bFolded = false;
+    RebuildVisibleLines();
+    ClampCaretToVisible();
+    if (!m_aLines.empty())
+    {
+        const Position aCaret = ClampPosition(m_aCaret);
+        m_nWantedColumn = VisualColumn(m_aLines[aCaret.Line], aCaret.Column);
+    }
+    if (GetDrawingArea())
+        ConfigureScrollBars();
+    Invalidate();
+    CaretMoved();
+    return true;
+}
+
+bool CodeEditView::ToggleFoldAtLine(sal_Int32 nLine)
+{
+    const FoldRange* pFold = FindFoldAtLine(nLine);
+    if (!pFold)
+        return false;
+    return pFold->bFolded ? UnfoldAtLine(nLine) : FoldAtLine(nLine);
 }
 
 bool CodeEditView::Before(const Position& rA, const Position& rB)
@@ -1002,11 +1686,11 @@ void CodeEditView::SelectWordAt(const Position& rPosition)
 tools::Long CodeEditView::GutterWidth() const
 {
     if (!LineNumbers)
-        return MarginWidth();
+        return FoldMarginWidth() + MarginWidth();
     sal_Int32 nDigits = 3;
     for (size_t n = m_aLines.size(); n >= 1000; n /= 10)
         ++nDigits;
-    return MarginWidth() + nDigits * m_nCharWidth + 2 * Padding;
+    return FoldMarginWidth() + MarginWidth() + nDigits * m_nCharWidth + 2 * Padding;
 }
 
 tools::Long CodeEditView::ColumnX(const OUString& rLine, sal_Int32 nColumn) const
@@ -1017,13 +1701,13 @@ tools::Long CodeEditView::ColumnX(const OUString& rLine, sal_Int32 nColumn) cons
 
 CodeEditView::Position CodeEditView::PositionAt(const Point& rPoint) const
 {
-    if (!m_bFontMeasured)
+    if (!m_bFontMeasured || m_aVisibleLines.empty())
         return {};
     const tools::Long nY = rPoint.Y() + m_xScroll->vadjustment_get_value();
+    const sal_Int32 nRow = std::clamp<sal_Int32>(
+        nY < 0 ? 0 : nY / m_nLineHeight, 0, RowCount() - 1);
     Position aPosition;
-    aPosition.Line = std::clamp<sal_Int32>(nY / m_nLineHeight, 0, m_aLines.size() - 1);
-    if (nY < 0)
-        aPosition.Line = 0;
+    aPosition.Line = m_aVisibleLines[nRow];
     const tools::Long nX = rPoint.X() - GutterWidth() - Padding + m_xScroll->hadjustment_get_value();
     const sal_Int32 nVisual
         = static_cast<sal_Int32>(std::max<tools::Long>(0, (nX + m_nCharWidth / 2) / m_nCharWidth));
@@ -1044,8 +1728,9 @@ void CodeEditView::ConfigureScrollBars()
         const Size aSize = GetOutputSizePixel();
         const tools::Long nGutter = GutterWidth();
         // the gutter does not scroll, so it is part of the extent
-        const tools::Long nHeight = static_cast<tools::Long>(m_aLines.size()) * m_nLineHeight;
-        const tools::Long nWidth = nGutter + Padding + (m_nMaxColumns + 1) * m_nCharWidth;
+        const tools::Long nHeight = static_cast<tools::Long>(RowCount()) * m_nLineHeight;
+        const tools::Long nWidth
+            = nGutter + Padding + (m_nMaxColumns + (m_bFoldingEnabled ? 4 : 1)) * m_nCharWidth;
         m_xScroll->vadjustment_configure(
             std::min<tools::Long>(m_xScroll->vadjustment_get_value(),
                                   std::max<tools::Long>(0, nHeight - aSize.Height())),
@@ -1124,9 +1809,12 @@ void CodeEditView::ScrollInto(const Position& rPosition, bool bCentre)
         return;
     }
     const Size aSize = GetOutputSizePixel();
-    const Position aPosition = ClampPosition(rPosition);
+    Position aPosition = ClampPosition(rPosition);
+    if (m_bFoldingEnabled && IsLineHidden(aPosition.Line))
+        MakeLineVisible(aPosition.Line);
 
-    const tools::Long nTop = aPosition.Line * m_nLineHeight;
+    const sal_Int32 nRow = std::max<sal_Int32>(0, RowOfLine(aPosition.Line));
+    const tools::Long nTop = nRow * m_nLineHeight;
     const tools::Long nValue = m_xScroll->vadjustment_get_value();
     if (nTop < nValue)
         m_xScroll->vadjustment_set_value(
@@ -1258,7 +1946,10 @@ CodeEditView::ViewState CodeEditView::GetViewState() const
     aState.aCaret = ClampPosition(m_aCaret);
     if (m_bFontMeasured && m_nLineHeight > 0 && m_nCharWidth > 0)
     {
-        aState.nTopLine = static_cast<sal_Int32>(m_xScroll->vadjustment_get_value() / m_nLineHeight);
+        const sal_Int32 nRow = std::clamp<sal_Int32>(
+            static_cast<sal_Int32>(m_xScroll->vadjustment_get_value() / m_nLineHeight), 0,
+            std::max<sal_Int32>(0, RowCount() - 1));
+        aState.nTopLine = RowCount() > 0 ? m_aVisibleLines[nRow] : 0;
         aState.nLeftColumn
             = static_cast<sal_Int32>(m_xScroll->hadjustment_get_value() / m_nCharWidth);
     }
@@ -1275,12 +1966,21 @@ void CodeEditView::SetViewState(const ViewState& rState)
 {
     m_bRect = false;
     m_aCaret = ClampPosition(rState.aCaret);
+    if (m_bFoldingEnabled && IsLineHidden(m_aCaret.Line))
+        MakeLineVisible(m_aCaret.Line);
     m_aAnchor = m_aCaret;
     m_nWantedColumn = VisualColumn(m_aLines[m_aCaret.Line], m_aCaret.Column);
     const sal_Int32 nTop = std::clamp<sal_Int32>(rState.nTopLine, 0, m_aLines.size() - 1);
+    sal_Int32 nTopRow = RowOfLine(nTop);
+    if (nTopRow < 0)
+    {
+        auto it = std::lower_bound(m_aVisibleLines.begin(), m_aVisibleLines.end(), nTop);
+        nTopRow = it != m_aVisibleLines.end() ? static_cast<sal_Int32>(it - m_aVisibleLines.begin())
+                                              : std::max<sal_Int32>(0, RowCount() - 1);
+    }
     if (m_bFontMeasured && m_nLineHeight > 0 && m_nCharWidth > 0)
     {
-        m_xScroll->vadjustment_set_value(nTop * m_nLineHeight);
+        m_xScroll->vadjustment_set_value(nTopRow * m_nLineHeight);
         m_xScroll->hadjustment_set_value(std::max<sal_Int32>(0, rState.nLeftColumn) * m_nCharWidth);
         SyncHScroll();
     }
@@ -1301,7 +2001,10 @@ void CodeEditView::SetZoom(int nPercent)
         return;
     if (m_bFontMeasured && m_nLineHeight > 0 && m_nCharWidth > 0)
     {
-        m_nZoomTopLine = static_cast<sal_Int32>(m_xScroll->vadjustment_get_value() / m_nLineHeight);
+        const sal_Int32 nRow = std::clamp<sal_Int32>(
+            static_cast<sal_Int32>(m_xScroll->vadjustment_get_value() / m_nLineHeight), 0,
+            std::max<sal_Int32>(0, RowCount() - 1));
+        m_nZoomTopLine = RowCount() > 0 ? m_aVisibleLines[nRow] : 0;
         m_nZoomLeftColumn = static_cast<sal_Int32>(m_xScroll->hadjustment_get_value() / m_nCharWidth);
     }
     m_nZoom = nPercent;
@@ -1409,9 +2112,15 @@ IMPL_LINK_NOARG(CodeEditView, BlinkHdl, Timer*, void)
     // only the caret's own line, or the lines of the rectangle
     const sal_Int32 nFrom = m_bRect ? RectFirstLine() : m_aCaret.Line;
     const sal_Int32 nTo = m_bRect ? RectLastLine() : m_aCaret.Line;
-    const tools::Long nY = nFrom * m_nLineHeight - m_xScroll->vadjustment_get_value();
+    auto itFrom = std::lower_bound(m_aVisibleLines.begin(), m_aVisibleLines.end(), nFrom);
+    auto itTo = std::upper_bound(m_aVisibleLines.begin(), m_aVisibleLines.end(), nTo);
+    if (itFrom == itTo)
+        return;
+    const sal_Int32 nFirstRow = static_cast<sal_Int32>(itFrom - m_aVisibleLines.begin());
+    const sal_Int32 nLastRow = static_cast<sal_Int32>(itTo - m_aVisibleLines.begin()) - 1;
+    const tools::Long nY = nFirstRow * m_nLineHeight - m_xScroll->vadjustment_get_value();
     Invalidate(tools::Rectangle(
-        Point(0, nY), Size(GetOutputSizePixel().Width(), (nTo - nFrom + 1) * m_nLineHeight)));
+        Point(0, nY), Size(GetOutputSizePixel().Width(), (nLastRow - nFirstRow + 1) * m_nLineHeight)));
 }
 
 void CodeEditView::GetFocus()
@@ -1432,8 +2141,14 @@ void CodeEditView::LoseFocus()
 
 void CodeEditView::MoveCaret(Position aPosition, bool bExtend, bool bKeepWantedColumn)
 {
+    Position aTarget = ClampPosition(aPosition);
+    if (m_bFoldingEnabled && IsLineHidden(aTarget.Line))
+    {
+        MakeLineVisible(aTarget.Line);
+        aTarget = ClampPosition(aTarget);
+    }
     m_bRect = false;
-    m_aCaret = ClampPosition(aPosition);
+    m_aCaret = aTarget;
     if (!bExtend)
         m_aAnchor = m_aCaret;
     if (!bKeepWantedColumn)
@@ -1511,6 +2226,7 @@ void CodeEditView::Replace(const Range& rRange, const OUString& rNewText, bool b
     }
     ShiftTokens(rRange, rNewText);
     ShiftDiagnostics(rRange, rNewText);
+    ShiftFoldedStarts(rRange, rNewText);
     const Position aEndNew = EndOf(rRange.Start, rNewText);
 
     if (bRecord)
@@ -2043,14 +2759,17 @@ bool CodeEditView::HandleKey(const KeyEvent& rEvent)
         {
             const sal_Int32 nStep = nKey == KEY_UP ? -1 : nKey == KEY_DOWN ? 1
                                     : nKey == KEY_PAGEUP ? -nPage : nPage;
-            const sal_Int32 nLine = std::clamp<sal_Int32>(m_aCaret.Line + nStep, 0, m_aLines.size() - 1);
+            const sal_Int32 nRows = std::max<sal_Int32>(1, RowCount());
+            const sal_Int32 nRow = std::clamp<sal_Int32>(RowOfLine(m_aCaret.Line), 0, nRows - 1);
+            const sal_Int32 nTargetRow = std::clamp<sal_Int32>(nRow + nStep, 0, nRows - 1);
+            const sal_Int32 nLine = m_aVisibleLines[nTargetRow];
             Position aPosition{ nLine, ColumnOfVisual(m_aLines[nLine], m_nWantedColumn) };
             // up on the first line goes to its start, down on the last to its end
-            if (nLine == m_aCaret.Line && nStep < 0)
+            if (nTargetRow == nRow && nStep < 0)
                 aPosition.Column = 0;
-            else if (nLine == m_aCaret.Line && nStep > 0)
+            else if (nTargetRow == nRow && nStep > 0)
                 aPosition.Column = m_aLines[nLine].getLength();
-            const bool bEdge = nLine == m_aCaret.Line;
+            const bool bEdge = nTargetRow == nRow;
             MoveCaret(aPosition, bShift, !bEdge);
             return true;
         }
@@ -2167,7 +2886,19 @@ void CodeEditView::SelectAll()
 {
     m_bRect = false;
     m_aAnchor = { 0, 0 };
-    MoveCaret({ static_cast<sal_Int32>(m_aLines.size()) - 1, m_aLines.back().getLength() }, true);
+    const Position aEnd{ static_cast<sal_Int32>(m_aLines.size()) - 1, m_aLines.back().getLength() };
+    // A hidden last line stays hidden: selecting all text is also how one copies
+    // it, and opening the last fold for that would throw away the view the user
+    // arranged just before asking.
+    if (m_bFoldingEnabled && IsLineHidden(aEnd.Line))
+    {
+        m_aCaret = aEnd;
+        m_nWantedColumn = VisualColumn(m_aLines[aEnd.Line], aEnd.Column);
+        CaretMoved();
+        Invalidate();
+        return;
+    }
+    MoveCaret(aEnd, true);
 }
 
 OUString CodeEditView::GetSelectedText() const
@@ -2420,11 +3151,26 @@ bool CodeEditView::MouseButtonDown(const MouseEvent& rEvent)
         }
         CloseCompletion();
     }
+    // The fold strip is the leftmost part of the gutter: a click there toggles
+    // the block whose arrow is on that row.
+    if (rEvent.IsLeft() && m_bFontMeasured && m_bFoldingEnabled
+        && rEvent.GetPosPixel().X() < FoldMarginWidth())
+    {
+        if (!m_aVisibleLines.empty() && m_nLineHeight > 0)
+        {
+            const tools::Long nY = rEvent.GetPosPixel().Y() + m_xScroll->vadjustment_get_value();
+            const sal_Int32 nRow = std::clamp<sal_Int32>(
+                nY < 0 ? 0 : nY / m_nLineHeight, 0, RowCount() - 1);
+            ToggleFoldAtLine(m_aVisibleLines[nRow]);
+        }
+        return true;
+    }
     // The margin, not the text: a click there asks for a breakpoint on that line.
     // Said twice, on purpose -- MarginWidth() is zero without the area, but the
     // click is the thing that must not happen, not the width.
     if (rEvent.IsLeft() && m_bFontMeasured && m_bBreakpointArea
-        && rEvent.GetPosPixel().X() < MarginWidth())
+        && rEvent.GetPosPixel().X() >= FoldMarginWidth()
+        && rEvent.GetPosPixel().X() < FoldMarginWidth() + MarginWidth())
     {
         ToggleBreakpointAt(PositionAt(rEvent.GetPosPixel()).Line);
         return true;
@@ -2448,6 +3194,7 @@ bool CodeEditView::MouseButtonDown(const MouseEvent& rEvent)
     {
         m_aAnchor = { aPosition.Line, 0 };
         m_aCaret = static_cast<size_t>(aPosition.Line) + 1 < m_aLines.size()
+                           && !IsLineHidden(aPosition.Line + 1)
                        ? Position{ aPosition.Line + 1, 0 }
                        : Position{ aPosition.Line, m_aLines[aPosition.Line].getLength() };
     }
@@ -2525,23 +3272,7 @@ void CodeEditView::ToggleComment()
     // The comment mark of the language the file is in.  A host with a language
     // table says what it is (SetLineCommentMarks); where it says nothing, the file
     // name is all there is to go by.
-    std::vector<OUString> aMarks = m_aLineCommentMarks;
-    if (aMarks.empty())
-    {
-        OUString aUrl;
-        try
-        {
-            aUrl = m_xDocument->getUrl().toAsciiLowerCase();
-        }
-        catch (const uno::Exception&)
-        {
-        }
-        const bool bHash = aUrl.endsWith(".py") || aUrl.endsWith(".sh")
-                           || aUrl.endsWith(".cmake") || aUrl.endsWith("cmakelists.txt")
-                           || aUrl.endsWith(".yml") || aUrl.endsWith(".yaml")
-                           || aUrl.endsWith(".toml");
-        aMarks.push_back(bHash ? u"#"_ustr : u"//"_ustr);
-    }
+    std::vector<OUString> aMarks = CommentMarksForDocument();
     // The mark a line carries at nBlank, or none.  A language with more than one
     // (INI answers to ";" and "#") takes off what the line was actually commented
     // with, not the first mark of the list.
@@ -3215,7 +3946,13 @@ CodeEditView::Position CodeEditView::WordStart(const Position& rPosition) const
 // Not in a comment or a string: there the words are prose.
 bool CodeEditView::InCode(const Position& rPosition) const
 {
-    if (rPosition.Line < 0 || static_cast<size_t>(rPosition.Line) >= m_aTokens.size())
+    if (rPosition.Line < 0)
+        return true;
+    if (static_cast<size_t>(rPosition.Line) < m_aProtectedRanges.size())
+        for (const auto& rRange : m_aProtectedRanges[rPosition.Line])
+            if (rPosition.Column > rRange.first && rPosition.Column <= rRange.second)
+                return false;
+    if (static_cast<size_t>(rPosition.Line) >= m_aTokens.size())
         return true;
     for (const SemanticToken& rToken : m_aTokens[rPosition.Line])
         if ((rToken.Kind == SemanticTokenKind_COMMENT || rToken.Kind == SemanticTokenKind_STRING)
@@ -3383,7 +4120,8 @@ tools::Rectangle CodeEditView::CompletionRect() const
     const tools::Long nHeight = std::min(m_aCompShown.size(), Rows) * m_nLineHeight + 2;
     tools::Long nX = ColumnX(m_aLines[m_aCompStart.Line], m_aCompStart.Column) - Padding;
     nX = std::clamp<tools::Long>(nX, 0, std::max<tools::Long>(0, aSize.Width() - nWidth));
-    tools::Long nY = (m_aCompStart.Line + 1) * m_nLineHeight - nTop;
+    const sal_Int32 nStartRow = std::max<sal_Int32>(0, RowOfLine(m_aCompStart.Line));
+    tools::Long nY = (nStartRow + 1) * m_nLineHeight - nTop;
     if (nY + nHeight > aSize.Height() && nY - m_nLineHeight - nHeight >= 0)
         nY -= m_nLineHeight + nHeight; // above the line
     return tools::Rectangle(Point(nX, nY), Size(nWidth, nHeight));
@@ -3552,9 +4290,12 @@ tools::Rectangle CodeEditView::SignatureRect() const
     tools::Long nX = ColumnX(m_aLines[m_aSigParen.Line], m_aSigParen.Column) - Padding;
     nX = std::clamp<tools::Long>(nX, 0, std::max<tools::Long>(0, aSize.Width() - nWidth));
     // above the line the caret is on, below it if there is no room
-    tools::Long nY = m_aCaret.Line * m_nLineHeight - nTop - nHeight;
+    sal_Int32 nCaretRow = RowOfLine(m_aCaret.Line);
+    if (nCaretRow < 0)
+        nCaretRow = std::max<sal_Int32>(0, RowOfLine(m_aSigParen.Line));
+    tools::Long nY = nCaretRow * m_nLineHeight - nTop - nHeight;
     if (nY < 0)
-        nY = (m_aCaret.Line + 1) * m_nLineHeight - nTop;
+        nY = (nCaretRow + 1) * m_nLineHeight - nTop;
     return tools::Rectangle(Point(nX, nY), Size(nWidth, nHeight));
 }
 
@@ -3571,7 +4312,16 @@ void CodeEditView::Paint(vcl::RenderContext& rRenderContext, const tools::Rectan
         if (m_nZoomTopLine >= 0)
         {
             // the zoom changed the size of a line: the same lines stay in view
-            m_xScroll->vadjustment_set_value(m_nZoomTopLine * m_nLineHeight);
+            sal_Int32 nZoomRow = RowOfLine(m_nZoomTopLine);
+            if (nZoomRow < 0)
+            {
+                auto it = std::lower_bound(m_aVisibleLines.begin(), m_aVisibleLines.end(),
+                                           m_nZoomTopLine);
+                nZoomRow = it != m_aVisibleLines.end()
+                               ? static_cast<sal_Int32>(it - m_aVisibleLines.begin())
+                               : std::max<sal_Int32>(0, RowCount() - 1);
+            }
+            m_xScroll->vadjustment_set_value(nZoomRow * m_nLineHeight);
             m_xScroll->hadjustment_set_value(m_nZoomLeftColumn * m_nCharWidth);
             m_nZoomTopLine = -1;
             SyncHScroll();
@@ -3594,18 +4344,18 @@ void CodeEditView::Paint(vcl::RenderContext& rRenderContext, const tools::Rectan
 
     const tools::Long nTop = m_xScroll->vadjustment_get_value();
     const tools::Long nLeft = m_xScroll->hadjustment_get_value();
-    const sal_Int32 nFirst = static_cast<sal_Int32>(nTop / m_nLineHeight);
-    const sal_Int32 nLast = std::min<sal_Int32>(m_aLines.size() - 1,
-                                                (nTop + aSize.Height()) / m_nLineHeight);
+    const sal_Int32 nFirstRow = static_cast<sal_Int32>(nTop / m_nLineHeight);
+    const sal_Int32 nLastRow = std::min<sal_Int32>(RowCount() - 1,
+                                                   (nTop + aSize.Height()) / m_nLineHeight);
 
     // the line the program stands stopped at
-    if (m_nExecutionLine >= nFirst && m_nExecutionLine <= nLast)
+    const sal_Int32 nExecRow = RowOfLine(m_nExecutionLine);
+    if (nExecRow >= nFirstRow && nExecRow <= nLastRow)
     {
         rRenderContext.SetFillColor(rStyle.GetFieldColor().IsDark() ? Color(0x5A, 0x4A, 0x00)
                                                                     : Color(0xFF, 0xEE, 0x62));
-        rRenderContext.DrawRect(tools::Rectangle(
-            Point(nGutter, m_nExecutionLine * m_nLineHeight - nTop),
-            Size(aSize.Width() - nGutter, m_nLineHeight)));
+        rRenderContext.DrawRect(tools::Rectangle(Point(nGutter, nExecRow * m_nLineHeight - nTop),
+                                                 Size(aSize.Width() - nGutter, m_nLineHeight)));
     }
 
     // the selection, under the text
@@ -3618,11 +4368,17 @@ void CodeEditView::Paint(vcl::RenderContext& rRenderContext, const tools::Rectan
             rRenderContext.SetFillColor(aSelection);
             const tools::Long nX = std::max(VisualX(RectLeft()), nGutter);
             const tools::Long nRight = VisualX(RectRight());
+            const sal_Int32 nRectFirst = RectFirstLine();
+            const sal_Int32 nRectLast = RectLastLine();
             if (nRight > nX)
-                for (sal_Int32 nLine = std::max(nFirst, RectFirstLine());
-                     nLine <= std::min(nLast, RectLastLine()); ++nLine)
+                for (sal_Int32 nRow = nFirstRow; nRow <= nLastRow; ++nRow)
+                {
+                    const sal_Int32 nLine = m_aVisibleLines[nRow];
+                    if (nLine < nRectFirst || nLine > nRectLast)
+                        continue;
                     rRenderContext.DrawRect(tools::Rectangle(
-                        Point(nX, nLine * m_nLineHeight - nTop), Size(nRight - nX, m_nLineHeight)));
+                        Point(nX, nRow * m_nLineHeight - nTop), Size(nRight - nX, m_nLineHeight)));
+                }
         }
     }
     else if (HasSelection())
@@ -3631,9 +4387,11 @@ void CodeEditView::Paint(vcl::RenderContext& rRenderContext, const tools::Rectan
         aSelection.Merge(rStyle.GetFieldColor(), m_bFocused ? 110 : 60);
         rRenderContext.SetFillColor(aSelection);
         const Range aRange = Selection();
-        for (sal_Int32 nLine = std::max(nFirst, aRange.Start.Line);
-             nLine <= std::min(nLast, aRange.End.Line); ++nLine)
+        for (sal_Int32 nRow = nFirstRow; nRow <= nLastRow; ++nRow)
         {
+            const sal_Int32 nLine = m_aVisibleLines[nRow];
+            if (nLine < aRange.Start.Line || nLine > aRange.End.Line)
+                continue;
             const OUString& rLine = m_aLines[nLine];
             const sal_Int32 nFrom = nLine == aRange.Start.Line ? aRange.Start.Column : 0;
             const sal_Int32 nTo = nLine == aRange.End.Line ? aRange.End.Column : rLine.getLength();
@@ -3644,7 +4402,7 @@ void CodeEditView::Paint(vcl::RenderContext& rRenderContext, const tools::Rectan
             nX = std::max(nX, nGutter);
             if (nRight > nX)
                 rRenderContext.DrawRect(tools::Rectangle(
-                    Point(nX, nLine * m_nLineHeight - nTop), Size(nRight - nX, m_nLineHeight)));
+                    Point(nX, nRow * m_nLineHeight - nTop), Size(nRight - nX, m_nLineHeight)));
         }
     }
 
@@ -3655,8 +4413,9 @@ void CodeEditView::Paint(vcl::RenderContext& rRenderContext, const tools::Rectan
         rRenderContext.SetFillColor(aMark);
         const OUString aWord = WordAtCaret();
         if (!aWord.isEmpty() && InCode(m_aCaret))
-            for (sal_Int32 nLine = nFirst; nLine <= nLast; ++nLine)
+            for (sal_Int32 nRow = nFirstRow; nRow <= nLastRow; ++nRow)
             {
+                const sal_Int32 nLine = m_aVisibleLines[nRow];
                 const OUString& rLine = m_aLines[nLine];
                 for (sal_Int32 nAt = rLine.indexOf(aWord); nAt >= 0;
                      nAt = rLine.indexOf(aWord, nAt + aWord.getLength()))
@@ -3669,7 +4428,7 @@ void CodeEditView::Paint(vcl::RenderContext& rRenderContext, const tools::Rectan
                     const tools::Long nRight = ColumnX(rLine, nEnd);
                     if (nRight > nX)
                         rRenderContext.DrawRect(tools::Rectangle(
-                            Point(nX, nLine * m_nLineHeight - nTop), Size(nRight - nX, m_nLineHeight)));
+                            Point(nX, nRow * m_nLineHeight - nTop), Size(nRight - nX, m_nLineHeight)));
                 }
             }
         Position aBracket, aMatch;
@@ -3679,22 +4438,25 @@ void CodeEditView::Paint(vcl::RenderContext& rRenderContext, const tools::Rectan
             aPair.Merge(rStyle.GetFieldColor(), 90);
             rRenderContext.SetFillColor(aPair);
             for (const Position& rAt : { aBracket, aMatch })
-                if (rAt.Line >= nFirst && rAt.Line <= nLast)
-                {
-                    const OUString& rLine = m_aLines[rAt.Line];
-                    const tools::Long nX = ColumnX(rLine, rAt.Column);
-                    rRenderContext.DrawRect(tools::Rectangle(
-                        Point(nX, rAt.Line * m_nLineHeight - nTop),
-                        Size(ColumnX(rLine, rAt.Column + 1) - nX, m_nLineHeight)));
-                }
+            {
+                const sal_Int32 nRow = RowOfLine(rAt.Line);
+                if (nRow < nFirstRow || nRow > nLastRow)
+                    continue;
+                const OUString& rLine = m_aLines[rAt.Line];
+                const tools::Long nX = ColumnX(rLine, rAt.Column);
+                rRenderContext.DrawRect(tools::Rectangle(
+                    Point(nX, nRow * m_nLineHeight - nTop),
+                    Size(ColumnX(rLine, rAt.Column + 1) - nX, m_nLineHeight)));
+            }
         }
     }
 
     // the text, clipped so that a scrolled line does not run under the numbers
     rRenderContext.SetClipRegion(vcl::Region(tools::Rectangle(Point(nGutter, 0), aSize)));
-    for (sal_Int32 nLine = nFirst; nLine <= nLast; ++nLine)
+    for (sal_Int32 nRow = nFirstRow; nRow <= nLastRow; ++nRow)
     {
-        const tools::Long nY = nLine * m_nLineHeight - nTop + 1;
+        const sal_Int32 nLine = m_aVisibleLines[nRow];
+        const tools::Long nY = nRow * m_nLineHeight - nTop + 1;
         const OUString& rLine = m_aLines[nLine];
 
         // The line is cut into runs: the text between tokens in the plain colour,
@@ -3719,13 +4481,29 @@ void CodeEditView::Paint(vcl::RenderContext& rRenderContext, const tools::Rectan
             nDone = std::max(nDone, nEnd);
         }
         drawRun(nDone, rLine.getLength(), rStyle.GetFieldTextColor());
+
+        const FoldRange* pFold = FindFoldAtLine(nLine);
+        if (pFold && pFold->bFolded)
+        {
+            const tools::Long nBoxX = ColumnX(rLine, rLine.getLength()) + m_nCharWidth;
+            const tools::Long nBoxWidth = 3 * m_nCharWidth + 4;
+            Color aBox = rStyle.GetHighlightColor();
+            aBox.Merge(rStyle.GetFieldColor(), 35);
+            rRenderContext.SetLineColor();
+            rRenderContext.SetFillColor(aBox);
+            rRenderContext.DrawRect(tools::Rectangle(
+                Point(nBoxX, nRow * m_nLineHeight - nTop), Size(nBoxWidth, m_nLineHeight)));
+            rRenderContext.SetTextColor(rStyle.GetFieldTextColor());
+            rRenderContext.DrawText(Point(nBoxX + 2, nY), u"..."_ustr);
+        }
     }
 
     // what the analysis found wrong, underlined
     for (const Diagnostic& rDiagnostic : m_aDiagnostics)
     {
         const sal_Int32 nLine = rDiagnostic.aStart.Line;
-        if (nLine < nFirst || nLine > nLast)
+        const sal_Int32 nRow = RowOfLine(nLine);
+        if (nRow < nFirstRow || nRow > nLastRow)
             continue;
         const OUString& rLine = m_aLines[nLine];
         const sal_Int32 nFrom = std::min(rDiagnostic.aStart.Column, rLine.getLength());
@@ -3734,7 +4512,7 @@ void CodeEditView::Paint(vcl::RenderContext& rRenderContext, const tools::Rectan
             ++nTo;
         if (nTo == nFrom)
             nTo = nFrom + 1; // nothing there to underline: the place itself
-        const tools::Long nY = nLine * m_nLineHeight - nTop + m_nLineHeight - 3;
+        const tools::Long nY = nRow * m_nLineHeight - nTop + m_nLineHeight - 3;
         const tools::Long nX1 = ColumnX(rLine, nFrom);
         const tools::Long nX2 = std::max(ColumnX(rLine, std::min(nTo, rLine.getLength())),
                                          nX1 + m_nCharWidth);
@@ -3746,7 +4524,8 @@ void CodeEditView::Paint(vcl::RenderContext& rRenderContext, const tools::Rectan
     rRenderContext.SetLineColor();
 
     // the message of what is wrong on the caret's line, after the text
-    if (m_aCaret.Line >= nFirst && m_aCaret.Line <= nLast)
+    const sal_Int32 nCaretRow = RowOfLine(m_aCaret.Line);
+    if (nCaretRow >= nFirstRow && nCaretRow <= nLastRow)
         for (const Diagnostic& rDiagnostic : m_aDiagnostics)
         {
             if (rDiagnostic.aStart.Line != m_aCaret.Line)
@@ -3757,7 +4536,7 @@ void CodeEditView::Paint(vcl::RenderContext& rRenderContext, const tools::Rectan
                                             ? Color(0xE5, 0x14, 0x00)
                                             : Color(0x2E, 0xA0, 0x43));
             rRenderContext.DrawText(Point(ColumnX(rLine, rLine.getLength()) + 3 * m_nCharWidth,
-                                          m_aCaret.Line * m_nLineHeight - nTop + 1),
+                                          nCaretRow * m_nLineHeight - nTop + 1),
                                     aMessage);
             break;
         }
@@ -3768,38 +4547,38 @@ void CodeEditView::Paint(vcl::RenderContext& rRenderContext, const tools::Rectan
         if (m_bFocused && m_bCaretOn)
         {
             rRenderContext.SetFillColor(rStyle.GetFieldTextColor());
-            for (sal_Int32 nLine = std::max(nFirst, RectFirstLine());
-                 nLine <= std::min(nLast, RectLastLine()); ++nLine)
+            const sal_Int32 nRectFirst = RectFirstLine();
+            const sal_Int32 nRectLast = RectLastLine();
+            for (sal_Int32 nRow = nFirstRow; nRow <= nLastRow; ++nRow)
+            {
+                const sal_Int32 nLine = m_aVisibleLines[nRow];
+                if (nLine < nRectFirst || nLine > nRectLast)
+                    continue;
                 rRenderContext.DrawRect(tools::Rectangle(
-                    Point(VisualX(m_nCaretVisual), nLine * m_nLineHeight - nTop),
+                    Point(VisualX(m_nCaretVisual), nRow * m_nLineHeight - nTop),
                     Size(2, m_nLineHeight)));
+            }
         }
     }
-    else if (m_bFocused && m_bCaretOn && m_aCaret.Line >= nFirst && m_aCaret.Line <= nLast)
+    else if (m_bFocused && m_bCaretOn && nCaretRow >= nFirstRow && nCaretRow <= nLastRow)
     {
         const tools::Long nX = ColumnX(m_aLines[m_aCaret.Line], m_aCaret.Column);
         rRenderContext.SetFillColor(rStyle.GetFieldTextColor());
         rRenderContext.DrawRect(tools::Rectangle(
-            Point(nX, m_aCaret.Line * m_nLineHeight - nTop), Size(2, m_nLineHeight)));
+            Point(nX, nCaretRow * m_nLineHeight - nTop), Size(2, m_nLineHeight)));
     }
     rRenderContext.SetClipRegion();
 
-    // the line numbers
+    // the line numbers and the fold strip
     if (nGutter > 0)
     {
         rRenderContext.SetFillColor(rStyle.GetFaceColor());
         rRenderContext.DrawRect(tools::Rectangle(Point(0, 0), Size(nGutter - 1, aSize.Height())));
-        // The digits are what the Line Numbers choice turns off; with the breakpoint
-        // area on, the strip itself stays in both settings, because the breakpoints
-        // and the arrow of the line the program stands at are drawn in it -- and
-        // GutterWidth() answers MarginWidth() rather than 0 when the choice is off,
-        // so the guard above lets this block through either way.  Without the area
-        // there is no strip: GutterWidth() is the digits or nothing, and the two
-        // blocks below have nothing left to draw (SetBreakpointArea).
         if (LineNumbers)
         {
-            for (sal_Int32 nLine = nFirst; nLine <= nLast; ++nLine)
+            for (sal_Int32 nRow = nFirstRow; nRow <= nLastRow; ++nRow)
             {
+                const sal_Int32 nLine = m_aVisibleLines[nRow];
                 const OUString aNumber = OUString::number(nLine + 1);
                 // the caret's line stands out
                 rRenderContext.SetTextColor(nLine == m_aCaret.Line
@@ -3807,29 +4586,59 @@ void CodeEditView::Paint(vcl::RenderContext& rRenderContext, const tools::Rectan
                                                 : rStyle.GetDisableColor());
                 rRenderContext.DrawText(
                     Point(nGutter - Padding - aNumber.getLength() * m_nCharWidth,
-                          nLine * m_nLineHeight - nTop + 1),
+                          nRow * m_nLineHeight - nTop + 1),
                     aNumber);
             }
         }
-        // the breakpoints of this file, in the strip at the left
+        const tools::Long nFoldWidth = FoldMarginWidth();
+        const tools::Long nMarginX = nFoldWidth;
         const tools::Long nDot = std::max<tools::Long>(4, m_nLineHeight - 8);
         const AntialiasingFlags nOldAA = rRenderContext.GetAntialiasing();
         rRenderContext.SetAntialiasing(nOldAA | AntialiasingFlags::Enable);
-        if (m_nExecutionLine >= nFirst && m_nExecutionLine <= nLast)
+        if (nFoldWidth > 0)
+        {
+            for (sal_Int32 nRow = nFirstRow; nRow <= nLastRow; ++nRow)
+            {
+                const FoldRange* pFold = FindFoldAtLine(m_aVisibleLines[nRow]);
+                if (!pFold)
+                    continue;
+                const double nCenterX = nFoldWidth / 2.0;
+                const double nCenterY = nRow * m_nLineHeight - nTop + m_nLineHeight / 2.0;
+                const double nHalf = std::max<double>(2.5, m_nLineHeight / 5.0);
+                basegfx::B2DPolygon aTriangle;
+                if (pFold->bFolded)
+                {
+                    aTriangle.append(basegfx::B2DPoint(nCenterX - nHalf * 0.6, nCenterY - nHalf));
+                    aTriangle.append(basegfx::B2DPoint(nCenterX - nHalf * 0.6, nCenterY + nHalf));
+                    aTriangle.append(basegfx::B2DPoint(nCenterX + nHalf * 0.8, nCenterY));
+                }
+                else
+                {
+                    aTriangle.append(basegfx::B2DPoint(nCenterX - nHalf, nCenterY - nHalf * 0.6));
+                    aTriangle.append(basegfx::B2DPoint(nCenterX + nHalf, nCenterY - nHalf * 0.6));
+                    aTriangle.append(basegfx::B2DPoint(nCenterX, nCenterY + nHalf * 0.8));
+                }
+                aTriangle.setClosed(true);
+                rRenderContext.SetLineColor();
+                rRenderContext.SetFillColor(rStyle.GetDisableColor());
+                rRenderContext.DrawPolyPolygon(basegfx::B2DPolyPolygon(aTriangle));
+            }
+        }
+        if (nExecRow >= nFirstRow && nExecRow <= nLastRow && MarginWidth() > 0)
         {
             // an arrow at the line the program stands at
-            const tools::Long nArrowY = m_nExecutionLine * m_nLineHeight - nTop;
+            const tools::Long nArrowY = nExecRow * m_nLineHeight - nTop;
             const tools::Long nPad = 3;
             const tools::Long nMid = nArrowY + m_nLineHeight / 2;
             const tools::Long nShaft = (MarginWidth() - 2 * nPad) / 2;
             basegfx::B2DPolygon aArrow;
-            aArrow.append(basegfx::B2DPoint(nPad, nMid - m_nLineHeight / 6.0));
-            aArrow.append(basegfx::B2DPoint(nPad + nShaft, nMid - m_nLineHeight / 6.0));
-            aArrow.append(basegfx::B2DPoint(nPad + nShaft, nArrowY + nPad));
-            aArrow.append(basegfx::B2DPoint(MarginWidth() - nPad, nMid));
-            aArrow.append(basegfx::B2DPoint(nPad + nShaft, nArrowY + m_nLineHeight - nPad));
-            aArrow.append(basegfx::B2DPoint(nPad + nShaft, nMid + m_nLineHeight / 6.0));
-            aArrow.append(basegfx::B2DPoint(nPad, nMid + m_nLineHeight / 6.0));
+            aArrow.append(basegfx::B2DPoint(nMarginX + nPad, nMid - m_nLineHeight / 6.0));
+            aArrow.append(basegfx::B2DPoint(nMarginX + nPad + nShaft, nMid - m_nLineHeight / 6.0));
+            aArrow.append(basegfx::B2DPoint(nMarginX + nPad + nShaft, nArrowY + nPad));
+            aArrow.append(basegfx::B2DPoint(nMarginX + MarginWidth() - nPad, nMid));
+            aArrow.append(basegfx::B2DPoint(nMarginX + nPad + nShaft, nArrowY + m_nLineHeight - nPad));
+            aArrow.append(basegfx::B2DPoint(nMarginX + nPad + nShaft, nMid + m_nLineHeight / 6.0));
+            aArrow.append(basegfx::B2DPoint(nMarginX + nPad, nMid + m_nLineHeight / 6.0));
             aArrow.setClosed(true);
             rRenderContext.SetLineColor(Color(0x80, 0x70, 0x00));
             rRenderContext.SetFillColor(Color(0xFF, 0xDD, 0x00));
@@ -3837,11 +4646,12 @@ void CodeEditView::Paint(vcl::RenderContext& rRenderContext, const tools::Rectan
         }
         for (const MarkedBreakpoint& rBreakpoint : m_aBreakpoints)
         {
-            if (rBreakpoint.nLine < nFirst || rBreakpoint.nLine > nLast)
+            const sal_Int32 nRow = RowOfLine(rBreakpoint.nLine);
+            if (nRow < nFirstRow || nRow > nLastRow)
                 continue;
-            const tools::Long nTopY = rBreakpoint.nLine * m_nLineHeight - nTop;
+            const tools::Long nTopY = nRow * m_nLineHeight - nTop;
             const tools::Rectangle aDot(
-                Point((MarginWidth() - nDot) / 2, nTopY + (m_nLineHeight - nDot) / 2),
+                Point(nMarginX + (MarginWidth() - nDot) / 2, nTopY + (m_nLineHeight - nDot) / 2),
                 Size(nDot, nDot));
             const Color aRed(0xE5, 0x14, 0x00);
             if (rBreakpoint.bEnabled)

@@ -211,6 +211,45 @@
           <value xml:lang="en-US">Find text and replace it in this document (Ctrl+H)</value>
         </prop>
       </node>
+      <!-- Edit > Folding: the submenu and its four commands.  No Properties bit:
+           like the Tools items below they live in a menu only and have no icon. -->
+      <node oor:name=".uno:ScribeFoldingMenu" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">F~olding</value>
+        </prop>
+      </node>
+      <node oor:name=".uno:ScribeFold" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">~Fold</value>
+        </prop>
+        <prop oor:name="TooltipLabel" oor:type="xs:string">
+          <value xml:lang="en-US">Hide the lines of the block at the caret (Ctrl+Shift+[)</value>
+        </prop>
+      </node>
+      <node oor:name=".uno:ScribeUnfold" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">~Unfold</value>
+        </prop>
+        <prop oor:name="TooltipLabel" oor:type="xs:string">
+          <value xml:lang="en-US">Show the block whose header the caret is on (Ctrl+Shift+])</value>
+        </prop>
+      </node>
+      <node oor:name=".uno:ScribeFoldAll" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">Fold ~All</value>
+        </prop>
+        <prop oor:name="TooltipLabel" oor:type="xs:string">
+          <value xml:lang="en-US">Hide the body of every block in this document</value>
+        </prop>
+      </node>
+      <node oor:name=".uno:ScribeUnfoldAll" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">Unfold A~ll</value>
+        </prop>
+        <prop oor:name="TooltipLabel" oor:type="xs:string">
+          <value xml:lang="en-US">Show every folded block in this document</value>
+        </prop>
+      </node>
       <!-- Tools.  No Properties on these, on purpose: that bit is what makes an
            image be looked for at all (vcl/source/image/ImplImageTree.cxx), and a
            command that lives only in a menu has no icon to find.  On a toolbar it

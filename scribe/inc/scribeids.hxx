@@ -293,4 +293,17 @@
 #define SID_SCRIBE_FINDPREVIOUS (SID_SCRIBE_START + 60)
 #define SID_SCRIBE_REPLACE (SID_SCRIBE_START + 61)
 
+// --- Edit > Folding ---------------------------------------------------------
+//
+// Fold hides the body of the block at the caret, Unfold shows the block whose
+// header the caret is on, and the two whole-document commands fold or show every
+// block.  The arrows in the gutter do the same thing with the mouse for one
+// block.  Folding changes only what is drawn, so these stay available in observe
+// mode; their keys (Ctrl+Shift+[ and Ctrl+Shift+]) are in Accelerators.xcu.
+#define SID_SCRIBE_FOLD (SID_SCRIBE_START + 62)
+#define SID_SCRIBE_UNFOLD (SID_SCRIBE_START + 63)
+#define SID_SCRIBE_FOLDALL (SID_SCRIBE_START + 64)
+#define SID_SCRIBE_UNFOLDALL (SID_SCRIBE_START + 65)
+#define SID_SCRIBE_FOLDING_MENU (SID_SCRIBE_START + 66)
+
 /* vim:set shiftwidth=4 softtabstop=4 expandtab: */

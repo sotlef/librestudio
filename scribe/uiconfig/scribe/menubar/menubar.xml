@@ -47,6 +47,16 @@
             <menu:menuitem menu:id=".uno:ScribeFindNext"/>
             <menu:menuitem menu:id=".uno:ScribeFindPrevious"/>
             <menu:menuitem menu:id=".uno:ScribeReplace"/>
+            <menu:menuseparator/>
+            <menu:menu menu:id=".uno:ScribeFoldingMenu">
+                <menu:menupopup>
+                    <menu:menuitem menu:id=".uno:ScribeFold"/>
+                    <menu:menuitem menu:id=".uno:ScribeUnfold"/>
+                    <menu:menuseparator/>
+                    <menu:menuitem menu:id=".uno:ScribeFoldAll"/>
+                    <menu:menuitem menu:id=".uno:ScribeUnfoldAll"/>
+                </menu:menupopup>
+            </menu:menu>
         </menu:menupopup>
     </menu:menu>
     <!-- View: how the window itself is arranged, rather than what is done to the

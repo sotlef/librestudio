@@ -21,6 +21,8 @@
 #include <com/sun/star/code/document/XDocumentManager.hpp>
 #include <com/sun/star/code/document/XTextDocument.hpp>
 #include <com/sun/star/code/document/theDocumentManager.hpp>
+#include <com/sun/star/code/semantic/XSemanticTokenListener.hpp>
+#include <com/sun/star/code/semantic/theSemanticTokenController.hpp>
 // The desktop's own "open this with whatever the system keeps folders open
 // with", which is what Tools > Open Containing Folder asks.
 #include <com/sun/star/system/SystemShellExecute.hpp>
@@ -151,6 +153,20 @@ EditorPanel::EditorPanel(vcl::Window* pParent)
     mxListener = new code::ServiceListener(mxNotifier);
     if (auto xManager = Manager())
         xManager->addDocumentListener(mxListener);
+    // New colours arrive on their own, once the analysis has run; the notifier
+    // brings that back here to Refresh the editors that show the document.
+    try
+    {
+        css::code::semantic::theSemanticTokenController::get(
+            comphelper::getProcessComponentContext())
+            ->addSemanticTokenListener(uno::Reference<css::code::semantic::XSemanticTokenListener>(
+                static_cast<css::code::semantic::XSemanticTokenListener*>(mxListener.get()),
+                uno::UNO_QUERY));
+    }
+    catch (const uno::Exception& rException)
+    {
+        SAL_WARN("scribe", "the editor cannot follow the colouring: " << rException.Message);
+    }
 }
 
 EditorPanel::~EditorPanel()
@@ -167,8 +183,22 @@ void EditorPanel::dispose()
     if (mxNotifier)
         mxNotifier->Detach();
     if (mxListener.is())
+    {
         if (auto xManager = Manager())
             xManager->removeDocumentListener(mxListener);
+        try
+        {
+            css::code::semantic::theSemanticTokenController::get(
+                comphelper::getProcessComponentContext())
+                ->removeSemanticTokenListener(
+                    uno::Reference<css::code::semantic::XSemanticTokenListener>(
+                        static_cast<css::code::semantic::XSemanticTokenListener*>(mxListener.get()),
+                        uno::UNO_QUERY));
+        }
+        catch (const uno::Exception&)
+        {
+        }
+    }
     maContents.clear(); // the editors first: they hold the weld widgets of the pages
     mxMDI.reset();
     InterimItemWindow::dispose();
@@ -410,6 +440,10 @@ bool EditorPanel::OpenTabFor(const OUString& rUrl, const OUString& rLabel, sal_I
     // own and would otherwise go by the file name, which knows nothing about SQL
     // ("--") or INI (";") -- see ToggleComment in code/source/editor/codeeditview.cxx.
     aContent.mxView->SetLineCommentMarks(LineCommentMarksOf(rUrl, OUString()));
+    // Folding: Scribe shows the fold strip and answers the Edit > Folding commands;
+    // the editor's fold detection also skips braces inside comments and strings,
+    // using the marks set just above.
+    aContent.mxView->SetFoldingEnabled(true);
     // Whatever moved the caret, changed the text or the zoom, the status bar asks
     // the tab again and the session takes note.
     aContent.mxView->SetStatusHandler([this] {
@@ -1602,6 +1636,57 @@ bool EditorPanel::DoToolCommand(ToolCommand eCommand)
     if (m_aChangedHdl)
         m_aChangedHdl();
     return true;
+}
+
+bool EditorPanel::DoFoldCommand(FoldCommand eCommand)
+{
+    DocumentContent* pContent = CurrentContent();
+    if (!pContent || !pContent->mxView)
+        return false;
+    code::CodeEditView& rView = *pContent->mxView;
+    bool bChanged = false;
+    switch (eCommand)
+    {
+        case FoldCommand::Fold:
+            bChanged = rView.Fold();
+            break;
+        case FoldCommand::Unfold:
+            bChanged = rView.Unfold();
+            break;
+        case FoldCommand::FoldAll:
+            bChanged = rView.FoldAll();
+            break;
+        case FoldCommand::UnfoldAll:
+            bChanged = rView.UnfoldAll();
+            break;
+    }
+    if (bChanged && m_aChangedHdl)
+        m_aChangedHdl();
+    return bChanged;
+}
+
+bool EditorPanel::CanFoldAtCaret() const
+{
+    const DocumentContent* pContent = Showing();
+    return pContent && pContent->mxView && pContent->mxView->CanFold();
+}
+
+bool EditorPanel::CanUnfoldAtCaret() const
+{
+    const DocumentContent* pContent = Showing();
+    return pContent && pContent->mxView && pContent->mxView->CanUnfold();
+}
+
+bool EditorPanel::HasFoldableBlocks() const
+{
+    const DocumentContent* pContent = Showing();
+    return pContent && pContent->mxView && pContent->mxView->HasFoldingRanges();
+}
+
+bool EditorPanel::HasFoldedBlocks() const
+{
+    const DocumentContent* pContent = Showing();
+    return pContent && pContent->mxView && pContent->mxView->HasFoldedRanges();
 }
 
 bool EditorPanel::IsObserveMode() const

@@ -58,7 +58,7 @@ namespace code
 /// drawn over the text: Ctrl+Space, or after ".", "->", "::" and a few typed
 /// letters).
 ///
-/// Not yet: several carets, IME, wrapping, folding.
+/// Not yet: several carets, IME, wrapping.
 class CodeEditView final : public weld::CustomWidgetController
 {
 public:
@@ -78,6 +78,28 @@ public:
     /// for its list.  On until told otherwise.
     void SetBreakpointArea(bool bShow);
     bool HasBreakpointArea() const noexcept { return m_bBreakpointArea; }
+
+    /// Code folding: blocks a host can fold in the text the editor shows.  The
+    /// ranges come from the text itself -- braces that span lines and blocks
+    /// whose lines are indented under the line above -- so a host that wants fold
+    /// marks asks for them here.  Folding changes only what is drawn: the text,
+    /// the caret positions and every edit keep their own lines, and a caret moved
+    /// into a hidden line opens the fold that hid it.  Off until asked for, so a
+    /// host with no commands for it (and a margin of its own) is not changed.
+    void SetFoldingEnabled(bool bEnabled);
+    bool IsFoldingEnabled() const noexcept { return m_bFoldingEnabled; }
+    /// Fold (the innermost open block around the caret, then the next one as it
+    /// is asked again), unfold the block whose header the caret is on, or fold /
+    /// unfold every block.  Each answers whether it changed anything.
+    bool Fold();
+    bool Unfold();
+    bool FoldAll();
+    bool UnfoldAll();
+    /// Whether the commands above have something to do at the caret/as a whole.
+    bool CanFold() const;
+    bool CanUnfold() const;
+    bool HasFoldingRanges() const { return !m_aFolds.empty(); }
+    bool HasFoldedRanges() const;
 
     /// Reads the text and the tokens again.  Main thread.
     void Refresh();
@@ -243,10 +265,7 @@ public:
     /// written in, the one to put in first (Scribe knows them all:
     /// scribe/source/languages.cxx).  Left empty, ToggleComment falls back to the
     /// file name, which is all a host without a language table has.
-    void SetLineCommentMarks(std::vector<OUString> aMarks)
-    {
-        m_aLineCommentMarks = std::move(aMarks);
-    }
+    void SetLineCommentMarks(std::vector<OUString> aMarks);
     void DuplicateLines();
     void DeleteLines();
     void MoveLines(bool bUp);
@@ -403,6 +422,34 @@ private:
     void ReadBreakpoints();
     void ToggleBreakpointAt(sal_Int32 nLine);
     tools::Long MarginWidth() const;
+    tools::Long FoldMarginWidth() const;
+
+    // folding
+    struct FoldRange
+    {
+        sal_Int32 nStart = 0;
+        sal_Int32 nEnd = 0;
+        bool bFolded = false;
+    };
+    /// The marks that begin a line comment in this document, for the brace
+    /// scanner: the host's table when it gave one, the file name otherwise -- the
+    /// same answer ToggleComment works from.
+    std::vector<OUString> CommentMarksForDocument() const;
+    void RebuildFolds();
+    void RebuildVisibleLines();
+    void ShiftFoldedStarts(const Range& rRange, const OUString& rNewText);
+    bool IsLineHidden(sal_Int32 nLine) const;
+    sal_Int32 RowOfLine(sal_Int32 nLine) const;
+    sal_Int32 RowCount() const { return static_cast<sal_Int32>(m_aVisibleLines.size()); }
+    const FoldRange* FindFoldAtLine(sal_Int32 nLine) const;
+    FoldRange* FindFoldAtLine(sal_Int32 nLine);
+    const FoldRange* EnclosingFoldedFold(sal_Int32 nLine) const;
+    /// Opens the folds that hide nLine; true when something was opened.
+    bool MakeLineVisible(sal_Int32 nLine);
+    void ClampCaretToVisible();
+    bool ToggleFoldAtLine(sal_Int32 nLine);
+    bool FoldAtLine(sal_Int32 nLine);
+    bool UnfoldAtLine(sal_Int32 nLine);
 
     // the two helpers the line commands above are written with
     void LineSpan(sal_Int32& rFirst, sal_Int32& rLast) const;
@@ -448,6 +495,10 @@ private:
     std::vector<OUString> m_aLines;
     // the tokens by line, in column order
     std::vector<std::vector<css::code::semantic::SemanticToken>> m_aTokens;
+    // Comment and string columns by line, from the editor's own lexical scan:
+    // bracket matching and the completion triggers consult it as well as the
+    // tokens, because the tokens of a document arrive later on a worker thread.
+    std::vector<std::vector<std::pair<sal_Int32, sal_Int32>>> m_aProtectedRanges;
     sal_Int32 m_nMaxColumns = 0;
     // characters of the text, a line break counting for one; added up by Refresh
     sal_Int32 m_nTextLength = 0;
@@ -503,6 +554,11 @@ private:
     };
     std::vector<MarkedBreakpoint> m_aBreakpoints; // of this file
     sal_Int32 m_nExecutionLine = -1; // where the program stands stopped in this file
+    std::vector<FoldRange> m_aFolds; // by start line, each with the end it hides
+    std::vector<sal_Int32> m_aFoldedStarts; // starts the user folded, kept over edits
+    std::vector<sal_Int32> m_aVisibleLines; // visible row -> document line
+    std::vector<sal_Int32> m_aLineRows; // document line -> visible row, -1 when hidden
+    bool m_bFoldingEnabled = false;
     /// false in a host that has no breakpoints to show (SetBreakpointArea)
     bool m_bBreakpointArea = true;
     /// what the host's language table says a line comment starts with (empty: the

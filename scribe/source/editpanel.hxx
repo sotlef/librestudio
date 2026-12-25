@@ -45,6 +45,16 @@ enum class EditCommand
     SelectAll
 };
 
+/// What Edit > Folding asks of the tab that is showing, named for the editor's
+/// own work rather than for the .uno: commands.
+enum class FoldCommand
+{
+    Fold,
+    Unfold,
+    FoldAll,
+    UnfoldAll
+};
+
 /// What the Tools menu asks of the tab that is showing, named the same way --
 /// for the editor's work rather than for the .uno: commands.  The three case
 /// entries are three because the menu has three items with three labels, and the
@@ -345,6 +355,15 @@ public:
     /// the ones that change text are refused in observe mode, where the editor
     /// itself refuses them (code/source/editor/codeeditview.hxx).
     bool DoToolCommand(ToolCommand eCommand);
+
+    /// Edit > Folding: fold or unfold blocks in the tab that is showing.  Folding
+    /// only changes what is drawn, so it is allowed in observe mode too.
+    bool DoFoldCommand(FoldCommand eCommand);
+    /// Whether those commands have anything to do in the tab that is showing.
+    bool CanFoldAtCaret() const;
+    bool CanUnfoldAtCaret() const;
+    bool HasFoldableBlocks() const;
+    bool HasFoldedBlocks() const;
     /// Whether the tab that is showing is being read rather than edited, which is
     /// what puts the check mark on the menu item and the word in the status bar.
     bool IsObserveMode() const;

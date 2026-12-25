@@ -1208,6 +1208,95 @@ SfxVoidItem ScribeReplace SID_SCRIBE_REPLACE
     GroupId = SfxGroupId::View;
 ]
 
+// Edit > Folding: Fold, Unfold, Fold All and Unfold All, and the title of the
+// submenu they sit in.  Fold and Unfold carry the keys Ctrl+Shift+[ and
+// Ctrl+Shift+] in Accelerators.xcu; the whole-document pair is menu-only.  They
+// change only what is drawn, so observe mode does not grey them.
+SfxVoidItem ScribeFold SID_SCRIBE_FOLD
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = TRUE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
+SfxVoidItem ScribeUnfold SID_SCRIBE_UNFOLD
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = TRUE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
+SfxVoidItem ScribeFoldAll SID_SCRIBE_FOLDALL
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = FALSE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
+SfxVoidItem ScribeUnfoldAll SID_SCRIBE_UNFOLDALL
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = FALSE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
+SfxVoidItem ScribeFoldingMenu SID_SCRIBE_FOLDING_MENU
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = FALSE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::View;
+]
+
 // Options > Options...: the dialog the choices live in.  The command has no state to
 // answer for: it is enabled whenever there is a shell to open the window from, which
 // is what its presence in the shell below gives it.
@@ -1403,6 +1492,36 @@ shell scribe_Shell
     SID_SCRIBE_REPLACE
     [
         ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_FOLD
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_UNFOLD
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_FOLDALL
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_UNFOLDALL
+    [
+        ExecMethod = Execute;
+        StateMethod = GetState;
+    ]
+
+    // Only a state, like the other menu titles.
+    SID_SCRIBE_FOLDING_MENU
+    [
         StateMethod = GetState;
     ]
 

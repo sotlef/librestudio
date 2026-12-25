@@ -244,6 +244,10 @@ void Shell::StateChanged()
     rBindings.Invalidate(SID_SCRIBE_FINDNEXT);
     rBindings.Invalidate(SID_SCRIBE_FINDPREVIOUS);
     rBindings.Invalidate(SID_SCRIBE_REPLACE);
+    rBindings.Invalidate(SID_SCRIBE_FOLD);
+    rBindings.Invalidate(SID_SCRIBE_UNFOLD);
+    rBindings.Invalidate(SID_SCRIBE_FOLDALL);
+    rBindings.Invalidate(SID_SCRIBE_UNFOLDALL);
     mxSession->Changed();
 }
 
@@ -866,6 +870,18 @@ void Shell::Execute(SfxRequest& rReq)
             }
             break;
         }
+        case SID_SCRIBE_FOLD:
+            mxPanel->DoFoldCommand(FoldCommand::Fold);
+            break;
+        case SID_SCRIBE_UNFOLD:
+            mxPanel->DoFoldCommand(FoldCommand::Unfold);
+            break;
+        case SID_SCRIBE_FOLDALL:
+            mxPanel->DoFoldCommand(FoldCommand::FoldAll);
+            break;
+        case SID_SCRIBE_UNFOLDALL:
+            mxPanel->DoFoldCommand(FoldCommand::UnfoldAll);
+            break;
         case SID_SCRIBE_STATUS_LANGUAGE:
             // The bar's four clickable fields, in the order they stand.  Each of
             // them keeps answering with what it answered (GetState below), which is
@@ -1160,7 +1176,9 @@ void Shell::GetState(SfxItemSet& rSet)
             SID_SCRIBE_COPYFILENAME,         SID_SCRIBE_OPENFILEDIR,
             SID_SCRIBE_RENAMEFILE,           SID_SCRIBE_DELETEFILE,
             SID_SCRIBE_FIND,                 SID_SCRIBE_FINDNEXT,
-            SID_SCRIBE_FINDPREVIOUS,         SID_SCRIBE_REPLACE };
+            SID_SCRIBE_FINDPREVIOUS,         SID_SCRIBE_REPLACE,
+            SID_SCRIBE_FOLD,                 SID_SCRIBE_UNFOLD,
+            SID_SCRIBE_FOLDALL,              SID_SCRIBE_UNFOLDALL };
     for (sal_uInt16 nSlot : aNeedTab)
         if (rSet.GetItemState(nSlot, false) != SfxItemState::UNKNOWN && nTabs == 0)
             rSet.DisableItem(nSlot);
@@ -1196,6 +1214,23 @@ void Shell::GetState(SfxItemSet& rSet)
     // (EditorPanel::LanguageText).
     if (rSet.GetItemState(SID_SCRIBE_OBSERVMODE, false) != SfxItemState::UNKNOWN)
         rSet.Put(SfxBoolItem(SID_SCRIBE_OBSERVMODE, bObserving));
+    // Folding is a view command, available in observe mode as well; each of the
+    // four is greyed when it would do nothing in the tab that is showing.
+    if (nTabs != 0 && mxPanel)
+    {
+        if (rSet.GetItemState(SID_SCRIBE_FOLD, false) != SfxItemState::UNKNOWN
+            && !mxPanel->CanFoldAtCaret())
+            rSet.DisableItem(SID_SCRIBE_FOLD);
+        if (rSet.GetItemState(SID_SCRIBE_UNFOLD, false) != SfxItemState::UNKNOWN
+            && !mxPanel->CanUnfoldAtCaret())
+            rSet.DisableItem(SID_SCRIBE_UNFOLD);
+        if (rSet.GetItemState(SID_SCRIBE_FOLDALL, false) != SfxItemState::UNKNOWN
+            && !mxPanel->HasFoldableBlocks())
+            rSet.DisableItem(SID_SCRIBE_FOLDALL);
+        if (rSet.GetItemState(SID_SCRIBE_UNFOLDALL, false) != SfxItemState::UNKNOWN
+            && !mxPanel->HasFoldedBlocks())
+            rSet.DisableItem(SID_SCRIBE_UNFOLDALL);
+    }
     if (rSet.GetItemState(SID_SCRIBE_NEXTTAB, false) != SfxItemState::UNKNOWN
         || rSet.GetItemState(SID_SCRIBE_PREVIOUS_TAB, false) != SfxItemState::UNKNOWN)
     {
