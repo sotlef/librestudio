@@ -81,6 +81,7 @@ namespace
 sal_Int32 TabWidth = 4;
 bool InsertSpaces = true;
 bool LineNumbers = true;
+sal_Int32 FoldGuideStyle = VisualSettings::FoldGuidesUnderSymbol;
 bool AutoIndent = true;
 bool IndentAfterBrace = true;
 bool CaretBlink = true;
@@ -581,6 +582,7 @@ void CodeEditView::LoadSettings()
     IndentAfterBrace = aBehavior.bIndentAfterBrace;
     const VisualSettings aVisual = Settings::GetVisual();
     LineNumbers = aVisual.bLineNumbers;
+    FoldGuideStyle = aVisual.nFoldGuides;
     CaretBlink = aVisual.bCaretBlink;
     CaretBlinkMs = aVisual.nCaretBlinkMs;
     FontName = aVisual.aFontName;
@@ -4356,6 +4358,62 @@ void CodeEditView::Paint(vcl::RenderContext& rRenderContext, const tools::Rectan
                                                                     : Color(0xFF, 0xEE, 0x62));
         rRenderContext.DrawRect(tools::Rectangle(Point(nGutter, nExecRow * m_nLineHeight - nTop),
                                                  Size(aSize.Width() - nGutter, m_nLineHeight)));
+    }
+
+    if (m_bFoldingEnabled && FoldGuideStyle != VisualSettings::FoldGuidesOff)
+    {
+        Color aGuide = rStyle.GetDisableColor();
+        aGuide.Merge(rStyle.GetFieldColor(), 80);
+        rRenderContext.SetFillColor(aGuide);
+        rRenderContext.SetClipRegion(vcl::Region(tools::Rectangle(Point(nGutter, 0), aSize)));
+        const tools::Long nDash = std::max<tools::Long>(2, m_nLineHeight / 4);
+        const tools::Long nGap = std::max<tools::Long>(2, m_nLineHeight / 5);
+        const tools::Long nPeriod = nDash + nGap;
+        const bool bUnderSymbol = FoldGuideStyle == VisualSettings::FoldGuidesUnderSymbol;
+        for (const FoldRange& rFold : m_aFolds)
+        {
+            if (rFold.bFolded)
+                continue;
+            const sal_Int32 nStartRow = RowOfLine(rFold.nStart);
+            const sal_Int32 nEndRow = RowOfLine(rFold.nEnd);
+            if (nStartRow < 0 || nEndRow < 0 || nEndRow < nFirstRow || nStartRow > nLastRow)
+                continue;
+            const sal_Int32 nIndent = IndentWidthOf(m_aLines[rFold.nStart], TabWidth);
+            tools::Long nX = nGutter + Padding + nIndent * m_nCharWidth - nLeft;
+            if (bUnderSymbol)
+                nX += m_nCharWidth / 2;
+            else
+                nX -= std::max<tools::Long>(1, m_nCharWidth / 2);
+            if (nX < nGutter || nX >= aSize.Width())
+                continue;
+            tools::Long nDocTop = nStartRow * m_nLineHeight;
+            tools::Long nDocBottom = (nEndRow + 1) * m_nLineHeight;
+            if (bUnderSymbol)
+            {
+                // Below the header's symbol; above a closing bracket that owns its
+                // own line, otherwise to the bottom of the last line of the block.
+                nDocTop += m_nLineHeight;
+                if (StartsWithClosingBracket(m_aLines[rFold.nEnd]))
+                    nDocBottom -= m_nLineHeight;
+            }
+            if (nDocBottom <= nDocTop)
+                continue;
+            const tools::Long nVisibleTop = std::max(nDocTop, nTop);
+            const tools::Long nVisibleBottom = std::min(nDocBottom, nTop + aSize.Height());
+            if (nVisibleBottom <= nVisibleTop)
+                continue;
+            const tools::Long nFirstAt
+                = nDocTop + ((nVisibleTop - nDocTop) / nPeriod) * nPeriod;
+            for (tools::Long nAt = nFirstAt; nAt < nVisibleBottom; nAt += nPeriod)
+            {
+                const tools::Long nFrom = std::max(nAt, nVisibleTop);
+                const tools::Long nTo = std::min(nAt + nDash, nVisibleBottom);
+                if (nTo > nFrom)
+                    rRenderContext.DrawRect(tools::Rectangle(Point(nX, nFrom - nTop),
+                                                             Size(1, nTo - nFrom)));
+            }
+        }
+        rRenderContext.SetClipRegion();
     }
 
     // the selection, under the text

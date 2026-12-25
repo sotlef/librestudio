@@ -86,6 +86,17 @@ struct VisualSettings
     /// in points, 0 is the system's field font size
     sal_Int32 nFontSize = 0;
     bool bLineNumbers = true;
+    /// where the dashed vertical line of a foldable block is drawn
+    enum FoldGuideStyle : sal_Int32
+    {
+        /// no guide
+        FoldGuidesOff = 0,
+        /// just left of the block's indentation column, full header to closing line
+        FoldGuidesLeft = 1,
+        /// under the first symbol of the header line and above a closing bracket
+        FoldGuidesUnderSymbol = 2
+    };
+    sal_Int32 nFoldGuides = FoldGuidesUnderSymbol;
     /// how a tab says its document has unsaved changes
     enum DirtyIndicator : sal_Int32
     {

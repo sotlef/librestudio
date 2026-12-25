@@ -361,6 +361,9 @@ VisualSettings GetVisual()
         aSettings.nFontSize
             = std::clamp<sal_Int32>(aTree.get("editor.fontSize", aSettings.nFontSize), 0, 72);
         aSettings.bLineNumbers = aTree.get("editor.lineNumbers", aSettings.bLineNumbers);
+        aSettings.nFoldGuides = std::clamp<sal_Int32>(
+            aTree.get("editor.foldGuideStyle", aSettings.nFoldGuides),
+            VisualSettings::FoldGuidesOff, VisualSettings::FoldGuidesUnderSymbol);
         aSettings.nDirtyIndicator = std::clamp<sal_Int32>(
             aTree.get("tabs.dirtyIndicator", aSettings.nDirtyIndicator), VisualSettings::Asterisk,
             VisualSettings::Dot);
@@ -382,6 +385,7 @@ void SetVisual(const VisualSettings& rSettings)
     aTree.put("editor.fontName", Utf8(rSettings.aFontName));
     aTree.put("editor.fontSize", rSettings.nFontSize);
     aTree.put("editor.lineNumbers", rSettings.bLineNumbers);
+    aTree.put("editor.foldGuideStyle", rSettings.nFoldGuides);
     aTree.put("tabs.dirtyIndicator", rSettings.nDirtyIndicator);
     aTree.put("editor.caretBlink", rSettings.bCaretBlink);
     aTree.put("editor.caretBlinkMs", rSettings.nCaretBlinkMs);
