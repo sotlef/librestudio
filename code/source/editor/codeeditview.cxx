@@ -83,6 +83,7 @@ sal_Int32 TabWidth = 4;
 bool InsertSpaces = true;
 bool LineNumbers = true;
 sal_Int32 FoldGuideStyle = VisualSettings::FoldGuidesUnderSymbol;
+sal_Int32 CurrentLineHighlight = VisualSettings::CurrentLineBorder;
 bool AutoIndent = true;
 bool IndentAfterBrace = true;
 bool CaretBlink = true;
@@ -599,6 +600,7 @@ void CodeEditView::LoadSettings()
     const VisualSettings aVisual = Settings::GetVisual();
     LineNumbers = aVisual.bLineNumbers;
     FoldGuideStyle = aVisual.nFoldGuides;
+    CurrentLineHighlight = aVisual.nCurrentLine;
     CaretBlink = aVisual.bCaretBlink;
     CaretBlinkMs = aVisual.nCaretBlinkMs;
     FontName = aVisual.aFontName;
@@ -4495,6 +4497,30 @@ void CodeEditView::Paint(vcl::RenderContext& rRenderContext, const tools::Rectan
                                                                     : Color(0xFF, 0xEE, 0x62));
         rRenderContext.DrawRect(tools::Rectangle(Point(nGutter, nExecRow * m_nLineHeight - nTop),
                                                  Size(aSize.Width() - nGutter, m_nLineHeight)));
+    }
+
+    const sal_Int32 nHighlightRow = RowOfLine(m_aCaret.Line);
+    if (CurrentLineHighlight != VisualSettings::CurrentLineOff
+        && nHighlightRow >= nFirstRow && nHighlightRow <= nLastRow)
+    {
+        const tools::Rectangle aLineRect(
+            Point(nGutter, nHighlightRow * m_nLineHeight - nTop),
+            Size(aSize.Width() - nGutter, m_nLineHeight));
+        if (CurrentLineHighlight == VisualSettings::CurrentLineFill)
+        {
+            rRenderContext.SetLineColor();
+            rRenderContext.SetFillColor(rStyle.GetFieldColor().IsDark() ? Color(0x3E, 0x3A, 0x1E)
+                                                                        : Color(0xFF, 0xF7, 0xC2));
+            rRenderContext.DrawRect(aLineRect);
+        }
+        else
+        {
+            Color aBorder = rStyle.GetHighlightColor();
+            aBorder.Merge(rStyle.GetFieldColor(), 70);
+            rRenderContext.SetFillColor();
+            rRenderContext.SetLineColor(aBorder);
+            rRenderContext.DrawRect(aLineRect);
+        }
     }
 
     if (m_bFoldingEnabled && FoldGuideStyle != VisualSettings::FoldGuidesOff)

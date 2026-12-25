@@ -133,6 +133,32 @@
       </packing>
     </child>
     <child>
+      <object class="GtkLabel" id="currentlinelabel">
+        <property name="visible">True</property>
+        <property name="can-focus">False</property>
+        <property name="label" translatable="yes" context="optionspage|currentlinelabel">Current line _highlight:</property>
+        <property name="use-underline">True</property>
+        <property name="mnemonic-widget">currentline</property>
+        <property name="xalign">0</property>
+      </object>
+      <packing>
+        <property name="left-attach">0</property>
+        <property name="top-attach">4</property>
+      </packing>
+    </child>
+    <child>
+      <object class="GtkComboBoxText" id="currentline">
+        <property name="visible">True</property>
+        <property name="can-focus">True</property>
+        <property name="hexpand">True</property>
+        <property name="active">-1</property>
+      </object>
+      <packing>
+        <property name="left-attach">1</property>
+        <property name="top-attach">4</property>
+      </packing>
+    </child>
+    <child>
       <object class="GtkCheckButton" id="caretblink">
         <property name="label" translatable="yes" context="optionspage|caretblink">_Blink the caret</property>
         <property name="visible">True</property>
@@ -142,7 +168,7 @@
       </object>
       <packing>
         <property name="left-attach">0</property>
-        <property name="top-attach">4</property>
+        <property name="top-attach">5</property>
         <property name="width">2</property>
       </packing>
     </child>
@@ -158,7 +184,7 @@
       </object>
       <packing>
         <property name="left-attach">0</property>
-        <property name="top-attach">5</property>
+        <property name="top-attach">6</property>
       </packing>
     </child>
     <child>
@@ -172,7 +198,7 @@
       </object>
       <packing>
         <property name="left-attach">1</property>
-        <property name="top-attach">6</property>
+        <property name="top-attach">7</property>
       </packing>
     </child>
   </object>

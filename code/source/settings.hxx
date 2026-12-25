@@ -97,6 +97,14 @@ struct VisualSettings
         FoldGuidesUnderSymbol = 2
     };
     sal_Int32 nFoldGuides = FoldGuidesUnderSymbol;
+    /// how the line the caret is on is marked
+    enum CurrentLineStyle : sal_Int32
+    {
+        CurrentLineOff = 0,
+        CurrentLineBorder = 1,
+        CurrentLineFill = 2
+    };
+    sal_Int32 nCurrentLine = CurrentLineBorder;
     /// how a tab says its document has unsaved changes
     enum DirtyIndicator : sal_Int32
     {

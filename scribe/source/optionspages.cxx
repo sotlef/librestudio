@@ -131,6 +131,7 @@ public:
         , m_xFontSize(GetBuilder().weld_spin_button(u"fontsize"_ustr))
         , m_xLineNumbers(GetBuilder().weld_check_button(u"linenumbers"_ustr))
         , m_xFoldGuides(GetBuilder().weld_combo_box(u"foldguides"_ustr))
+        , m_xCurrentLine(GetBuilder().weld_combo_box(u"currentline"_ustr))
         , m_xCaretBlink(GetBuilder().weld_check_button(u"caretblink"_ustr))
         , m_xBlinkMs(GetBuilder().weld_spin_button(u"blinkms"_ustr))
     {
@@ -153,6 +154,13 @@ public:
         m_xFoldGuides->set_active(std::clamp<sal_Int32>(
             aSettings.nFoldGuides, VisualSettings::FoldGuidesOff,
             VisualSettings::FoldGuidesUnderSymbol));
+        // in the order of VisualSettings::CurrentLineStyle
+        m_xCurrentLine->append_text(u"Off"_ustr);
+        m_xCurrentLine->append_text(u"Border"_ustr);
+        m_xCurrentLine->append_text(u"Fill (yellow)"_ustr);
+        m_xCurrentLine->set_active(std::clamp<sal_Int32>(
+            aSettings.nCurrentLine, VisualSettings::CurrentLineOff,
+            VisualSettings::CurrentLineFill));
         m_xCaretBlink->set_active(aSettings.bCaretBlink);
         m_xBlinkMs->set_value(aSettings.nCaretBlinkMs);
         m_xBlinkMs->set_sensitive(aSettings.bCaretBlink);
@@ -171,6 +179,8 @@ public:
         aSettings.bLineNumbers = m_xLineNumbers->get_active();
         if (m_xFoldGuides->get_active() >= 0)
             aSettings.nFoldGuides = m_xFoldGuides->get_active();
+        if (m_xCurrentLine->get_active() >= 0)
+            aSettings.nCurrentLine = m_xCurrentLine->get_active();
         aSettings.bCaretBlink = m_xCaretBlink->get_active();
         aSettings.nCaretBlinkMs = static_cast<sal_Int32>(m_xBlinkMs->get_value());
         Settings::SetVisual(aSettings);
@@ -180,9 +190,9 @@ public:
     {
         return GetStrings(
                    { u"familylabel"_ustr, u"sizelabel"_ustr, u"foldguideslabel"_ustr,
-                     u"blinkmslabel"_ustr },
+                     u"currentlinelabel"_ustr, u"blinkmslabel"_ustr },
                    { u"linenumbers"_ustr, u"caretblink"_ustr })
-               + " Off Left of the block Under the block's symbols";
+               + " Off Left of the block Under the block's symbols Off Border Fill (yellow)";
     }
 
 private:
@@ -192,6 +202,7 @@ private:
     std::unique_ptr<weld::SpinButton> m_xFontSize;
     std::unique_ptr<weld::CheckButton> m_xLineNumbers;
     std::unique_ptr<weld::ComboBox> m_xFoldGuides;
+    std::unique_ptr<weld::ComboBox> m_xCurrentLine;
     std::unique_ptr<weld::CheckButton> m_xCaretBlink;
     std::unique_ptr<weld::SpinButton> m_xBlinkMs;
 };
