@@ -46,15 +46,19 @@
 #include <com/sun/star/frame/Desktop.hpp>
 #include <com/sun/star/frame/Frame.hpp>
 #include <com/sun/star/frame/XFramesSupplier.hpp>
+#include <com/sun/star/frame/XDesktop2.hpp>
 #include <com/sun/star/frame/XFrame2.hpp>
 #include <com/sun/star/frame/XModel3.hpp>
 #include <com/sun/star/frame/XSynchronousFrameLoader.hpp>
+#include <com/sun/star/lang/EventObject.hpp>
+#include <com/sun/star/lang/XEventListener.hpp>
 #include <com/sun/star/lang/XMultiComponentFactory.hpp>
 #include <com/sun/star/lang/XMultiServiceFactory.hpp>
 #include <comphelper/configuration.hxx>
 #include <comphelper/namedvaluecollection.hxx>
 #include <comphelper/processfactory.hxx>
 #include <cppuhelper/bootstrap.hxx>
+#include <cppuhelper/implbase.hxx>
 #include <officecfg/Office/Common.hxx>
 #include <officecfg/Setup.hxx>
 #include <osl/file.hxx>
@@ -236,6 +240,27 @@ CommandLineRequest CommandLineArgs()
     return aRequest;
 }
 
+class MainWindowGeometryListener final : public cppu::WeakImplHelper<css::lang::XEventListener>
+{
+public:
+    explicit MainWindowGeometryListener(WorkWindow& rWindow)
+        : m_pWindow(&rWindow)
+    {
+    }
+
+    void SAL_CALL disposing(const css::lang::EventObject&) override
+    {
+        if (!m_pWindow)
+            return;
+        if (!m_pWindow->isDisposed())
+            ::code::Settings::SaveMainWindow(*m_pWindow, u"main"_ustr);
+        m_pWindow.reset();
+    }
+
+private:
+    VclPtr<WorkWindow> m_pWindow;
+};
+
 class ScribeApplication : public Application
 {
 public:
@@ -250,6 +275,7 @@ private:
     // until this was deferred -- the same reason code/source/codeapp.cxx
     // dispatches its own startup commands with SfxCallMode::ASYNCHRON).
     DECL_LINK(StartupHdl, Timer*, void);
+    DECL_LINK(MainWindowCloseHdl, SystemWindow&, void);
 
     Timer m_aStartupTimer{ "scribe::ScribeApplication" };
     int mnExitCode = EXIT_SUCCESS;
@@ -446,13 +472,26 @@ int ScribeApplication::Main()
         m_aStartupTimer.SetTimeout(10);
         m_aStartupTimer.Start();
 
+        // Closing the window takes the same termination path as File > Exit:
+        // the default WorkWindow::Close only posts Application::Quit(), while
+        // the .uno:CloseFrame it asks the frame for arrives later, so the loop
+        // would end before the frame is closed and the window would already be
+        // hidden by then.
+        xMainWindow->SetCloseHdl(LINK(this, ScribeApplication, MainWindowCloseHdl));
+
+        // Quit disposes the frame and with it the container window before
+        // Execute() returns; the frame's dispose event still reaches this
+        // window whole and visible, which its state can no longer be read from
+        // once the container window is on its way out.
+        xFrame->addEventListener(
+            uno::Reference<css::lang::XEventListener>(
+                new MainWindowGeometryListener(*xMainWindow)));
+
         Execute();
 
         // The session is written by the shell that owns it, in its own
         // destructor: by the time Execute() returns the view shell may already
         // be gone with the frame, and the tabs it reads are in it.
-        ::code::Settings::SaveMainWindow(*xMainWindow, u"main"_ustr);
-
         xDocShell->DoClose();
         xMainWindow.disposeAndClear();
     }
@@ -469,6 +508,20 @@ int ScribeApplication::Main()
     }
 
     return mnExitCode;
+}
+
+IMPL_LINK_NOARG(ScribeApplication, MainWindowCloseHdl, SystemWindow&, void)
+{
+    try
+    {
+        uno::Reference<frame::XDesktop2> xDesktop(
+            frame::Desktop::create(comphelper::getProcessComponentContext()));
+        xDesktop->terminate();
+    }
+    catch (const uno::Exception& rException)
+    {
+        SAL_WARN("scribe", "closing the window: " << rException.Message);
+    }
 }
 
 IMPL_LINK_NOARG(ScribeApplication, StartupHdl, Timer*, void)
