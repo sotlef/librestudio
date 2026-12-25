@@ -3153,26 +3153,29 @@ bool CodeEditView::MouseButtonDown(const MouseEvent& rEvent)
         }
         CloseCompletion();
     }
-    // The fold strip is the leftmost part of the gutter: a click there toggles
-    // the block whose arrow is on that row.
-    if (rEvent.IsLeft() && m_bFontMeasured && m_bFoldingEnabled
-        && rEvent.GetPosPixel().X() < FoldMarginWidth())
+    // The fold strip is the rightmost part of the gutter, just before the text:
+    // a click there toggles the block whose arrow is on that row.
+    if (rEvent.IsLeft() && m_bFontMeasured && m_bFoldingEnabled)
     {
-        if (!m_aVisibleLines.empty() && m_nLineHeight > 0)
+        const tools::Long nFoldX = GutterWidth() - FoldMarginWidth();
+        if (rEvent.GetPosPixel().X() >= nFoldX && rEvent.GetPosPixel().X() < GutterWidth())
         {
-            const tools::Long nY = rEvent.GetPosPixel().Y() + m_xScroll->vadjustment_get_value();
-            const sal_Int32 nRow = std::clamp<sal_Int32>(
-                nY < 0 ? 0 : nY / m_nLineHeight, 0, RowCount() - 1);
-            ToggleFoldAtLine(m_aVisibleLines[nRow]);
+            if (!m_aVisibleLines.empty() && m_nLineHeight > 0)
+            {
+                const tools::Long nY = rEvent.GetPosPixel().Y() + m_xScroll->vadjustment_get_value();
+                const sal_Int32 nRow = std::clamp<sal_Int32>(
+                    nY < 0 ? 0 : nY / m_nLineHeight, 0, RowCount() - 1);
+                ToggleFoldAtLine(m_aVisibleLines[nRow]);
+            }
+            return true;
         }
-        return true;
     }
-    // The margin, not the text: a click there asks for a breakpoint on that line.
-    // Said twice, on purpose -- MarginWidth() is zero without the area, but the
-    // click is the thing that must not happen, not the width.
+    // The margin, not the text: a click in its strip at the left of the gutter
+    // asks for a breakpoint on that line.  Said twice, on purpose -- MarginWidth()
+    // is zero without the area, but the click is the thing that must not happen,
+    // not the width.
     if (rEvent.IsLeft() && m_bFontMeasured && m_bBreakpointArea
-        && rEvent.GetPosPixel().X() >= FoldMarginWidth()
-        && rEvent.GetPosPixel().X() < FoldMarginWidth() + MarginWidth())
+        && rEvent.GetPosPixel().X() < MarginWidth())
     {
         ToggleBreakpointAt(PositionAt(rEvent.GetPosPixel()).Line);
         return true;
@@ -4630,8 +4633,18 @@ void CodeEditView::Paint(vcl::RenderContext& rRenderContext, const tools::Rectan
     // the line numbers and the fold strip
     if (nGutter > 0)
     {
-        rRenderContext.SetFillColor(rStyle.GetFaceColor());
-        rRenderContext.DrawRect(tools::Rectangle(Point(0, 0), Size(nGutter - 1, aSize.Height())));
+        const tools::Long nFoldWidth = FoldMarginWidth();
+        const tools::Long nFoldX = nGutter - nFoldWidth;
+        // The line-number area has the gutter's face colour; the fold strip at
+        // its right stays in the field colour, continuous with the text area.
+        const tools::Long nFaceWidth = nFoldWidth > 0 ? nFoldX : nGutter - 1;
+        if (nFaceWidth > 0)
+        {
+            rRenderContext.SetFillColor(rStyle.GetFaceColor());
+            rRenderContext.DrawRect(
+                tools::Rectangle(Point(0, 0), Size(nFaceWidth, aSize.Height())));
+        }
+        const tools::Long nMarginX = 0;
         if (LineNumbers)
         {
             for (sal_Int32 nRow = nFirstRow; nRow <= nLastRow; ++nRow)
@@ -4643,13 +4656,11 @@ void CodeEditView::Paint(vcl::RenderContext& rRenderContext, const tools::Rectan
                                                 ? rStyle.GetFieldTextColor()
                                                 : rStyle.GetDisableColor());
                 rRenderContext.DrawText(
-                    Point(nGutter - Padding - aNumber.getLength() * m_nCharWidth,
+                    Point(nFoldX - Padding - aNumber.getLength() * m_nCharWidth,
                           nRow * m_nLineHeight - nTop + 1),
                     aNumber);
             }
         }
-        const tools::Long nFoldWidth = FoldMarginWidth();
-        const tools::Long nMarginX = nFoldWidth;
         const tools::Long nDot = std::max<tools::Long>(4, m_nLineHeight - 8);
         const AntialiasingFlags nOldAA = rRenderContext.GetAntialiasing();
         rRenderContext.SetAntialiasing(nOldAA | AntialiasingFlags::Enable);
@@ -4660,26 +4671,27 @@ void CodeEditView::Paint(vcl::RenderContext& rRenderContext, const tools::Rectan
                 const FoldRange* pFold = FindFoldAtLine(m_aVisibleLines[nRow]);
                 if (!pFold)
                     continue;
-                const double nCenterX = nFoldWidth / 2.0;
+                const double nCenterX = nFoldX + nFoldWidth / 2.0;
                 const double nCenterY = nRow * m_nLineHeight - nTop + m_nLineHeight / 2.0;
                 const double nHalf = std::max<double>(2.5, m_nLineHeight / 5.0);
-                basegfx::B2DPolygon aTriangle;
+                const double nArm = nHalf * 1.2; // dx == dy: the sides meet at a right angle
+                basegfx::B2DPolygon aChevron;
                 if (pFold->bFolded)
                 {
-                    aTriangle.append(basegfx::B2DPoint(nCenterX - nHalf * 0.6, nCenterY - nHalf));
-                    aTriangle.append(basegfx::B2DPoint(nCenterX - nHalf * 0.6, nCenterY + nHalf));
-                    aTriangle.append(basegfx::B2DPoint(nCenterX + nHalf * 0.8, nCenterY));
+                    aChevron.append(basegfx::B2DPoint(nCenterX - nArm * 0.5, nCenterY - nArm));
+                    aChevron.append(basegfx::B2DPoint(nCenterX + nArm * 0.5, nCenterY));
+                    aChevron.append(basegfx::B2DPoint(nCenterX - nArm * 0.5, nCenterY + nArm));
                 }
                 else
                 {
-                    aTriangle.append(basegfx::B2DPoint(nCenterX - nHalf, nCenterY - nHalf * 0.6));
-                    aTriangle.append(basegfx::B2DPoint(nCenterX + nHalf, nCenterY - nHalf * 0.6));
-                    aTriangle.append(basegfx::B2DPoint(nCenterX, nCenterY + nHalf * 0.8));
+                    aChevron.append(basegfx::B2DPoint(nCenterX - nArm, nCenterY - nArm * 0.5));
+                    aChevron.append(basegfx::B2DPoint(nCenterX, nCenterY + nArm * 0.5));
+                    aChevron.append(basegfx::B2DPoint(nCenterX + nArm, nCenterY - nArm * 0.5));
                 }
-                aTriangle.setClosed(true);
-                rRenderContext.SetLineColor();
-                rRenderContext.SetFillColor(rStyle.GetDisableColor());
-                rRenderContext.DrawPolyPolygon(basegfx::B2DPolyPolygon(aTriangle));
+                rRenderContext.SetFillColor();
+                rRenderContext.SetLineColor(rStyle.GetDisableColor());
+                rRenderContext.DrawPolyLine(aChevron,
+                                            std::max(1.0, m_nLineHeight / 10.0));
             }
         }
         if (nExecRow >= nFirstRow && nExecRow <= nLastRow && MarginWidth() > 0)
