@@ -450,6 +450,10 @@ private:
     bool ToggleFoldAtLine(sal_Int32 nLine);
     bool FoldAtLine(sal_Int32 nLine);
     bool UnfoldAtLine(sal_Int32 nLine);
+    double FoldArm() const;
+    double FoldGuideGap() const;
+    double FoldTickLength() const;
+    void UpdateFoldHover(const Point& rMouse);
 
     // the two helpers the line commands above are written with
     void LineSpan(sal_Int32& rFirst, sal_Int32& rLast) const;
@@ -559,6 +563,8 @@ private:
     std::vector<sal_Int32> m_aVisibleLines; // visible row -> document line
     std::vector<sal_Int32> m_aLineRows; // document line -> visible row, -1 when hidden
     bool m_bFoldingEnabled = false;
+    /// start line of the fold whose chevron or tree line the mouse is over
+    sal_Int32 m_nHoverFoldStart = -1;
     /// false in a host that has no breakpoints to show (SetBreakpointArea)
     bool m_bBreakpointArea = true;
     /// what the host's language table says a line comment starts with (empty: the

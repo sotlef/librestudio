@@ -66,6 +66,7 @@
 #include <vcl/vclenum.hxx>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <thread>
 
@@ -522,6 +523,21 @@ tools::Long CodeEditView::MarginWidth() const
 tools::Long CodeEditView::FoldMarginWidth() const
 {
     return m_bFoldingEnabled ? m_nLineHeight : 0;
+}
+
+double CodeEditView::FoldArm() const
+{
+    return std::max<double>(2.5, m_nLineHeight / 5.0) * 1.2;
+}
+
+double CodeEditView::FoldGuideGap() const
+{
+    return std::max<double>(2.0, m_nLineHeight / 8.0);
+}
+
+double CodeEditView::FoldTickLength() const
+{
+    return std::max<double>(3.0, FoldMarginWidth() / 3.0);
 }
 
 void CodeEditView::SetBreakpointArea(bool bShow)
@@ -3216,13 +3232,78 @@ bool CodeEditView::MouseButtonDown(const MouseEvent& rEvent)
 
 bool CodeEditView::MouseMove(const MouseEvent& rEvent)
 {
-    if (!m_bDragging)
-        return false;
-    if (m_bRect)
-        MoveRect(PositionAt(rEvent.GetPosPixel()).Line, VisualAt(rEvent.GetPosPixel()));
-    else
-        MoveCaret(PositionAt(rEvent.GetPosPixel()), true);
-    return true;
+    if (m_bDragging)
+    {
+        if (m_bRect)
+            MoveRect(PositionAt(rEvent.GetPosPixel()).Line, VisualAt(rEvent.GetPosPixel()));
+        else
+            MoveCaret(PositionAt(rEvent.GetPosPixel()), true);
+        return true;
+    }
+    UpdateFoldHover(rEvent.IsLeaveWindow() ? Point(-1, -1) : rEvent.GetPosPixel());
+    return false;
+}
+
+void CodeEditView::UpdateFoldHover(const Point& rMouse)
+{
+    sal_Int32 nHover = -1;
+    if (m_bFoldingEnabled && m_bFontMeasured && m_nLineHeight > 0 && RowCount() > 0
+        && FoldMarginWidth() > 0 && rMouse.X() >= 0 && rMouse.Y() >= 0)
+    {
+        const tools::Long nFoldWidth = FoldMarginWidth();
+        const tools::Long nFoldX = GutterWidth() - nFoldWidth;
+        const double nCenterX = nFoldX + nFoldWidth / 2.0;
+        const tools::Long nTop = m_xScroll->vadjustment_get_value();
+        const sal_Int32 nY = rMouse.Y() + nTop;
+        if (nY >= 0 && nY / m_nLineHeight < RowCount())
+        {
+            const sal_Int32 nRow = nY / m_nLineHeight;
+            const double nArm = FoldArm();
+            const double nGap = FoldGuideGap();
+            const double nTick = FoldTickLength();
+            const double nRowCenter = nRow * m_nLineHeight - nTop + m_nLineHeight / 2.0;
+            const FoldRange* pAtRow = FindFoldAtLine(m_aVisibleLines[nRow]);
+            if (pAtRow)
+            {
+                const double nHalfY = pAtRow->bFolded ? nArm : nArm * 0.5;
+                if (std::abs(rMouse.X() - nCenterX) <= nArm + 2.0
+                    && std::abs(rMouse.Y() - nRowCenter) <= nHalfY + 2.0)
+                    nHover = pAtRow->nStart;
+            }
+            if (nHover < 0)
+            {
+                const FoldRange* pBest = nullptr;
+                for (const FoldRange& rFold : m_aFolds)
+                {
+                    if (rFold.bFolded)
+                        continue;
+                    const sal_Int32 nStartRow = RowOfLine(rFold.nStart);
+                    const sal_Int32 nEndRow = RowOfLine(rFold.nEnd);
+                    if (nStartRow < 0 || nEndRow < 0 || nRow < nStartRow || nRow > nEndRow)
+                        continue;
+                    const double nStartY = nStartRow * m_nLineHeight - nTop + m_nLineHeight / 2.0
+                                           + nArm * 0.5 + nGap;
+                    const double nEndY = nEndRow * m_nLineHeight - nTop + m_nLineHeight / 2.0;
+                    const bool bOnLine = std::abs(rMouse.X() - nCenterX) <= 3.0
+                                         && rMouse.Y() >= nStartY - 2.0
+                                         && rMouse.Y() <= nEndY + 2.0;
+                    const bool bOnTick = nRow == nEndRow && std::abs(rMouse.Y() - nEndY) <= 3.0
+                                         && rMouse.X() >= nCenterX - 2.0
+                                         && rMouse.X() <= nCenterX + nTick + 2.0;
+                    if ((bOnLine || bOnTick)
+                        && (!pBest || rFold.nStart > pBest->nStart))
+                        pBest = &rFold;
+                }
+                if (pBest)
+                    nHover = pBest->nStart;
+            }
+        }
+    }
+    if (nHover != m_nHoverFoldStart)
+    {
+        m_nHoverFoldStart = nHover;
+        Invalidate();
+    }
 }
 
 bool CodeEditView::MouseButtonUp(const MouseEvent&)
@@ -4666,17 +4747,29 @@ void CodeEditView::Paint(vcl::RenderContext& rRenderContext, const tools::Rectan
         rRenderContext.SetAntialiasing(nOldAA | AntialiasingFlags::Enable);
         if (nFoldWidth > 0)
         {
-            for (sal_Int32 nRow = nFirstRow; nRow <= nLastRow; ++nRow)
+            const double nCenterX = nFoldX + nFoldWidth / 2.0;
+            const double nArm = FoldArm();
+            const double nGap = FoldGuideGap();
+            const double nTick = FoldTickLength();
+            const double nBaseWidth = 1.0; // the weight of the dashed fold guides in the text
+            const double nHoverWidth = std::max(nBaseWidth * 2.5, 2.2);
+            const Color aFoldColor = rStyle.GetDisableColor();
+            const Color aHoverColor = rStyle.GetFieldTextColor();
+            const FoldRange* pHover
+                = m_nHoverFoldStart >= 0 ? FindFoldAtLine(m_nHoverFoldStart) : nullptr;
+            if (pHover && RowOfLine(pHover->nStart) < 0)
+                pHover = nullptr;
+            auto IsHiddenNested = [&](const FoldRange* pFold)
             {
-                const FoldRange* pFold = FindFoldAtLine(m_aVisibleLines[nRow]);
-                if (!pFold)
-                    continue;
-                const double nCenterX = nFoldX + nFoldWidth / 2.0;
-                const double nCenterY = nRow * m_nLineHeight - nTop + m_nLineHeight / 2.0;
-                const double nHalf = std::max<double>(2.5, m_nLineHeight / 5.0);
-                const double nArm = nHalf * 1.2; // dx == dy: the sides meet at a right angle
+                return pHover && pFold && pFold != pHover && pFold->nStart > pHover->nStart
+                       && pFold->nEnd <= pHover->nEnd;
+            };
+            auto DrawChevron = [&](const FoldRange& rFold, sal_Int32 nRow, bool bHover)
+            {
+                const double nCenterY
+                    = nRow * m_nLineHeight - nTop + m_nLineHeight / 2.0;
                 basegfx::B2DPolygon aChevron;
-                if (pFold->bFolded)
+                if (rFold.bFolded)
                 {
                     aChevron.append(basegfx::B2DPoint(nCenterX - nArm * 0.5, nCenterY - nArm));
                     aChevron.append(basegfx::B2DPoint(nCenterX + nArm * 0.5, nCenterY));
@@ -4689,9 +4782,103 @@ void CodeEditView::Paint(vcl::RenderContext& rRenderContext, const tools::Rectan
                     aChevron.append(basegfx::B2DPoint(nCenterX + nArm, nCenterY - nArm * 0.5));
                 }
                 rRenderContext.SetFillColor();
-                rRenderContext.SetLineColor(rStyle.GetDisableColor());
-                rRenderContext.DrawPolyLine(aChevron,
-                                            std::max(1.0, m_nLineHeight / 10.0));
+                rRenderContext.SetLineColor(bHover ? aHoverColor : aFoldColor);
+                rRenderContext.DrawPolyLine(
+                    aChevron, bHover ? std::max(2.5, m_nLineHeight / 6.0)
+                                     : std::max(1.0, m_nLineHeight / 10.0));
+            };
+            struct VisibleChevron
+            {
+                sal_Int32 nRow;
+                const FoldRange* pFold;
+            };
+            std::vector<VisibleChevron> aChevrons;
+            for (sal_Int32 nRow = nFirstRow; nRow <= nLastRow; ++nRow)
+                if (const FoldRange* pFold = FindFoldAtLine(m_aVisibleLines[nRow]))
+                    aChevrons.push_back({ nRow, pFold });
+            auto DrawGuide = [&](const FoldRange& rFold, bool bHover)
+            {
+                const sal_Int32 nStartRow = RowOfLine(rFold.nStart);
+                const sal_Int32 nEndRow = RowOfLine(rFold.nEnd);
+                if (nStartRow < 0 || nEndRow < 0)
+                    return;
+                const double nStartY = nStartRow * m_nLineHeight - nTop + m_nLineHeight / 2.0
+                                       + nArm * 0.5 + nGap;
+                const double nEndY = nEndRow * m_nLineHeight - nTop + m_nLineHeight / 2.0;
+                std::vector<std::pair<double, double>> aExclusions;
+                for (const VisibleChevron& rChev : aChevrons)
+                {
+                    if (rChev.pFold == &rFold || IsHiddenNested(rChev.pFold)
+                        || rChev.nRow <= nStartRow || rChev.nRow > nEndRow)
+                        continue;
+                    const double nChevY
+                        = rChev.nRow * m_nLineHeight - nTop + m_nLineHeight / 2.0;
+                    const double nHalfY = rChev.pFold->bFolded ? nArm : nArm * 0.5;
+                    const double nTopY = std::max(nStartY, nChevY - nHalfY - nGap);
+                    const double nBottomY = std::min(nEndY, nChevY + nHalfY + nGap);
+                    if (nBottomY > nTopY)
+                        aExclusions.emplace_back(nTopY, nBottomY);
+                }
+                std::sort(aExclusions.begin(), aExclusions.end());
+                std::vector<std::pair<double, double>> aSegments;
+                double nCursor = nStartY;
+                for (const auto& rExcl : aExclusions)
+                {
+                    if (rExcl.second <= nCursor)
+                        continue;
+                    if (rExcl.first > nCursor)
+                        aSegments.emplace_back(nCursor, rExcl.first);
+                    nCursor = std::max(nCursor, rExcl.second);
+                    if (nCursor >= nEndY)
+                        break;
+                }
+                if (nCursor < nEndY)
+                    aSegments.emplace_back(nCursor, nEndY);
+                rRenderContext.SetFillColor();
+                rRenderContext.SetLineColor(bHover ? aHoverColor : aFoldColor);
+                const double nWidth = bHover ? nHoverWidth : nBaseWidth;
+                bool bTickDrawn = false;
+                for (const auto& rSeg : aSegments)
+                {
+                    basegfx::B2DPolygon aPath;
+                    aPath.append(basegfx::B2DPoint(nCenterX, rSeg.first));
+                    if (rSeg.second >= nEndY - 0.01)
+                    {
+                        aPath.append(basegfx::B2DPoint(nCenterX, nEndY));
+                        aPath.append(basegfx::B2DPoint(nCenterX + nTick, nEndY));
+                        bTickDrawn = true;
+                    }
+                    else
+                        aPath.append(basegfx::B2DPoint(nCenterX, rSeg.second));
+                    rRenderContext.DrawPolyLine(aPath, nWidth);
+                }
+                if (!bTickDrawn)
+                {
+                    basegfx::B2DPolygon aTick;
+                    aTick.append(basegfx::B2DPoint(nCenterX, nEndY));
+                    aTick.append(basegfx::B2DPoint(nCenterX + nTick, nEndY));
+                    rRenderContext.DrawPolyLine(aTick, nWidth);
+                }
+            };
+            for (const FoldRange& rFold : m_aFolds)
+            {
+                if (rFold.bFolded || &rFold == pHover || IsHiddenNested(&rFold))
+                    continue;
+                DrawGuide(rFold, false);
+            }
+            if (pHover && !pHover->bFolded)
+                DrawGuide(*pHover, true);
+            for (const VisibleChevron& rChev : aChevrons)
+            {
+                if (rChev.pFold == pHover || IsHiddenNested(rChev.pFold))
+                    continue;
+                DrawChevron(*rChev.pFold, rChev.nRow, false);
+            }
+            if (pHover)
+            {
+                const sal_Int32 nRow = RowOfLine(pHover->nStart);
+                if (nRow >= nFirstRow && nRow <= nLastRow)
+                    DrawChevron(*pHover, nRow, true);
             }
         }
         if (nExecRow >= nFirstRow && nExecRow <= nLastRow && MarginWidth() > 0)
