@@ -529,6 +529,7 @@ bool EditorPanel::SaveAsFor(int nDocId, const OUString& rUrl)
         pNew->mxView->SetViewState(aState);
         pNew->mxView->SetZoom(nZoom);
     }
+    NoteRecentFile(rUrl);
     Tell(u"Saved as " + DisplayName(rUrl));
     return true;
 }
@@ -834,6 +835,8 @@ bool EditorPanel::CloseTabOf(int nDocId, bool bAsk)
         xManager->closeDocument(aUrl, true);
     if (bUntitled)
         RemoveFile(aUrl); // nothing of a thrown-away note is kept, by design
+    else
+        NoteClosedFile(aUrl); // File > Recent Files > Open Last Closed File
     if (m_aChangedHdl)
         m_aChangedHdl();
     return true;
@@ -973,6 +976,11 @@ bool EditorPanel::RenameCurrentDocument(const OUString& rNewUrl)
         Tell(u"Cannot rename " + DisplayName(aOldUrl));
         return false;
     }
+    // The file moved: the list should follow it rather than keep a name that
+    // would only fail to open the next time it is picked.
+    RemoveRecentFile(aOldUrl);
+    NoteRecentFile(rNewUrl);
+    ForgetClosedFile(aOldUrl);
 
     const int nOldDocId = it->first;
     maContents.erase(it);
@@ -1061,6 +1069,8 @@ bool EditorPanel::DeleteCurrentDocument()
         Tell(u"Cannot delete " + DisplayName(aUrl));
         return false;
     }
+    RemoveRecentFile(aUrl);
+    ForgetClosedFile(aUrl);
     Tell(u"Deleted " + DisplayName(aUrl));
     return true;
 }

@@ -235,6 +235,7 @@ void Shell::StateChanged()
     rBindings.Invalidate(SID_SCRIBE_NEXTTAB);
     rBindings.Invalidate(SID_SCRIBE_PREVIOUS_TAB);
     rBindings.Invalidate(SID_SCRIBE_WINDOWS);
+    rBindings.Invalidate(SID_SCRIBE_OPENLASTCLOSED);
     mxSession->Changed();
 }
 
@@ -251,6 +252,8 @@ sal_Int32 Shell::ShowFiles(const std::vector<OUString>& rUrls)
         {
             msMessage.clear(); // showing a tab is its own answer
             NoteFolder(rUrl);
+            NoteRecentFile(rUrl);
+            ForgetClosedFile(rUrl); // reopened by another route, not a closed tab any more
         }
     }
     mxPanel->FocusEditor();
@@ -704,11 +707,35 @@ void Shell::Execute(SfxRequest& rReq)
             break;
         case SID_SCRIBE_OPENFILE:
         {
+            // File > Recent Files items carry the file to open as the argument
+            // (ScribeArgFileUrl), so the same command serves both: the picker
+            // when nothing came along, and one named file when it did.  A file
+            // that will not open is dropped from the list -- the menu entry is
+            // a promise the list should stop making once it has moved or gone.
+            if (const SfxStringItem* pFile = rReq.GetArg<SfxStringItem>(SID_SCRIBE_ARG_FILEURL))
+            {
+                const OUString aUrl = pFile->GetValue();
+                if (!aUrl.isEmpty() && ShowFiles({ aUrl }) != 0)
+                    RemoveRecentFile(aUrl);
+                break;
+            }
             const std::vector<OUString> aFiles = PickOpenFiles();
             if (const sal_Int32 nFailed = ShowFiles(aFiles))
                 SetStatusMessage(OUString::number(nFailed)
                                  + (nFailed == 1 ? u" file cannot be opened"_ustr
                                                  : u" files cannot be opened"_ustr));
+            break;
+        }
+        case SID_SCRIBE_OPENLASTCLOSED:
+        {
+            OUString aUrl;
+            if (!TakeLastClosedFile(aUrl))
+            {
+                SetStatusMessage(u"No closed file to reopen."_ustr);
+                break;
+            }
+            if (ShowFiles({ aUrl }) != 0)
+                RemoveRecentFile(aUrl);
             break;
         }
         case SID_SAVEDOC:
@@ -1102,6 +1129,11 @@ void Shell::GetState(SfxItemSet& rSet)
     if (rSet.GetItemState(SID_SCRIBE_CLOSEALLSAVED, false) != SfxItemState::UNKNOWN
         && mxPanel && mxPanel->SavedTabCount() == 0)
         rSet.DisableItem(SID_SCRIBE_CLOSEALLSAVED);
+    // Open Last Closed File has nothing to bring back until a file's tab has
+    // been closed; the Recent Files menu greys its own row by the same answer.
+    if (rSet.GetItemState(SID_SCRIBE_OPENLASTCLOSED, false) != SfxItemState::UNKNOWN
+        && !HasClosedFiles())
+        rSet.DisableItem(SID_SCRIBE_OPENLASTCLOSED);
     // Save All has something to write only when a tab has a file behind it; the
     // untitled ones still need the user to name them, which is what the command
     // says when it runs.

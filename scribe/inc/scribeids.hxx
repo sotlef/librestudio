@@ -62,6 +62,11 @@
 // The sub-menu's items carry the file to open as their argument.
 #define SID_SCRIBE_ARG_FILEURL (SID_SCRIBE_START + 11)
 
+// File > Recent Files > Open Last Closed File (.uno:ScribeOpenLastClosed,
+// Ctrl+Shift+T): reopens the file whose tab was closed last, taking it off the
+// stack of closed files (scribe/source/appstate.cxx).
+#define SID_SCRIBE_OPENLASTCLOSED (SID_SCRIBE_START + 57)
+
 // The status bar's fields, in the order they stand in the bar
 // (scribe/uiconfig/scribe/statusbar/statusbar.xml): the language the text is
 // read as, the text's length and line count, where the caret stands, the line

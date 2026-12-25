@@ -33,6 +33,7 @@ namespace scribe
 ///                          is why closing the application can be silent about
 ///                          it -- its text has a home, just not one the user
 ///                          chose
+///   scribe/recent_files.json  the files File > Recent Files lists, newest first
 struct TabState
 {
     /// the document's URL; for an untitled tab, its file in scratch/
@@ -131,6 +132,25 @@ constexpr sal_Int32 LaunchHistorySize = 25;
 /// there is no readable file, which is also how a first run says so.
 bool LoadLaunchHistory(std::vector<OUString>& rCommands);
 void SaveLaunchHistory(const std::vector<OUString>& rCommands);
+
+/// How many files File > Recent Files remembers: ten rows, the way the menu's
+/// keys name them (~1..~9 and 1~0, the same count "Code" keeps for its projects).
+constexpr sal_Int32 RecentFilesSize = 10;
+
+/// recent_files.json: the files Scribe opened last, most recent first.  False
+/// when there is no readable file, which is also how a first run says so.
+bool LoadRecentFiles(std::vector<OUString>& rFiles);
+void SaveRecentFiles(const std::vector<OUString>& rFiles);
+
+/// Makes rUrl the newest entry, unless it is empty or an untitled tab's scratch
+/// file.  The list is read and written through the file rather than kept in
+/// memory because the shell (in the executable) and the menu controller (in
+/// scribeui) are both callers of this one shared library.
+void NoteRecentFile(const OUString& rUrl);
+/// Drops rUrl: a file renamed, deleted or no longer openable has no place here.
+void RemoveRecentFile(const OUString& rUrl);
+/// File > Recent Files > Clear List.
+void ClearRecentFiles();
 }
 
 /* vim:set shiftwidth=4 softtabstop=4 expandtab: */

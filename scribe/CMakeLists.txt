@@ -53,8 +53,7 @@ add_executable(scribe
     # the font and the caret, what an unsaved tab looks like).
     "${CMAKE_SOURCE_DIR}/code/source/optionsdialog.cxx"
     "${CMAKE_SOURCE_DIR}/scribe/source/optionspages.cxx"
-    "${CMAKE_SOURCE_DIR}/scribe/source/session.cxx"
-    "${CMAKE_SOURCE_DIR}/scribe/source/store.cxx")
+    "${CMAKE_SOURCE_DIR}/scribe/source/session.cxx")
 
 target_compile_definitions(scribe PRIVATE VCL_INTERNALS)
 
@@ -101,9 +100,9 @@ endif()
 # listens through (code/CMakeLists.txt explains why those three are a library).
 # No svx/svxcore here: none of Scribe's dialogs come from cui or svx.
 #
-# codecommon for the encoding table (source/store.cxx writes a file in the
-# encoding its document says it has, and the same table is what a document is
-# read with); scribecore for what the executable and scribeui below both need.
+# codecommon for the encoding table (the Run command runs through its process
+# helper and the encoding chooser lists from the same table a document is read
+# with); scribecore for what the executable and scribeui below both need.
 target_link_libraries(scribe PRIVATE Boost::boost ICU::uc ICU::i18n
     codeedit scribecore codecommon
     basegfx comphelper cppu cppuhelper sal sfx fwk svl svt tk tl ucbhelper utl vcl
@@ -115,6 +114,10 @@ target_link_libraries(scribe PRIVATE Boost::boost ICU::uc ICU::i18n
 # highlighting provider inside this executable and by the Syntax sub-menu inside
 # scribeui, the second is written by the shell and read by that menu.  A library
 # of their own because a shared library cannot link an executable's objects.
+# The store that the session, the launch history and Recent Files are kept in
+# lives here too: the recent list is written by the shell (in the executable)
+# and read and cleared by the Recent Files menu (in scribeui), and a file shared
+# between two images is exactly what this library exists for.
 #
 # SHARED, and that is the point rather than a detail: two images linked against
 # one static library hold one copy of the table and one copy of the state *each*.
@@ -124,7 +127,8 @@ target_link_libraries(scribe PRIVATE Boost::boost ICU::uc ICU::i18n
 # image, one copy, one answer.
 add_library(scribecore SHARED
     "${CMAKE_CURRENT_SOURCE_DIR}/source/languages.cxx"
-    "${CMAKE_CURRENT_SOURCE_DIR}/source/appstate.cxx")
+    "${CMAKE_CURRENT_SOURCE_DIR}/source/appstate.cxx"
+    "${CMAKE_CURRENT_SOURCE_DIR}/source/store.cxx")
 # The generated headers are PUBLIC like codecommon's: languages.hxx names a
 # com.sun.star.code type, and scribeui below reads that header rather than a copy
 # of it -- which is the whole point of the two sharing one table.
@@ -134,7 +138,9 @@ target_include_directories(scribecore PUBLIC
     "${offapi_normal_HEADERS_INCLUDE_DIR}"
     "${codeapi_normal_HEADERS_INCLUDE_DIR}")
 add_dependencies(scribecore udkapi_normal_headers offapi_normal_headers codeapi_normal_headers)
-target_link_libraries(scribecore PUBLIC comphelper cppu cppuhelper sal)
+# codecommon for the encoding table store.cxx reads and writes files through;
+# Boost::boost for the JSON of the session, launch history and recent list.
+target_link_libraries(scribecore PUBLIC comphelper cppu cppuhelper sal codecommon Boost::boost)
 
 # Not a component -- nothing here is instantiated by name -- but it has to be in
 # the program directory all the same, because both the executable and scribeui
@@ -154,7 +160,10 @@ add_library(scribeui SHARED
     # Window: the open tabs.  A controller for the same reason the two above are:
     # the rows are one per tab, and the StateMethod of a slot cannot say which of
     # them is the one on.
-    "${CMAKE_CURRENT_SOURCE_DIR}/source/windowmenucontroller.cxx")
+    "${CMAKE_CURRENT_SOURCE_DIR}/source/windowmenucontroller.cxx"
+    # Recent Files: the files opened last, kept in store.cxx (scribecore) and
+    # asked of it each time the menu opens.
+    "${CMAKE_CURRENT_SOURCE_DIR}/source/recentfilesmenucontroller.cxx")
 target_include_directories(scribeui PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/source"
     "${udkapi_normal_HEADERS_INCLUDE_DIR}"

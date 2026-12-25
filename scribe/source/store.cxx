@@ -37,6 +37,7 @@ namespace pt = boost::property_tree;
 
 constexpr char SessionFormat[] = "librestudio-scribe-session";
 constexpr char LaunchFormat[] = "librestudio-scribe-launches";
+constexpr char RecentFilesFormat[] = "librestudio-scribe-recent-files";
 constexpr char FormatVersion[] = "1";
 
 OUString Utf8ToUrlName(const OUString& rName)
@@ -87,6 +88,12 @@ OUString LaunchHistoryUrl()
 {
     const OUString aDir = ScribeDirectory();
     return aDir.isEmpty() ? OUString() : aDir + "/launch_history.json";
+}
+
+OUString RecentFilesUrl()
+{
+    const OUString aDir = ScribeDirectory();
+    return aDir.isEmpty() ? OUString() : aDir + "/recent_files.json";
 }
 }
 
@@ -479,6 +486,105 @@ void SaveLaunchHistory(const std::vector<OUString>& rCommands)
         SAL_WARN("scribe", "cannot write " << aUrl);
         osl::File::remove(aTemp);
     }
+}
+
+bool LoadRecentFiles(std::vector<OUString>& rFiles)
+{
+    const OUString aUrl = RecentFilesUrl();
+    OUString aBytes;
+    if (aUrl.isEmpty() || !ReadTextFile(aUrl, aBytes))
+        return false;
+    try
+    {
+        pt::ptree aTree;
+        std::istringstream aStream(OUStringToOString(aBytes, RTL_TEXTENCODING_UTF8).getStr());
+        pt::read_json(aStream, aTree);
+        if (aTree.get<std::string>("format", "") != RecentFilesFormat
+            || aTree.get<std::string>("version", "") != FormatVersion)
+            return false;
+
+        rFiles.clear();
+        if (auto aList = aTree.get_child_optional("files"))
+            for (const auto& rEntry : *aList)
+            {
+                if (rFiles.size() >= static_cast<size_t>(RecentFilesSize))
+                    break;
+                const OUString aFile
+                    = OUString::fromUtf8(rEntry.second.get<std::string>("", ""));
+                if (!aFile.isEmpty())
+                    rFiles.push_back(aFile);
+            }
+        return true;
+    }
+    catch (const std::exception& rException)
+    {
+        SAL_WARN("scribe", "unreadable recent files " << aUrl << ": " << rException.what());
+        return false;
+    }
+}
+
+void SaveRecentFiles(const std::vector<OUString>& rFiles)
+{
+    const OUString aUrl = RecentFilesUrl();
+    if (aUrl.isEmpty())
+        return;
+    if (rFiles.empty())
+    {
+        osl::File::remove(aUrl);
+        return;
+    }
+
+    pt::ptree aTree;
+    aTree.put("format", RecentFilesFormat);
+    aTree.put("version", FormatVersion);
+    pt::ptree aList;
+    for (const OUString& rFile : rFiles)
+        aList.push_back({ "", pt::ptree(Utf8(rFile)) });
+    aTree.put_child("files", aList);
+
+    std::ostringstream aStream;
+    pt::write_json(aStream, aTree);
+    // Beside the file and moved over it, like a session and the launch history:
+    // a crash halfway through writing leaves the previous list readable.
+    const OUString aTemp = aUrl + ".tmp";
+    if (!WriteTextFile(aTemp, OUString::fromUtf8(aStream.str().c_str())))
+        return;
+    if (osl::File::move(aTemp, aUrl) != osl::FileBase::E_None)
+    {
+        SAL_WARN("scribe", "cannot write " << aUrl);
+        osl::File::remove(aTemp);
+    }
+}
+
+void NoteRecentFile(const OUString& rUrl)
+{
+    if (rUrl.isEmpty() || IsUntitledUrl(rUrl))
+        return;
+
+    std::vector<OUString> aFiles;
+    LoadRecentFiles(aFiles);
+    std::erase_if(aFiles, [&](const OUString& rEntry) { return rEntry == rUrl; });
+    aFiles.insert(aFiles.begin(), rUrl);
+    if (aFiles.size() > static_cast<size_t>(RecentFilesSize))
+        aFiles.resize(static_cast<size_t>(RecentFilesSize));
+    SaveRecentFiles(aFiles);
+}
+
+void RemoveRecentFile(const OUString& rUrl)
+{
+    if (rUrl.isEmpty())
+        return;
+
+    std::vector<OUString> aFiles;
+    if (!LoadRecentFiles(aFiles))
+        return;
+    if (std::erase_if(aFiles, [&](const OUString& rEntry) { return rEntry == rUrl; }) > 0)
+        SaveRecentFiles(aFiles);
+}
+
+void ClearRecentFiles()
+{
+    SaveRecentFiles({});
 }
 }
 

@@ -54,6 +54,11 @@ SfxVoidItem ScribeNewFile SID_SCRIBE_NEWFILE
 // is the normal answer, so the picker is multi-select and the order of the chosen
 // files is the order of the tabs.
 //
+// File > Recent Files items answer the same command with ScribeArgFileUrl
+// carrying the file to open, so the file is opened without a picker; no argument
+// is the picker.  A macro cannot replay either form: the slot is NoRecord, for
+// the same reason the four commands below are.
+//
 // Not part of a macro, and the reason is the same for the four commands below
 // that say NoRecord too: this one answers by asking the user something on
 // screen, so replaying it would stop in the middle of the work and put a dialog
@@ -63,7 +68,7 @@ SfxVoidItem ScribeNewFile SID_SCRIBE_NEWFILE
 // (sc/sdi/scalc.sdi), and sfx2 leaves a slot marked this way out of a recording
 // before it ever reaches a recorder (sfx2/source/control/dispatch.cxx:242).
 SfxVoidItem ScribeOpenFile SID_SCRIBE_OPENFILE
-()
+(SfxStringItem ScribeArgFileUrl SID_SCRIBE_ARG_FILEURL)
 [
     AutoUpdate = FALSE,
     FastCall = FALSE,
@@ -334,6 +339,28 @@ SfxStringItem ScribeArgFileUrl SID_SCRIBE_ARG_FILEURL
     MenuConfig = FALSE,
     ToolBoxConfig = FALSE,
     GroupId = SfxGroupId::Controls;
+]
+
+// File > Recent Files > Open Last Closed File: the tab closed last, brought back
+// (one per press, off the stack scribe/source/appstate.cxx keeps).  Disabled while
+// nothing is closed; Ctrl+Shift+T is bound to it in the Accelerators.xcu Scribe
+// block.  The file itself is opened through Shell::ShowFiles like any other, so
+// it is noted in Recent Files again on the way.
+SfxVoidItem ScribeOpenLastClosed SID_SCRIBE_OPENLASTCLOSED
+()
+[
+    AutoUpdate = FALSE,
+    FastCall = FALSE,
+    ReadOnlyDoc = TRUE,
+    Toggle = FALSE,
+    Container = FALSE,
+    RecordAbsolute = FALSE,
+    RecordPerSet;
+
+    AccelConfig = TRUE,
+    MenuConfig = TRUE,
+    ToolBoxConfig = FALSE,
+    GroupId = SfxGroupId::Application;
 ]
 
 // The status bar's five fields, in the order they stand in the bar and worded
@@ -1254,6 +1281,21 @@ shell scribe_Shell
 
     SID_SCRIBE_ENCODING_MENU
     [
+        StateMethod = GetState;
+    ]
+
+    // File > Recent Files: a menu the controller fills with the files opened
+    // last (scribe/source/recentfilesmenucontroller.cxx), named here for the
+    // same reason as the two menus above -- an unbound command is greyed out,
+    // and a greyed out parent cannot be opened.
+    SID_SCRIBE_RECENTFILES
+    [
+        StateMethod = GetState;
+    ]
+
+    SID_SCRIBE_OPENLASTCLOSED
+    [
+        ExecMethod = Execute;
         StateMethod = GetState;
     ]
 

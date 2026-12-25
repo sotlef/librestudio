@@ -457,6 +457,16 @@ Ctrl+Shift+u aka U_SHIFT_MOD1 under GTK/IBUS is for unicode key input
             <value xml:lang="en-US">.uno:ScribePreviousTab</value>
           </prop>
         </node>
+        <!-- Ctrl+Shift+T: reopen the file whose tab was closed last, the key the
+             users of a tabbed text editor already have for it.  The same command
+             is the Recent Files menu row; one press reopens the newest closed
+             file, the next the one before it. -->
+        <node oor:name="T_SHIFT_MOD1" oor:op="replace">
+          <prop oor:name="Command">
+            <value xml:lang="x-no-translate">L10N SHORTCUTS - NO TRANSLATE</value>
+            <value xml:lang="en-US">.uno:ScribeOpenLastClosed</value>
+          </prop>
+        </node>
         <!-- Macros: Ctrl+Shift+R and Ctrl+Shift+P, the two keys the users of a
              tabbed text editor already have for the two things a macro is for,
              and Ctrl+Shift+M for keeping one.  Not Ctrl+Shift+S, which the key

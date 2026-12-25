@@ -31,4 +31,10 @@
       constructor="com_sun_star_comp_scribe_WindowMenuController_get_implementation">
     <service name="com.sun.star.frame.PopupMenuController"/>
   </implementation>
+  <!-- Recent Files: the files this installation opened last, which the office's
+       own pick list does not keep (scribe/source/recentfilesmenucontroller.cxx). -->
+  <implementation name="com.sun.star.comp.scribe.RecentFilesMenuController"
+      constructor="com_sun_star_comp_scribe_RecentFilesMenuController_get_implementation">
+    <service name="com.sun.star.frame.PopupMenuController"/>
+  </implementation>
 </component>

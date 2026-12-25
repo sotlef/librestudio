@@ -143,6 +143,13 @@
           <value>1</value>
         </prop>
       </node>
+      <!-- Open Last Closed File: inside the Recent Files menu, also on Ctrl+Shift+T
+           (the Accelerators.xcu Scribe block).  No Properties bit: no button, no icon. -->
+      <node oor:name=".uno:ScribeOpenLastClosed" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">Open ~Last Closed File</value>
+        </prop>
+      </node>
       <!-- Syntax and Encoding are the titles of two sub-menus a controller
            fills; only these two lines of text are ever seen of them, the items
            inside are named by the controller itself. -->

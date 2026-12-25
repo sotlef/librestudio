@@ -15,6 +15,7 @@
         <menu:menupopup>
             <menu:menuitem menu:id=".uno:ScribeNewFile"/>
             <menu:menuitem menu:id=".uno:ScribeOpenFile"/>
+            <menu:menuitem menu:id=".uno:ScribeRecentFiles" menu:style="text"/>
             <menu:menuseparator/>
             <menu:menuitem menu:id=".uno:Save"/>
             <menu:menuitem menu:id=".uno:ScribeSaveAs"/>

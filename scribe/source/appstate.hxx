@@ -71,6 +71,27 @@ void SetTabAccess(const TabAccess* pAccess);
 /// Those answers, or null when no panel is up.  Main thread only, like the menus
 /// that read it.
 const TabAccess* GetTabAccess();
+
+/// The files whose tabs were closed, newest first: what File > Recent Files >
+/// Open Last Closed File reopens, one per press.  A real file only -- an untitled
+/// tab's scratch file is gone once its tab is closed -- and each URL once, so
+/// closing the same file again moves it to the front instead of filling the list
+/// with copies.  Kept for the running application: the next start has no closed
+/// tabs to reopen.
+///
+/// Both the shell (which notes a close in the executable) and the Recent Files
+/// menu (in scribeui) read it, which is why it lives in this shared library
+/// beside the tab that is showing rather than in the panel.
+void NoteClosedFile(const OUString& rUrl);
+/// Takes the newest closed file off the list; false when there is none.
+bool TakeLastClosedFile(OUString& rUrl);
+/// Drops rUrl from the list: a closed tab whose file was deleted, renamed away
+/// or opened again by another route is no longer waiting to be brought back.
+void ForgetClosedFile(const OUString& rUrl);
+/// Whether Open Last Closed File has anything to reopen.
+bool HasClosedFiles();
+/// Forgets every closed file, as Clear List does.
+void ClearClosedFiles();
 }
 
 /* vim:set shiftwidth=4 softtabstop=4 expandtab: */

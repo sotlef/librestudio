@@ -145,6 +145,22 @@
           <value>com.sun.star.comp.scribe.EncodingMenuController</value>
         </prop>
       </node>
+      <!-- Scribe's Recent Files: the files this installation opened last, from
+           scribe/source/recentfilesmenucontroller.cxx.  Unlike the office
+           pick list above it is Scribe's own list, kept beside its session and
+           launch history, because the office's user configuration layer is not
+           one this application writes. -->
+      <node oor:name="ScribeRecentFiles" oor:op="replace">
+        <prop oor:name="Command">
+          <value>.uno:ScribeRecentFiles</value>
+        </prop>
+        <prop oor:name="Module">
+          <value/>
+        </prop>
+        <prop oor:name="Controller">
+          <value>com.sun.star.comp.scribe.RecentFilesMenuController</value>
+        </prop>
+      </node>
       <node oor:name="c10" oor:op="replace">
         <prop oor:name="Command">
           <value>.uno:RecentFileList</value>
