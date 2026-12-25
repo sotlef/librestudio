@@ -174,18 +174,19 @@ sal_Int32 IndentWidthOf(const OUString& rLine, sal_Int32 nTabWidth)
     return nWidth;
 }
 
-bool StartsWithClosingBracket(const OUString& rLine)
+bool StartsWithClosingToken(const OUString& rLine)
 {
     const OUString aTrimmed = rLine.trim();
-    return aTrimmed.startsWith("}") || aTrimmed.startsWith("]") || aTrimmed.startsWith(")");
+    return aTrimmed.startsWith("}") || aTrimmed.startsWith("]") || aTrimmed.startsWith(")")
+           || aTrimmed.startsWith("</");
 }
 
 /// The blocks that can be folded: a brace pair opening on one line and closing
 /// on a later one, or a line whose following lines are indented further.  The two
 /// are one list because a line with a brace pair spans the block's closing brace
-/// while indentation alone stops before a closing bracket, which the brace and
-/// the bracket-extension rule of the indentation scan take care of.  Braces in
-/// strings, characters and comments do not count.
+/// while indentation alone stops before a closing token, which the brace and
+/// the closing-token-extension rule of the indentation scan take care of.  Braces
+/// in strings, characters and comments do not count.
 std::vector<FoldSpan> ComputeFolds(
     const std::vector<OUString>& rLines, const std::vector<OUString>& rLineComments,
     sal_Int32 nTabWidth,
@@ -389,7 +390,7 @@ std::vector<FoldSpan> ComputeFolds(
         {
             if (rLines[nScan].trim().isEmpty())
                 continue;
-            if (StartsWithClosingBracket(rLines[nScan]))
+            if (StartsWithClosingToken(rLines[nScan]))
                 nLast = nScan;
             break;
         }
@@ -4556,7 +4557,7 @@ void CodeEditView::Paint(vcl::RenderContext& rRenderContext, const tools::Rectan
                 // Below the header's symbol; above a closing bracket that owns its
                 // own line, otherwise to the bottom of the last line of the block.
                 nDocTop += m_nLineHeight;
-                if (StartsWithClosingBracket(m_aLines[rFold.nEnd]))
+                if (StartsWithClosingToken(m_aLines[rFold.nEnd]))
                     nDocBottom -= m_nLineHeight;
             }
             if (nDocBottom <= nDocTop)
