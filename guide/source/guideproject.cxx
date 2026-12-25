@@ -29,7 +29,75 @@ namespace
 namespace pt = boost::property_tree;
 
 constexpr char ProjectFormat[] = "librestudio-guide-project";
-constexpr char FormatVersion[] = "1";
+constexpr char FormatVersion[] = "2";
+
+OUString EncodeParagraphMeta(const ParagraphMeta& rMeta)
+{
+    const char* pStyle = "normal";
+    switch (rMeta.eStyle)
+    {
+        case ParagraphStyle::Heading1:
+            pStyle = "h1";
+            break;
+        case ParagraphStyle::Heading2:
+            pStyle = "h2";
+            break;
+        case ParagraphStyle::Heading3:
+            pStyle = "h3";
+            break;
+        case ParagraphStyle::Quote:
+            pStyle = "quote";
+            break;
+        case ParagraphStyle::Code:
+            pStyle = "code";
+            break;
+        case ParagraphStyle::Normal:
+            break;
+    }
+    OUString aText = OUString::createFromAscii(pStyle);
+    if (rMeta.eList == ListKind::Bullet)
+        aText += u"+bullet"_ustr;
+    else if (rMeta.eList == ListKind::Numbered)
+        aText += u"+numbered"_ustr;
+    if (rMeta.eList != ListKind::None && rMeta.nListLevel > 0)
+        aText += u":"_ustr + OUString::number(rMeta.nListLevel);
+    return aText;
+}
+
+ParagraphMeta DecodeParagraphMeta(const OUString& rText)
+{
+    ParagraphMeta aMeta;
+    OUString aStyle = rText;
+    OUString aList;
+    const sal_Int32 nPlus = rText.indexOf(u'+');
+    if (nPlus >= 0)
+    {
+        aStyle = rText.copy(0, nPlus);
+        aList = rText.copy(nPlus + 1);
+    }
+    if (aStyle == u"h1" || aStyle == u"heading1")
+        aMeta.eStyle = ParagraphStyle::Heading1;
+    else if (aStyle == u"h2" || aStyle == u"heading2")
+        aMeta.eStyle = ParagraphStyle::Heading2;
+    else if (aStyle == u"h3" || aStyle == u"heading3")
+        aMeta.eStyle = ParagraphStyle::Heading3;
+    else if (aStyle == u"quote")
+        aMeta.eStyle = ParagraphStyle::Quote;
+    else if (aStyle == u"code")
+        aMeta.eStyle = ParagraphStyle::Code;
+
+    if (aList.startsWith(u"bullet") || aList.startsWith(u"numbered"))
+    {
+        aMeta.eList = aList.startsWith(u"bullet") ? ListKind::Bullet : ListKind::Numbered;
+        const sal_Int32 nColon = aList.indexOf(u':');
+        if (nColon >= 0)
+        {
+            const sal_Int32 nLevel = aList.copy(nColon + 1).toInt32();
+            aMeta.nListLevel = static_cast<sal_Int16>(std::clamp<sal_Int32>(nLevel, 0, 8));
+        }
+    }
+    return aMeta;
+}
 
 std::string Utf8(const OUString& rText)
 {
@@ -137,6 +205,10 @@ bool GuideProject::Load(const OUString& rUrl, OUString& rError)
                 aTopic.aTitle = GetText(rNode, "title", OUString());
                 aTopic.aParent = GetText(rNode, "parent", OUString());
                 aTopic.aContent = GetText(rNode, "content", OUString());
+                if (auto aParagraphs = rNode.get_child_optional("paragraphs"))
+                    for (const auto& rParagraph : *aParagraphs)
+                        aTopic.aParagraphs.push_back(DecodeParagraphMeta(
+                            OUString::fromUtf8(rParagraph.second.get_value<std::string>())));
                 if (aTopic.aId.isEmpty())
                 {
                     do
@@ -219,6 +291,17 @@ bool GuideProject::Save(const OUString& rUrl, OUString& rError)
             aNode.put("title", Utf8(rTopic.aTitle));
             aNode.put("parent", Utf8(rTopic.aParent));
             aNode.put("content", Utf8(rTopic.aContent));
+            if (!rTopic.aParagraphs.empty())
+            {
+                pt::ptree aParagraphs;
+                for (const ParagraphMeta& rMeta : rTopic.aParagraphs)
+                {
+                    pt::ptree aEntry;
+                    aEntry.put_value(Utf8(EncodeParagraphMeta(rMeta)));
+                    aParagraphs.push_back({"", aEntry});
+                }
+                aNode.add_child("paragraphs", aParagraphs);
+            }
             aTopics.push_back({"", aNode});
         }
         aTree.add_child("topics", aTopics);

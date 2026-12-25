@@ -263,13 +263,14 @@ ErrCode ImpEditEngine::WriteText( SvStream& rOutput, EditSelection aSel )
 bool ImpEditEngine::WriteItemListAsRTF( ItemList& rLst, SvStream& rOutput, sal_Int32 nPara, sal_Int32 nPos,
                         const std::vector<std::unique_ptr<SvxFontItem>>& rFontTable, SvxColorList& rColorList )
 {
+    bool bWritten = false;
     const SfxPoolItem* pAttrItem = rLst.First();
     while ( pAttrItem )
     {
-        WriteItemAsRTF( *pAttrItem, rOutput, nPara, nPos,rFontTable, rColorList );
+        bWritten |= WriteItemAsRTF( *pAttrItem, rOutput, nPara, nPos, rFontTable, rColorList );
         pAttrItem = rLst.Next();
     }
-    return rLst.Count() != 0;
+    return bWritten;
 }
 
 static void lcl_FindValidAttribs( ItemList& rLst, ContentNode& rNode, sal_Int32 nIndex, sal_uInt16 nScriptType )
@@ -407,17 +408,21 @@ ErrCode ImpEditEngine::WriteRTF( SvStream& rOutput, EditSelection aSel, bool bCl
     SvxColorList aColorList;
     // COL_AUTO should be the default color, always put it first
     aColorList.emplace_back(COL_AUTO);
-    SvxColorItem const& rDefault(maEditDoc.GetItemPool().GetUserOrPoolDefaultItem(EE_CHAR_COLOR));
-    if (rDefault.GetValue() != COL_AUTO) // is the default always AUTO?
+    for (sal_uInt16 nColorWhich : { sal_uInt16(EE_CHAR_COLOR), sal_uInt16(EE_CHAR_BKGCOLOR) })
     {
-        aColorList.push_back(rDefault.GetValue());
-    }
-    for (const SfxPoolItem* pItem : maEditDoc.GetItemPool().GetItemSurrogates(EE_CHAR_COLOR))
-    {
-        auto pColorItem(dynamic_cast<SvxColorItem const*>(pItem));
-        if (pColorItem && pColorItem->GetValue() != COL_AUTO) // may be null!
+        SvxColorItem const& rDefault = static_cast<SvxColorItem const&>(
+            maEditDoc.GetItemPool().GetUserOrPoolDefaultItem(nColorWhich));
+        if (rDefault.GetValue() != COL_AUTO) // is the default always AUTO?
         {
-            aColorList.push_back(pColorItem->GetValue());
+            aColorList.push_back(rDefault.GetValue());
+        }
+        for (const SfxPoolItem* pItem : maEditDoc.GetItemPool().GetItemSurrogates(nColorWhich))
+        {
+            auto pColorItem(dynamic_cast<SvxColorItem const*>(pItem));
+            if (pColorItem && pColorItem->GetValue() != COL_AUTO) // may be null!
+            {
+                aColorList.push_back(pColorItem->GetValue());
+            }
         }
     }
 
@@ -715,8 +720,8 @@ ErrCode ImpEditEngine::WriteRTF( SvStream& rOutput, EditSelection aSel, bool bCl
                 if ( rNode.GetStyleSheet()->GetItemSet().GetItemState( nParAttr ) == SfxItemState::SET )
                 {
                     const SfxPoolItem& rItem = rNode.GetStyleSheet()->GetItemSet().Get( nParAttr );
-                    WriteItemAsRTF( rItem, rOutput, nNode, 0, aFontTable, aColorList );
-                    bAttr = true;
+                    if (WriteItemAsRTF( rItem, rOutput, nNode, 0, aFontTable, aColorList ))
+                        bAttr = true;
                 }
             }
         }
@@ -727,8 +732,8 @@ ErrCode ImpEditEngine::WriteRTF( SvStream& rOutput, EditSelection aSel, bool bCl
             if ( rNode.GetContentAttribs().GetItems().GetItemState( nParAttr ) == SfxItemState::SET )
             {
                 const SfxPoolItem& rItem = rNode.GetContentAttribs().GetItems().Get( nParAttr );
-                WriteItemAsRTF( rItem, rOutput, nNode, 0, aFontTable, aColorList );
-                bAttr = true;
+                if (WriteItemAsRTF( rItem, rOutput, nNode, 0, aFontTable, aColorList ))
+                    bAttr = true;
             }
         }
         if ( bAttr )
@@ -869,9 +874,10 @@ ErrCode ImpEditEngine::WriteRTF( SvStream& rOutput, EditSelection aSel, bool bCl
 }
 
 
-void ImpEditEngine::WriteItemAsRTF( const SfxPoolItem& rItem, SvStream& rOutput, sal_Int32 nPara, sal_Int32 nPos,
+bool ImpEditEngine::WriteItemAsRTF( const SfxPoolItem& rItem, SvStream& rOutput, sal_Int32 nPara, sal_Int32 nPos,
                             const std::vector<std::unique_ptr<SvxFontItem>>& rFontTable, SvxColorList& rColorList )
 {
+    const sal_uInt64 nStartPos = rOutput.Tell();
     sal_uInt16 nWhich = rItem.Which();
     switch ( nWhich )
     {
@@ -976,6 +982,19 @@ void ImpEditEngine::WriteItemAsRTF( const SfxPoolItem& rItem, SvStream& rOutput,
             sal_uInt32 const n = iter - rColorList.begin();
             rOutput.WriteOString( OOO_STRING_SVTOOLS_RTF_CF );
             rOutput.WriteNumberAsString( n );
+        }
+        break;
+        case EE_CHAR_BKGCOLOR:
+        {
+            SvxColorList::const_iterator const iter = std::find(
+                    rColorList.begin(), rColorList.end(),
+                    static_cast<SvxColorItem const&>(rItem).GetValue());
+            if (iter != rColorList.end())
+            {
+                sal_uInt32 const n = iter - rColorList.begin();
+                rOutput.WriteOString( OOO_STRING_SVTOOLS_RTF_HIGHLIGHT );
+                rOutput.WriteNumberAsString( n );
+            }
         }
         break;
         case EE_CHAR_FONTINFO:
@@ -1156,18 +1175,22 @@ void ImpEditEngine::WriteItemAsRTF( const SfxPoolItem& rItem, SvStream& rOutput,
                 nEsc =  fAutoDescent * -(100 - nProp);
                 nProp100++;
             }
-            // SWG:
-            if ( nEsc )
+            if ( nEsc == 0 )
             {
+                rOutput.WriteOString( OOO_STRING_SVTOOLS_RTF_UP ).WriteChar( '0' );
+            }
+            else
+            {
+                // SWG:
                 rOutput.WriteOString( "{\\*\\updnprop" ).WriteNumberAsString(
                     nProp100 ).WriteChar( '}' );
+                tools::Long nUpDown = nFontHeight * std::abs( nEsc ) / 100;
+                if ( nEsc < 0 )
+                    rOutput.WriteOString( OOO_STRING_SVTOOLS_RTF_DN );
+                else
+                    rOutput.WriteOString( OOO_STRING_SVTOOLS_RTF_UP );
+                rOutput.WriteNumberAsString(nUpDown);
             }
-            tools::Long nUpDown = nFontHeight * std::abs( nEsc ) / 100;
-            if ( nEsc < 0 )
-                rOutput.WriteOString( OOO_STRING_SVTOOLS_RTF_DN );
-            else if ( nEsc > 0 )
-                rOutput.WriteOString( OOO_STRING_SVTOOLS_RTF_UP );
-            rOutput.WriteNumberAsString(nUpDown);
         }
         break;
         case EE_CHAR_CASEMAP:
@@ -1191,6 +1214,7 @@ void ImpEditEngine::WriteItemAsRTF( const SfxPoolItem& rItem, SvStream& rOutput,
         }
         break;
     }
+    return rOutput.Tell() != nStartPos;
 }
 
 // Currently not good enough to be used for a ::Write of EETextFormat::Html, it

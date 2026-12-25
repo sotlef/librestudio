@@ -439,6 +439,54 @@ Ctrl+Shift+u aka U_SHIFT_MOD1 under GTK/IBUS is for unicode key input
             <value xml:lang="en-US">.uno:GuideUnderline</value>
           </prop>
         </node>
+        <node oor:name="F_MOD1" oor:op="replace">
+          <prop oor:name="Command">
+            <value xml:lang="x-no-translate">L10N SHORTCUTS - NO TRANSLATE</value>
+            <value xml:lang="en-US">.uno:GuideFind</value>
+          </prop>
+        </node>
+        <node oor:name="H_MOD1" oor:op="replace">
+          <prop oor:name="Command">
+            <value xml:lang="x-no-translate">L10N SHORTCUTS - NO TRANSLATE</value>
+            <value xml:lang="en-US">.uno:GuideFind</value>
+          </prop>
+        </node>
+        <node oor:name="F3" oor:op="replace">
+          <prop oor:name="Command">
+            <value xml:lang="x-no-translate">L10N SHORTCUTS - NO TRANSLATE</value>
+            <value xml:lang="en-US">.uno:GuideFindNext</value>
+          </prop>
+        </node>
+        <node oor:name="F3_SHIFT" oor:op="replace">
+          <prop oor:name="Command">
+            <value xml:lang="x-no-translate">L10N SHORTCUTS - NO TRANSLATE</value>
+            <value xml:lang="en-US">.uno:GuideFindPrevious</value>
+          </prop>
+        </node>
+        <node oor:name="L_MOD1" oor:op="replace">
+          <prop oor:name="Command">
+            <value xml:lang="x-no-translate">L10N SHORTCUTS - NO TRANSLATE</value>
+            <value xml:lang="en-US">.uno:GuideAlignLeft</value>
+          </prop>
+        </node>
+        <node oor:name="E_MOD1" oor:op="replace">
+          <prop oor:name="Command">
+            <value xml:lang="x-no-translate">L10N SHORTCUTS - NO TRANSLATE</value>
+            <value xml:lang="en-US">.uno:GuideAlignCenter</value>
+          </prop>
+        </node>
+        <node oor:name="R_MOD1" oor:op="replace">
+          <prop oor:name="Command">
+            <value xml:lang="x-no-translate">L10N SHORTCUTS - NO TRANSLATE</value>
+            <value xml:lang="en-US">.uno:GuideAlignRight</value>
+          </prop>
+        </node>
+        <node oor:name="J_MOD1" oor:op="replace">
+          <prop oor:name="Command">
+            <value xml:lang="x-no-translate">L10N SHORTCUTS - NO TRANSLATE</value>
+            <value xml:lang="en-US">.uno:GuideAlignJustify</value>
+          </prop>
+        </node>
       </node>
       <node oor:name="com.sun.star.scribe.TextDocument" oor:op="replace">
         <node oor:name="N_MOD1" oor:op="replace">

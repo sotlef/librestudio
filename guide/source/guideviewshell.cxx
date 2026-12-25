@@ -9,7 +9,9 @@
 
 #include "guideviewshell.hxx"
 
+#include "guidedialogs.hxx"
 #include "guidedocshell.hxx"
+#include "guideeditor.hxx"
 #include "guidepanel.hxx"
 
 #include <com/sun/star/ui/dialogs/ExecutableDialogResults.hpp>
@@ -70,6 +72,7 @@ Shell::Shell(SfxViewFrame& rFrame, SfxViewShell* /*pOldSh*/)
     SetContextName(vcl::EnumContext::GetContextName(vcl::EnumContext::Context::Default));
     mxPanel->SetMessageHandler([this](const OUString& rMessage) { SetStatusMessage(rMessage); });
     mxPanel->SetChangedHandler([this] { StateChanged(); });
+    mxPanel->SetFormatChangedHandler([this] { InvalidateFormatState(); });
     StateChanged();
 }
 
@@ -81,6 +84,7 @@ Shell::~Shell()
     {
         mxPanel->SetChangedHandler(nullptr);
         mxPanel->SetMessageHandler(nullptr);
+        mxPanel->SetFormatChangedHandler(nullptr);
     }
     SetWindow(nullptr);
     mxPanel.disposeAndClear();
@@ -101,6 +105,30 @@ void Shell::SetStatusMessage(const OUString& rMessage)
     GetViewFrame().GetBindings().Invalidate(SID_GUIDE_STATUS);
 }
 
+void Shell::InvalidateFormatState()
+{
+    if (!mxPanel)
+        return;
+    auto& rBindings = GetViewFrame().GetBindings();
+    for (sal_uInt16 nSlot : { sal_uInt16(SID_GUIDE_BOLD), sal_uInt16(SID_GUIDE_ITALIC),
+                              sal_uInt16(SID_GUIDE_UNDERLINE),
+                              sal_uInt16(SID_GUIDE_STRIKETHROUGH),
+                              sal_uInt16(SID_GUIDE_SUPERSCRIPT),
+                              sal_uInt16(SID_GUIDE_SUBSCRIPT), sal_uInt16(SID_GUIDE_NORMAL),
+                              sal_uInt16(SID_GUIDE_HEADING1), sal_uInt16(SID_GUIDE_HEADING2),
+                              sal_uInt16(SID_GUIDE_HEADING3), sal_uInt16(SID_GUIDE_QUOTE),
+                              sal_uInt16(SID_GUIDE_CODE), sal_uInt16(SID_GUIDE_ALIGNLEFT),
+                              sal_uInt16(SID_GUIDE_ALIGNCENTER),
+                              sal_uInt16(SID_GUIDE_ALIGNRIGHT),
+                              sal_uInt16(SID_GUIDE_ALIGNJUSTIFY),
+                              sal_uInt16(SID_GUIDE_BULLETLIST),
+                              sal_uInt16(SID_GUIDE_NUMBEREDLIST),
+                              sal_uInt16(SID_GUIDE_HORIZONTALRULE), sal_uInt16(SID_GUIDE_FIND),
+                              sal_uInt16(SID_GUIDE_FINDNEXT), sal_uInt16(SID_GUIDE_FINDPREVIOUS),
+                              sal_uInt16(SID_GUIDE_CHARACTER), sal_uInt16(SID_GUIDE_PARAGRAPH) })
+        rBindings.Invalidate(nSlot);
+}
+
 void Shell::StateChanged()
 {
     UpdateWindowTitle();
@@ -111,6 +139,7 @@ void Shell::StateChanged()
     rBindings.Invalidate(SID_GUIDE_RENAMETOPIC);
     rBindings.Invalidate(SID_GUIDE_DELETETOPIC);
     rBindings.Invalidate(SID_GUIDE_NEWSUBTOPIC);
+    InvalidateFormatState();
 }
 
 void Shell::UpdateWindowTitle()
@@ -350,14 +379,80 @@ void Shell::Execute(SfxRequest& rReq)
         case SID_GUIDE_UNDERLINE:
             mxPanel->ToggleUnderline();
             break;
+        case SID_GUIDE_STRIKETHROUGH:
+            mxPanel->ToggleStrikeout();
+            break;
+        case SID_GUIDE_SUPERSCRIPT:
+            mxPanel->ToggleSuperscript();
+            break;
+        case SID_GUIDE_SUBSCRIPT:
+            mxPanel->ToggleSubscript();
+            break;
         case SID_GUIDE_NORMAL:
-            mxPanel->ApplyHeading(0);
+            mxPanel->ApplyParagraphStyle(ParagraphStyle::Normal);
             break;
         case SID_GUIDE_HEADING1:
-            mxPanel->ApplyHeading(1);
+            mxPanel->ApplyParagraphStyle(ParagraphStyle::Heading1);
             break;
         case SID_GUIDE_HEADING2:
-            mxPanel->ApplyHeading(2);
+            mxPanel->ApplyParagraphStyle(ParagraphStyle::Heading2);
+            break;
+        case SID_GUIDE_HEADING3:
+            mxPanel->ApplyParagraphStyle(ParagraphStyle::Heading3);
+            break;
+        case SID_GUIDE_QUOTE:
+            mxPanel->ApplyParagraphStyle(ParagraphStyle::Quote);
+            break;
+        case SID_GUIDE_CODE:
+            mxPanel->ApplyParagraphStyle(ParagraphStyle::Code);
+            break;
+        case SID_GUIDE_ALIGNLEFT:
+            mxPanel->ApplyAlignment(0);
+            break;
+        case SID_GUIDE_ALIGNCENTER:
+            mxPanel->ApplyAlignment(1);
+            break;
+        case SID_GUIDE_ALIGNRIGHT:
+            mxPanel->ApplyAlignment(2);
+            break;
+        case SID_GUIDE_ALIGNJUSTIFY:
+            mxPanel->ApplyAlignment(3);
+            break;
+        case SID_GUIDE_INCREASEINDENT:
+            mxPanel->ChangeIndent(1);
+            break;
+        case SID_GUIDE_DECREASEINDENT:
+            mxPanel->ChangeIndent(-1);
+            break;
+        case SID_GUIDE_BULLETLIST:
+            mxPanel->ToggleBulletList();
+            break;
+        case SID_GUIDE_NUMBEREDLIST:
+            mxPanel->ToggleNumberedList();
+            break;
+        case SID_GUIDE_HORIZONTALRULE:
+            mxPanel->InsertHorizontalRule();
+            break;
+        case SID_GUIDE_FIND:
+            RunFindDialog(GetViewFrame().GetFrameWeld(), *mxPanel, false);
+            break;
+        case SID_GUIDE_FINDNEXT:
+        case SID_GUIDE_FINDPREVIOUS:
+        {
+            const bool bBackward = rReq.GetSlot() == SID_GUIDE_FINDPREVIOUS;
+            if (mxPanel->FindState().aFindWhat.isEmpty())
+                SetStatusMessage(u"Type what to find"_ustr);
+            else if (mxPanel->FindNext(bBackward))
+                SetStatusMessage(OUString());
+            else
+                SetStatusMessage(u"No matches found"_ustr);
+            break;
+        }
+        case SID_GUIDE_CHARACTER:
+            RunCharacterDialog(GetViewFrame().GetFrameWeld(), *mxPanel);
+            break;
+        case SID_GUIDE_PARAGRAPH:
+            RunParagraphDialog(GetViewFrame().GetFrameWeld(), *mxPanel);
             break;
         case SID_GUIDE_UNDO:
             mxPanel->UndoEdit();
@@ -384,6 +479,21 @@ void Shell::Execute(SfxRequest& rReq)
 
 void Shell::GetState(SfxItemSet& rSet)
 {
+    const bool bHasTopic = mxPanel && mxPanel->HasCurrentTopic();
+    GuideEditView* pEditor = bHasTopic ? &mxPanel->Editor() : nullptr;
+    const ParagraphStyle eStyle
+        = pEditor ? pEditor->CurrentParagraphStyle() : ParagraphStyle::Normal;
+    const int nAlign = pEditor ? pEditor->CurrentAlignment() : 0;
+    const ListKind eList = pEditor ? pEditor->CurrentListKind() : ListKind::None;
+
+    auto putBool = [&](sal_uInt16 nWhich, bool bValue)
+    {
+        if (!pEditor)
+            rSet.DisableItem(nWhich);
+        else
+            rSet.Put(SfxBoolItem(nWhich, bValue));
+    };
+
     SfxWhichIter aIter(rSet);
     for (sal_uInt16 nWhich = aIter.FirstWhich(); nWhich; nWhich = aIter.NextWhich())
     {
@@ -397,7 +507,73 @@ void Shell::GetState(SfxItemSet& rSet)
             case SID_GUIDE_DELETETOPIC:
             case SID_GUIDE_RENAMETOPIC:
             case SID_GUIDE_NEWSUBTOPIC:
-                if (!mxPanel->HasCurrentTopic())
+                if (!mxPanel || !mxPanel->HasCurrentTopic())
+                    rSet.DisableItem(nWhich);
+                break;
+            case SID_GUIDE_BOLD:
+                putBool(nWhich, pEditor && pEditor->IsBold());
+                break;
+            case SID_GUIDE_ITALIC:
+                putBool(nWhich, pEditor && pEditor->IsItalic());
+                break;
+            case SID_GUIDE_UNDERLINE:
+                putBool(nWhich, pEditor && pEditor->IsUnderline());
+                break;
+            case SID_GUIDE_STRIKETHROUGH:
+                putBool(nWhich, pEditor && pEditor->IsStrikeout());
+                break;
+            case SID_GUIDE_SUPERSCRIPT:
+                putBool(nWhich, pEditor && pEditor->IsSuperscript());
+                break;
+            case SID_GUIDE_SUBSCRIPT:
+                putBool(nWhich, pEditor && pEditor->IsSubscript());
+                break;
+            case SID_GUIDE_NORMAL:
+                putBool(nWhich, eStyle == ParagraphStyle::Normal);
+                break;
+            case SID_GUIDE_HEADING1:
+                putBool(nWhich, eStyle == ParagraphStyle::Heading1);
+                break;
+            case SID_GUIDE_HEADING2:
+                putBool(nWhich, eStyle == ParagraphStyle::Heading2);
+                break;
+            case SID_GUIDE_HEADING3:
+                putBool(nWhich, eStyle == ParagraphStyle::Heading3);
+                break;
+            case SID_GUIDE_QUOTE:
+                putBool(nWhich, eStyle == ParagraphStyle::Quote);
+                break;
+            case SID_GUIDE_CODE:
+                putBool(nWhich, eStyle == ParagraphStyle::Code);
+                break;
+            case SID_GUIDE_ALIGNLEFT:
+                putBool(nWhich, nAlign == 0);
+                break;
+            case SID_GUIDE_ALIGNCENTER:
+                putBool(nWhich, nAlign == 1);
+                break;
+            case SID_GUIDE_ALIGNRIGHT:
+                putBool(nWhich, nAlign == 2);
+                break;
+            case SID_GUIDE_ALIGNJUSTIFY:
+                putBool(nWhich, nAlign == 3);
+                break;
+            case SID_GUIDE_BULLETLIST:
+                putBool(nWhich, eList == ListKind::Bullet);
+                break;
+            case SID_GUIDE_NUMBEREDLIST:
+                putBool(nWhich, eList == ListKind::Numbered);
+                break;
+            case SID_GUIDE_INCREASEINDENT:
+            case SID_GUIDE_DECREASEINDENT:
+            case SID_GUIDE_HORIZONTALRULE:
+            case SID_GUIDE_FIND:
+            case SID_GUIDE_FINDNEXT:
+            case SID_GUIDE_FINDPREVIOUS:
+            case SID_GUIDE_CHARACTER:
+            case SID_GUIDE_PARAGRAPH:
+            case SID_GUIDE_INSERTMENU:
+                if (!pEditor)
                     rSet.DisableItem(nWhich);
                 break;
             default:

@@ -152,6 +152,132 @@ SfxVoidItem GuideStatus SID_GUIDE_STATUS
     AutoUpdate = FALSE, FastCall = FALSE, ReadOnlyDoc = TRUE, Toggle = FALSE, Container = FALSE, RecordAbsolute = FALSE, RecordPerSet;
     AccelConfig = FALSE, MenuConfig = FALSE, ToolBoxConfig = FALSE, GroupId = SfxGroupId::Application;
 ]
+SfxVoidItem GuideStrikethrough SID_GUIDE_STRIKETHROUGH
+()
+[
+    AutoUpdate = FALSE, FastCall = FALSE, ReadOnlyDoc = TRUE, Toggle = FALSE, Container = FALSE, RecordAbsolute = FALSE, RecordPerSet;
+    AccelConfig = TRUE, MenuConfig = TRUE, ToolBoxConfig = TRUE, GroupId = SfxGroupId::Application;
+]
+SfxVoidItem GuideSuperscript SID_GUIDE_SUPERSCRIPT
+()
+[
+    AutoUpdate = FALSE, FastCall = FALSE, ReadOnlyDoc = TRUE, Toggle = FALSE, Container = FALSE, RecordAbsolute = FALSE, RecordPerSet;
+    AccelConfig = TRUE, MenuConfig = TRUE, ToolBoxConfig = TRUE, GroupId = SfxGroupId::Application;
+]
+SfxVoidItem GuideSubscript SID_GUIDE_SUBSCRIPT
+()
+[
+    AutoUpdate = FALSE, FastCall = FALSE, ReadOnlyDoc = TRUE, Toggle = FALSE, Container = FALSE, RecordAbsolute = FALSE, RecordPerSet;
+    AccelConfig = TRUE, MenuConfig = TRUE, ToolBoxConfig = TRUE, GroupId = SfxGroupId::Application;
+]
+SfxVoidItem GuideHeading3 SID_GUIDE_HEADING3
+()
+[
+    AutoUpdate = FALSE, FastCall = FALSE, ReadOnlyDoc = TRUE, Toggle = FALSE, Container = FALSE, RecordAbsolute = FALSE, RecordPerSet;
+    AccelConfig = TRUE, MenuConfig = TRUE, ToolBoxConfig = TRUE, GroupId = SfxGroupId::Application;
+]
+SfxVoidItem GuideQuote SID_GUIDE_QUOTE
+()
+[
+    AutoUpdate = FALSE, FastCall = FALSE, ReadOnlyDoc = TRUE, Toggle = FALSE, Container = FALSE, RecordAbsolute = FALSE, RecordPerSet;
+    AccelConfig = TRUE, MenuConfig = TRUE, ToolBoxConfig = TRUE, GroupId = SfxGroupId::Application;
+]
+SfxVoidItem GuideCode SID_GUIDE_CODE
+()
+[
+    AutoUpdate = FALSE, FastCall = FALSE, ReadOnlyDoc = TRUE, Toggle = FALSE, Container = FALSE, RecordAbsolute = FALSE, RecordPerSet;
+    AccelConfig = TRUE, MenuConfig = TRUE, ToolBoxConfig = TRUE, GroupId = SfxGroupId::Application;
+]
+SfxVoidItem GuideAlignLeft SID_GUIDE_ALIGNLEFT
+()
+[
+    AutoUpdate = FALSE, FastCall = FALSE, ReadOnlyDoc = TRUE, Toggle = FALSE, Container = FALSE, RecordAbsolute = FALSE, RecordPerSet;
+    AccelConfig = TRUE, MenuConfig = TRUE, ToolBoxConfig = TRUE, GroupId = SfxGroupId::Application;
+]
+SfxVoidItem GuideAlignCenter SID_GUIDE_ALIGNCENTER
+()
+[
+    AutoUpdate = FALSE, FastCall = FALSE, ReadOnlyDoc = TRUE, Toggle = FALSE, Container = FALSE, RecordAbsolute = FALSE, RecordPerSet;
+    AccelConfig = TRUE, MenuConfig = TRUE, ToolBoxConfig = TRUE, GroupId = SfxGroupId::Application;
+]
+SfxVoidItem GuideAlignRight SID_GUIDE_ALIGNRIGHT
+()
+[
+    AutoUpdate = FALSE, FastCall = FALSE, ReadOnlyDoc = TRUE, Toggle = FALSE, Container = FALSE, RecordAbsolute = FALSE, RecordPerSet;
+    AccelConfig = TRUE, MenuConfig = TRUE, ToolBoxConfig = TRUE, GroupId = SfxGroupId::Application;
+]
+SfxVoidItem GuideAlignJustify SID_GUIDE_ALIGNJUSTIFY
+()
+[
+    AutoUpdate = FALSE, FastCall = FALSE, ReadOnlyDoc = TRUE, Toggle = FALSE, Container = FALSE, RecordAbsolute = FALSE, RecordPerSet;
+    AccelConfig = TRUE, MenuConfig = TRUE, ToolBoxConfig = TRUE, GroupId = SfxGroupId::Application;
+]
+SfxVoidItem GuideIncreaseIndent SID_GUIDE_INCREASEINDENT
+()
+[
+    AutoUpdate = FALSE, FastCall = FALSE, ReadOnlyDoc = TRUE, Toggle = FALSE, Container = FALSE, RecordAbsolute = FALSE, RecordPerSet;
+    AccelConfig = TRUE, MenuConfig = TRUE, ToolBoxConfig = TRUE, GroupId = SfxGroupId::Application;
+]
+SfxVoidItem GuideDecreaseIndent SID_GUIDE_DECREASEINDENT
+()
+[
+    AutoUpdate = FALSE, FastCall = FALSE, ReadOnlyDoc = TRUE, Toggle = FALSE, Container = FALSE, RecordAbsolute = FALSE, RecordPerSet;
+    AccelConfig = TRUE, MenuConfig = TRUE, ToolBoxConfig = TRUE, GroupId = SfxGroupId::Application;
+]
+SfxVoidItem GuideBulletList SID_GUIDE_BULLETLIST
+()
+[
+    AutoUpdate = FALSE, FastCall = FALSE, ReadOnlyDoc = TRUE, Toggle = FALSE, Container = FALSE, RecordAbsolute = FALSE, RecordPerSet;
+    AccelConfig = TRUE, MenuConfig = TRUE, ToolBoxConfig = TRUE, GroupId = SfxGroupId::Application;
+]
+SfxVoidItem GuideNumberedList SID_GUIDE_NUMBEREDLIST
+()
+[
+    AutoUpdate = FALSE, FastCall = FALSE, ReadOnlyDoc = TRUE, Toggle = FALSE, Container = FALSE, RecordAbsolute = FALSE, RecordPerSet;
+    AccelConfig = TRUE, MenuConfig = TRUE, ToolBoxConfig = TRUE, GroupId = SfxGroupId::Application;
+]
+SfxVoidItem GuideHorizontalRule SID_GUIDE_HORIZONTALRULE
+()
+[
+    AutoUpdate = FALSE, FastCall = FALSE, ReadOnlyDoc = TRUE, Toggle = FALSE, Container = FALSE, RecordAbsolute = FALSE, RecordPerSet;
+    AccelConfig = TRUE, MenuConfig = TRUE, ToolBoxConfig = TRUE, GroupId = SfxGroupId::Application;
+]
+SfxVoidItem GuideFind SID_GUIDE_FIND
+()
+[
+    AutoUpdate = FALSE, FastCall = FALSE, ReadOnlyDoc = TRUE, Toggle = FALSE, Container = FALSE, RecordAbsolute = FALSE, RecordPerSet;
+    AccelConfig = TRUE, MenuConfig = TRUE, ToolBoxConfig = TRUE, GroupId = SfxGroupId::Application;
+]
+SfxVoidItem GuideFindNext SID_GUIDE_FINDNEXT
+()
+[
+    AutoUpdate = FALSE, FastCall = FALSE, ReadOnlyDoc = TRUE, Toggle = FALSE, Container = FALSE, RecordAbsolute = FALSE, RecordPerSet;
+    AccelConfig = TRUE, MenuConfig = TRUE, ToolBoxConfig = TRUE, GroupId = SfxGroupId::Application;
+]
+SfxVoidItem GuideFindPrevious SID_GUIDE_FINDPREVIOUS
+()
+[
+    AutoUpdate = FALSE, FastCall = FALSE, ReadOnlyDoc = TRUE, Toggle = FALSE, Container = FALSE, RecordAbsolute = FALSE, RecordPerSet;
+    AccelConfig = TRUE, MenuConfig = TRUE, ToolBoxConfig = TRUE, GroupId = SfxGroupId::Application;
+]
+SfxVoidItem GuideCharacter SID_GUIDE_CHARACTER
+()
+[
+    AutoUpdate = FALSE, FastCall = FALSE, ReadOnlyDoc = TRUE, Toggle = FALSE, Container = FALSE, RecordAbsolute = FALSE, RecordPerSet;
+    AccelConfig = TRUE, MenuConfig = TRUE, ToolBoxConfig = TRUE, GroupId = SfxGroupId::Application;
+]
+SfxVoidItem GuideParagraph SID_GUIDE_PARAGRAPH
+()
+[
+    AutoUpdate = FALSE, FastCall = FALSE, ReadOnlyDoc = TRUE, Toggle = FALSE, Container = FALSE, RecordAbsolute = FALSE, RecordPerSet;
+    AccelConfig = TRUE, MenuConfig = TRUE, ToolBoxConfig = TRUE, GroupId = SfxGroupId::Application;
+]
+SfxVoidItem GuideInsertMenu SID_GUIDE_INSERTMENU
+()
+[
+    AutoUpdate = FALSE, FastCall = FALSE, ReadOnlyDoc = TRUE, Toggle = FALSE, Container = FALSE, RecordAbsolute = FALSE, RecordPerSet;
+    AccelConfig = FALSE, MenuConfig = TRUE, ToolBoxConfig = FALSE, GroupId = SfxGroupId::View;
+]
 SfxVoidItem GuideTopicMenu SID_GUIDE_TOPICMENU
 ()
 [
@@ -189,9 +315,30 @@ shell guide_Shell
     SID_GUIDE_BOLD [ ExecMethod = Execute; StateMethod = GetState; ]
     SID_GUIDE_ITALIC [ ExecMethod = Execute; StateMethod = GetState; ]
     SID_GUIDE_UNDERLINE [ ExecMethod = Execute; StateMethod = GetState; ]
-    SID_GUIDE_NORMAL [ ExecMethod = Execute; ]
-    SID_GUIDE_HEADING1 [ ExecMethod = Execute; ]
-    SID_GUIDE_HEADING2 [ ExecMethod = Execute; ]
+    SID_GUIDE_STRIKETHROUGH [ ExecMethod = Execute; StateMethod = GetState; ]
+    SID_GUIDE_SUPERSCRIPT [ ExecMethod = Execute; StateMethod = GetState; ]
+    SID_GUIDE_SUBSCRIPT [ ExecMethod = Execute; StateMethod = GetState; ]
+    SID_GUIDE_NORMAL [ ExecMethod = Execute; StateMethod = GetState; ]
+    SID_GUIDE_HEADING1 [ ExecMethod = Execute; StateMethod = GetState; ]
+    SID_GUIDE_HEADING2 [ ExecMethod = Execute; StateMethod = GetState; ]
+    SID_GUIDE_HEADING3 [ ExecMethod = Execute; StateMethod = GetState; ]
+    SID_GUIDE_QUOTE [ ExecMethod = Execute; StateMethod = GetState; ]
+    SID_GUIDE_CODE [ ExecMethod = Execute; StateMethod = GetState; ]
+    SID_GUIDE_ALIGNLEFT [ ExecMethod = Execute; StateMethod = GetState; ]
+    SID_GUIDE_ALIGNCENTER [ ExecMethod = Execute; StateMethod = GetState; ]
+    SID_GUIDE_ALIGNRIGHT [ ExecMethod = Execute; StateMethod = GetState; ]
+    SID_GUIDE_ALIGNJUSTIFY [ ExecMethod = Execute; StateMethod = GetState; ]
+    SID_GUIDE_INCREASEINDENT [ ExecMethod = Execute; StateMethod = GetState; ]
+    SID_GUIDE_DECREASEINDENT [ ExecMethod = Execute; StateMethod = GetState; ]
+    SID_GUIDE_BULLETLIST [ ExecMethod = Execute; StateMethod = GetState; ]
+    SID_GUIDE_NUMBEREDLIST [ ExecMethod = Execute; StateMethod = GetState; ]
+    SID_GUIDE_HORIZONTALRULE [ ExecMethod = Execute; StateMethod = GetState; ]
+    SID_GUIDE_FIND [ ExecMethod = Execute; StateMethod = GetState; ]
+    SID_GUIDE_FINDNEXT [ ExecMethod = Execute; StateMethod = GetState; ]
+    SID_GUIDE_FINDPREVIOUS [ ExecMethod = Execute; StateMethod = GetState; ]
+    SID_GUIDE_CHARACTER [ ExecMethod = Execute; StateMethod = GetState; ]
+    SID_GUIDE_PARAGRAPH [ ExecMethod = Execute; StateMethod = GetState; ]
+    SID_GUIDE_INSERTMENU [ StateMethod = GetState; ]
     SID_GUIDE_UNDO [ ExecMethod = Execute; ]
     SID_GUIDE_REDO [ ExecMethod = Execute; ]
     SID_GUIDE_CUT [ ExecMethod = Execute; ]

@@ -1,0 +1,467 @@
+/* -*- Mode: C++; tab-width: 4; indent-tabs-mode: nil; c-basic-offset: 4 -*- */
+/*
+ * This file is part of the LibreStudio project.
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/.
+ */
+
+#include "guidedialogs.hxx"
+
+#include "guideeditor.hxx"
+#include "guidepanel.hxx"
+
+#include <rtl/ustrbuf.hxx>
+#include <vcl/ColorDialog.hxx>
+#include <vcl/svapp.hxx>
+#include <vcl/vclenum.hxx>
+#include <vcl/weld/Builder.hxx>
+#include <vcl/weld/Button.hxx>
+#include <vcl/weld/CheckButton.hxx>
+#include <vcl/weld/ComboBox.hxx>
+#include <vcl/weld/Dialog.hxx>
+#include <vcl/weld/Label.hxx>
+#include <vcl/weld/SpinButton.hxx>
+#include <vcl/weld/Window.hxx>
+
+#include <algorithm>
+#include <memory>
+#include <optional>
+
+namespace guide
+{
+namespace
+{
+OUString ColorLabel(const Color& rColor)
+{
+    if (rColor == COL_AUTO)
+        return u"Automatic"_ustr;
+    static const char aDigits[] = "0123456789ABCDEF";
+    OUStringBuffer aOut(u"#");
+    auto addByte = [&](sal_uInt8 nValue)
+    {
+        aOut.append(static_cast<sal_Unicode>(aDigits[nValue >> 4]));
+        aOut.append(static_cast<sal_Unicode>(aDigits[nValue & 0x0f]));
+    };
+    addByte(rColor.GetRed());
+    addByte(rColor.GetGreen());
+    addByte(rColor.GetBlue());
+    return aOut.makeStringAndClear();
+}
+
+class CharacterDialog
+{
+public:
+    CharacterDialog(weld::Window* pParent, GuideEditView& rEditor)
+        : m_xBuilder(Application::CreateBuilder(pParent, u"guide/ui/characterdialog.ui"_ustr))
+        , m_xDialog(m_xBuilder->weld_dialog(u"CharacterDialog"_ustr))
+        , m_xFontFamily(m_xBuilder->weld_combo_box(u"fontfamily"_ustr))
+        , m_xFontSize(m_xBuilder->weld_spin_button(u"fontsize"_ustr))
+        , m_xBold(m_xBuilder->weld_check_button(u"bold"_ustr))
+        , m_xItalic(m_xBuilder->weld_check_button(u"italic"_ustr))
+        , m_xUnderline(m_xBuilder->weld_check_button(u"underline"_ustr))
+        , m_xStrikeout(m_xBuilder->weld_check_button(u"strikeout"_ustr))
+        , m_xPosition(m_xBuilder->weld_combo_box(u"position"_ustr))
+        , m_xTextColorButton(m_xBuilder->weld_button(u"textcolor"_ustr))
+        , m_xTextColorValue(m_xBuilder->weld_label(u"textcolorvalue"_ustr))
+        , m_xTextDefault(m_xBuilder->weld_button(u"textdefault"_ustr))
+        , m_xBgColorButton(m_xBuilder->weld_button(u"bgcolor"_ustr))
+        , m_xBgColorValue(m_xBuilder->weld_label(u"bgcolorvalue"_ustr))
+        , m_xBgDefault(m_xBuilder->weld_button(u"bgdefault"_ustr))
+    {
+        const CharacterFormat aFormat = rEditor.CurrentCharacterFormat();
+        static const char* const aFonts[] = {
+            "Liberation Sans", "Liberation Serif", "Liberation Mono",
+            "DejaVu Sans",     "DejaVu Serif",     "DejaVu Sans Mono",
+            "Noto Sans",       "Noto Serif",       "FreeSans",
+            "FreeSerif",       "FreeMono",         "Arial",
+            "Times New Roman", "Courier New",
+        };
+        for (const char* pFont : aFonts)
+            m_xFontFamily->append_text(OUString::createFromAscii(pFont));
+        if (!aFormat.sFontFamily.isEmpty()
+            && m_xFontFamily->find_text(aFormat.sFontFamily) < 0)
+            m_xFontFamily->append_text(aFormat.sFontFamily);
+        m_xFontFamily->set_entry_text(aFormat.sFontFamily);
+        m_xFontSize->set_digits(0);
+        m_xFontSize->set_range(4, 144);
+        m_xFontSize->set_value(std::clamp<sal_Int32>(aFormat.nFontSizePt, 4, 144));
+        m_xBold->set_active(aFormat.bBold);
+        m_xItalic->set_active(aFormat.bItalic);
+        m_xUnderline->set_active(aFormat.bUnderline);
+        m_xStrikeout->set_active(aFormat.bStrikeout);
+        m_xPosition->append_text(u"Normal"_ustr);
+        m_xPosition->append_text(u"Superscript"_ustr);
+        m_xPosition->append_text(u"Subscript"_ustr);
+        m_xPosition->set_active(std::clamp(aFormat.nEscapement, 0, 2));
+        m_aTextColor = aFormat.nTextColor;
+        m_aBackgroundColor = aFormat.nBackgroundColor;
+        UpdateColorLabels();
+        m_xTextColorButton->connect_clicked(LINK(this, CharacterDialog, TextColorHdl));
+        m_xTextDefault->connect_clicked(LINK(this, CharacterDialog, TextDefaultHdl));
+        m_xBgColorButton->connect_clicked(LINK(this, CharacterDialog, BgColorHdl));
+        m_xBgDefault->connect_clicked(LINK(this, CharacterDialog, BgDefaultHdl));
+    }
+
+    int Run() { return m_xDialog->run(); }
+
+    CharacterFormat GetFormat() const
+    {
+        CharacterFormat aFormat;
+        aFormat.sFontFamily = m_xFontFamily->get_active_text().trim();
+        aFormat.nFontSizePt = static_cast<sal_Int32>(m_xFontSize->get_value());
+        aFormat.bBold = m_xBold->get_active();
+        aFormat.bItalic = m_xItalic->get_active();
+        aFormat.bUnderline = m_xUnderline->get_active();
+        aFormat.bStrikeout = m_xStrikeout->get_active();
+        aFormat.nEscapement = std::clamp(m_xPosition->get_active(), 0, 2);
+        aFormat.nTextColor = m_aTextColor;
+        aFormat.nBackgroundColor = m_aBackgroundColor;
+        return aFormat;
+    }
+
+private:
+    void UpdateColorLabels()
+    {
+        m_xTextColorValue->set_label(ColorLabel(m_aTextColor));
+        m_xBgColorValue->set_label(m_aBackgroundColor == COL_AUTO ? u"None"_ustr
+                                                                  : ColorLabel(m_aBackgroundColor));
+    }
+
+    DECL_LINK(TextColorHdl, weld::Button&, void);
+    DECL_LINK(TextDefaultHdl, weld::Button&, void);
+    DECL_LINK(BgColorHdl, weld::Button&, void);
+    DECL_LINK(BgDefaultHdl, weld::Button&, void);
+
+    std::unique_ptr<weld::Builder> m_xBuilder;
+    std::unique_ptr<weld::Dialog> m_xDialog;
+    std::unique_ptr<weld::ComboBox> m_xFontFamily;
+    std::unique_ptr<weld::SpinButton> m_xFontSize;
+    std::unique_ptr<weld::CheckButton> m_xBold;
+    std::unique_ptr<weld::CheckButton> m_xItalic;
+    std::unique_ptr<weld::CheckButton> m_xUnderline;
+    std::unique_ptr<weld::CheckButton> m_xStrikeout;
+    std::unique_ptr<weld::ComboBox> m_xPosition;
+    std::unique_ptr<weld::Button> m_xTextColorButton;
+    std::unique_ptr<weld::Label> m_xTextColorValue;
+    std::unique_ptr<weld::Button> m_xTextDefault;
+    std::unique_ptr<weld::Button> m_xBgColorButton;
+    std::unique_ptr<weld::Label> m_xBgColorValue;
+    std::unique_ptr<weld::Button> m_xBgDefault;
+    Color m_aTextColor = COL_AUTO;
+    Color m_aBackgroundColor = COL_AUTO;
+};
+
+IMPL_LINK(CharacterDialog, TextColorHdl, weld::Button&, rButton, void)
+{
+    (void)rButton;
+    ColorDialog aDialog(m_xDialog.get());
+    aDialog.SetColor(m_aTextColor == COL_AUTO ? Color(COL_BLACK) : m_aTextColor);
+    if (aDialog.Execute() == RET_OK)
+    {
+        m_aTextColor = aDialog.GetColor();
+        UpdateColorLabels();
+    }
+}
+
+IMPL_LINK(CharacterDialog, TextDefaultHdl, weld::Button&, rButton, void)
+{
+    (void)rButton;
+    m_aTextColor = COL_AUTO;
+    UpdateColorLabels();
+}
+
+IMPL_LINK(CharacterDialog, BgColorHdl, weld::Button&, rButton, void)
+{
+    (void)rButton;
+    ColorDialog aDialog(m_xDialog.get());
+    aDialog.SetColor(m_aBackgroundColor == COL_AUTO ? Color(COL_WHITE) : m_aBackgroundColor);
+    if (aDialog.Execute() == RET_OK)
+    {
+        m_aBackgroundColor = aDialog.GetColor();
+        UpdateColorLabels();
+    }
+}
+
+IMPL_LINK(CharacterDialog, BgDefaultHdl, weld::Button&, rButton, void)
+{
+    (void)rButton;
+    m_aBackgroundColor = COL_AUTO;
+    UpdateColorLabels();
+}
+
+class ParagraphDialog
+{
+public:
+    ParagraphDialog(weld::Window* pParent, GuideEditView& rEditor)
+        : m_xBuilder(Application::CreateBuilder(pParent, u"guide/ui/paragraphdialog.ui"_ustr))
+        , m_xDialog(m_xBuilder->weld_dialog(u"ParagraphDialog"_ustr))
+        , m_xAlign(m_xBuilder->weld_combo_box(u"align"_ustr))
+        , m_xLeft(m_xBuilder->weld_spin_button(u"leftindent"_ustr))
+        , m_xRight(m_xBuilder->weld_spin_button(u"rightindent"_ustr))
+        , m_xFirstLine(m_xBuilder->weld_spin_button(u"firstline"_ustr))
+        , m_xAbove(m_xBuilder->weld_spin_button(u"above"_ustr))
+        , m_xBelow(m_xBuilder->weld_spin_button(u"below"_ustr))
+        , m_xLineSpacing(m_xBuilder->weld_spin_button(u"linespacing"_ustr))
+    {
+        const ParagraphFormat aFormat = rEditor.CurrentParagraphFormat();
+        m_xAlign->append_text(u"Left"_ustr);
+        m_xAlign->append_text(u"Center"_ustr);
+        m_xAlign->append_text(u"Right"_ustr);
+        m_xAlign->append_text(u"Justified"_ustr);
+        m_xAlign->set_active(std::clamp(aFormat.nAlign, 0, 3));
+        ConfigureSpin(*m_xLeft, 0, 500, std::clamp(aFormat.nLeftIndentPt, 0, 500));
+        ConfigureSpin(*m_xRight, 0, 500, std::clamp(aFormat.nRightIndentPt, 0, 500));
+        ConfigureSpin(*m_xFirstLine, -200, 500, std::clamp(aFormat.nFirstLineIndentPt, -200, 500));
+        ConfigureSpin(*m_xAbove, 0, 200, std::clamp(aFormat.nSpaceAbovePt, 0, 200));
+        ConfigureSpin(*m_xBelow, 0, 200, std::clamp(aFormat.nSpaceBelowPt, 0, 200));
+        ConfigureSpin(*m_xLineSpacing, 50, 300, std::clamp(aFormat.nLineSpacingPct, 50, 300));
+    }
+
+    int Run() { return m_xDialog->run(); }
+
+    ParagraphFormat GetFormat() const
+    {
+        ParagraphFormat aFormat;
+        aFormat.nAlign = std::clamp(m_xAlign->get_active(), 0, 3);
+        aFormat.nLeftIndentPt = static_cast<int>(m_xLeft->get_value());
+        aFormat.nRightIndentPt = static_cast<int>(m_xRight->get_value());
+        aFormat.nFirstLineIndentPt = static_cast<int>(m_xFirstLine->get_value());
+        aFormat.nSpaceAbovePt = static_cast<int>(m_xAbove->get_value());
+        aFormat.nSpaceBelowPt = static_cast<int>(m_xBelow->get_value());
+        aFormat.nLineSpacingPct = static_cast<int>(m_xLineSpacing->get_value());
+        return aFormat;
+    }
+
+private:
+    static void ConfigureSpin(weld::SpinButton& rSpin, sal_Int64 nMin, sal_Int64 nMax,
+                              sal_Int64 nValue)
+    {
+        rSpin.set_digits(0);
+        rSpin.set_range(nMin, nMax);
+        rSpin.set_value(nValue);
+    }
+
+    std::unique_ptr<weld::Builder> m_xBuilder;
+    std::unique_ptr<weld::Dialog> m_xDialog;
+    std::unique_ptr<weld::ComboBox> m_xAlign;
+    std::unique_ptr<weld::SpinButton> m_xLeft;
+    std::unique_ptr<weld::SpinButton> m_xRight;
+    std::unique_ptr<weld::SpinButton> m_xFirstLine;
+    std::unique_ptr<weld::SpinButton> m_xAbove;
+    std::unique_ptr<weld::SpinButton> m_xBelow;
+    std::unique_ptr<weld::SpinButton> m_xLineSpacing;
+};
+
+class FindDialog
+{
+public:
+    FindDialog(weld::Window* pParent, GuidePanel& rPanel, bool bReplace)
+        : m_xBuilder(Application::CreateBuilder(pParent, u"guide/ui/finddialog.ui"_ustr))
+        , m_xDialog(m_xBuilder->weld_dialog(u"FindDialog"_ustr))
+        , m_xFindWhat(m_xBuilder->weld_combo_box(u"findwhat"_ustr))
+        , m_xReplaceWith(m_xBuilder->weld_combo_box(u"replacewith"_ustr))
+        , m_xMatchCase(m_xBuilder->weld_check_button(u"matchcase"_ustr))
+        , m_xWholeWord(m_xBuilder->weld_check_button(u"wholeword"_ustr))
+        , m_xFindNext(m_xBuilder->weld_button(u"findnext"_ustr))
+        , m_xFindPrevious(m_xBuilder->weld_button(u"findprevious"_ustr))
+        , m_xReplaceOne(m_xBuilder->weld_button(u"replaceone"_ustr))
+        , m_xReplaceAll(m_xBuilder->weld_button(u"replaceall"_ustr))
+        , m_xClose(m_xBuilder->weld_button(u"close"_ustr))
+        , m_xStatus(m_xBuilder->weld_label(u"status"_ustr))
+        , m_rPanel(rPanel)
+    {
+        FindDialogState& rState = m_rPanel.FindState();
+        const OUString aSelected = m_rPanel.SelectedText();
+        if (!aSelected.isEmpty() && aSelected.indexOf(u'\n') < 0
+            && aSelected.indexOf(u'\r') < 0)
+            rState.aFindWhat = aSelected;
+        m_xFindWhat->set_entry_text(rState.aFindWhat);
+        m_xReplaceWith->set_entry_text(rState.aReplaceWith);
+        m_xMatchCase->set_active(rState.bMatchCase);
+        m_xWholeWord->set_active(rState.bWholeWords);
+        m_xFindNext->connect_clicked(LINK(this, FindDialog, ButtonHdl));
+        m_xFindPrevious->connect_clicked(LINK(this, FindDialog, ButtonHdl));
+        m_xReplaceOne->connect_clicked(LINK(this, FindDialog, ButtonHdl));
+        m_xReplaceAll->connect_clicked(LINK(this, FindDialog, ButtonHdl));
+        m_xClose->connect_clicked(LINK(this, FindDialog, ButtonHdl));
+        m_xFindWhat->connect_entry_activate(LINK(this, FindDialog, FindActivateHdl));
+        m_xReplaceWith->connect_entry_activate(LINK(this, FindDialog, ReplaceActivateHdl));
+        if (bReplace && !rState.aFindWhat.isEmpty())
+            m_xReplaceWith->grab_focus();
+        else
+        {
+            m_xFindWhat->grab_focus();
+            m_xFindWhat->select_entry_region(0, -1);
+        }
+    }
+
+    int Run()
+    {
+        const int nRet = m_xDialog->run();
+        SyncState();
+        return nRet;
+    }
+
+private:
+    void SyncState()
+    {
+        FindDialogState& rState = m_rPanel.FindState();
+        rState.aFindWhat = m_xFindWhat->get_active_text();
+        rState.aReplaceWith = m_xReplaceWith->get_active_text();
+        rState.bMatchCase = m_xMatchCase->get_active();
+        rState.bWholeWords = m_xWholeWord->get_active();
+    }
+
+    FindOptions Options() const
+    {
+        FindOptions aOptions;
+        aOptions.bMatchCase = m_xMatchCase->get_active();
+        aOptions.bWholeWords = m_xWholeWord->get_active();
+        return aOptions;
+    }
+
+    void Say(const OUString& rText) { m_xStatus->set_label(rText); }
+
+    void Find(bool bBackward)
+    {
+        SyncState();
+        if (m_rPanel.FindState().aFindWhat.isEmpty())
+        {
+            Say(u"Type what to find."_ustr);
+            return;
+        }
+        if (m_rPanel.FindNext(bBackward))
+            Say(OUString());
+        else
+            Say(u"No matches found."_ustr);
+    }
+
+    void ReplaceOne()
+    {
+        SyncState();
+        FindDialogState& rState = m_rPanel.FindState();
+        if (rState.aFindWhat.isEmpty())
+        {
+            Say(u"Type what to find."_ustr);
+            return;
+        }
+        GuideEditView& rEditor = m_rPanel.Editor();
+        const FindOptions aOptions = Options();
+        if (rEditor.SelectionMatches(rState.aFindWhat, aOptions))
+        {
+            rEditor.ReplaceSelection(rState.aReplaceWith);
+            m_rPanel.FindNext(false);
+            Say(u"Replaced 1 occurrence."_ustr);
+        }
+        else if (m_rPanel.FindNext(false))
+            Say(u"Found the next match. Press Replace again to replace it."_ustr);
+        else
+            Say(u"No matches found."_ustr);
+    }
+
+    void ReplaceEverywhere()
+    {
+        SyncState();
+        FindDialogState& rState = m_rPanel.FindState();
+        if (rState.aFindWhat.isEmpty())
+        {
+            Say(u"Type what to find."_ustr);
+            return;
+        }
+        const int nCount = m_rPanel.Editor().ReplaceAll(rState.aFindWhat, rState.aReplaceWith,
+                                                       Options());
+        if (nCount == 0)
+            Say(u"No matches found."_ustr);
+        else if (nCount == 1)
+            Say(u"Replaced 1 occurrence."_ustr);
+        else
+            Say(u"Replaced "_ustr + OUString::number(nCount) + u" occurrences."_ustr);
+    }
+
+    DECL_LINK(ButtonHdl, weld::Button&, void);
+    DECL_LINK(FindActivateHdl, weld::ComboBox&, bool);
+    DECL_LINK(ReplaceActivateHdl, weld::ComboBox&, bool);
+
+    std::unique_ptr<weld::Builder> m_xBuilder;
+    std::unique_ptr<weld::Dialog> m_xDialog;
+    std::unique_ptr<weld::ComboBox> m_xFindWhat;
+    std::unique_ptr<weld::ComboBox> m_xReplaceWith;
+    std::unique_ptr<weld::CheckButton> m_xMatchCase;
+    std::unique_ptr<weld::CheckButton> m_xWholeWord;
+    std::unique_ptr<weld::Button> m_xFindNext;
+    std::unique_ptr<weld::Button> m_xFindPrevious;
+    std::unique_ptr<weld::Button> m_xReplaceOne;
+    std::unique_ptr<weld::Button> m_xReplaceAll;
+    std::unique_ptr<weld::Button> m_xClose;
+    std::unique_ptr<weld::Label> m_xStatus;
+    GuidePanel& m_rPanel;
+};
+
+IMPL_LINK(FindDialog, ButtonHdl, weld::Button&, rButton, void)
+{
+    if (&rButton == m_xFindNext.get())
+        Find(false);
+    else if (&rButton == m_xFindPrevious.get())
+        Find(true);
+    else if (&rButton == m_xReplaceOne.get())
+        ReplaceOne();
+    else if (&rButton == m_xReplaceAll.get())
+        ReplaceEverywhere();
+    else if (&rButton == m_xClose.get())
+        m_xDialog->response(RET_CANCEL);
+}
+
+IMPL_LINK_NOARG(FindDialog, FindActivateHdl, weld::ComboBox&, bool)
+{
+    Find(false);
+    return true;
+}
+
+IMPL_LINK_NOARG(FindDialog, ReplaceActivateHdl, weld::ComboBox&, bool)
+{
+    ReplaceOne();
+    return true;
+}
+}
+
+void RunCharacterDialog(weld::Window* pParent, GuidePanel& rPanel)
+{
+    std::optional<CharacterFormat> aFormat;
+    {
+        CharacterDialog aDialog(pParent, rPanel.Editor());
+        if (aDialog.Run() == RET_OK)
+        {
+            aFormat = aDialog.GetFormat();
+        }
+    }
+    if (aFormat)
+        rPanel.Editor().ApplyCharacterFormat(*aFormat);
+    rPanel.FocusEditor();
+}
+
+void RunParagraphDialog(weld::Window* pParent, GuidePanel& rPanel)
+{
+    std::optional<ParagraphFormat> aFormat;
+    {
+        ParagraphDialog aDialog(pParent, rPanel.Editor());
+        if (aDialog.Run() == RET_OK)
+            aFormat = aDialog.GetFormat();
+    }
+    if (aFormat)
+        rPanel.Editor().ApplyParagraphFormat(*aFormat);
+    rPanel.FocusEditor();
+}
+
+void RunFindDialog(weld::Window* pParent, GuidePanel& rPanel, bool bReplace)
+{
+    {
+        FindDialog aDialog(pParent, rPanel, bReplace);
+        aDialog.Run();
+    }
+    rPanel.FocusEditor();
+}
+}
+
+/* vim:set shiftwidth=4 softtabstop=4 expandtab: */

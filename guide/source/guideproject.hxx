@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include "guidetypes.hxx"
+
 #include <rtl/ustring.hxx>
 
 #include <vector>
@@ -21,6 +23,7 @@ struct GuideTopic
     OUString aTitle;
     OUString aParent;
     OUString aContent;
+    std::vector<ParagraphMeta> aParagraphs;
 };
 
 class GuideProject

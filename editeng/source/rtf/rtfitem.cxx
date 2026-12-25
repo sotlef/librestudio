@@ -914,6 +914,13 @@ ATTR_SETOVERLINE:
                     pSet->Put(SvxColorItem(GetColor(sal_uInt16(nTokenValue)), wid));
                 }
                 break;
+
+            case RTF_HIGHLIGHT:
+                if (const sal_uInt16 wid = aPlainMap.data[SID_ATTR_CHAR_BACK_COLOR])
+                {
+                    pSet->Put(SvxColorItem(GetColor(sal_uInt16(nTokenValue)), wid));
+                }
+                break;
             //#i12501# While cb is clearly documented in the rtf spec, word
             //doesn't accept it at all
 #if 0

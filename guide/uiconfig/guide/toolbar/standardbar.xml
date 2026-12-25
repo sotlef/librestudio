@@ -19,10 +19,22 @@
     <toolbar:toolbaritem xlink:href=".uno:GuideBold"/>
     <toolbar:toolbaritem xlink:href=".uno:GuideItalic"/>
     <toolbar:toolbaritem xlink:href=".uno:GuideUnderline"/>
+    <toolbar:toolbaritem xlink:href=".uno:GuideStrikethrough"/>
     <toolbar:toolbarseparator/>
     <toolbar:toolbaritem xlink:href=".uno:GuideNormal"/>
     <toolbar:toolbaritem xlink:href=".uno:GuideHeading1"/>
     <toolbar:toolbaritem xlink:href=".uno:GuideHeading2"/>
+    <toolbar:toolbaritem xlink:href=".uno:GuideHeading3"/>
+    <toolbar:toolbarseparator/>
+    <toolbar:toolbaritem xlink:href=".uno:GuideAlignLeft"/>
+    <toolbar:toolbaritem xlink:href=".uno:GuideAlignCenter"/>
+    <toolbar:toolbaritem xlink:href=".uno:GuideAlignRight"/>
+    <toolbar:toolbaritem xlink:href=".uno:GuideAlignJustify"/>
+    <toolbar:toolbarseparator/>
+    <toolbar:toolbaritem xlink:href=".uno:GuideBulletList"/>
+    <toolbar:toolbaritem xlink:href=".uno:GuideNumberedList"/>
+    <toolbar:toolbaritem xlink:href=".uno:GuideIncreaseIndent"/>
+    <toolbar:toolbaritem xlink:href=".uno:GuideDecreaseIndent"/>
     <toolbar:toolbarseparator/>
     <toolbar:toolbaritem xlink:href=".uno:GuideExportHtml"/>
 </toolbar:toolbar>

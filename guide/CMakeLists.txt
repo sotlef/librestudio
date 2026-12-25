@@ -16,6 +16,7 @@ add_executable(guide
     "${CMAKE_SOURCE_DIR}/guide/source/guideviewshell.cxx"
     "${CMAKE_SOURCE_DIR}/guide/source/guidepanel.cxx"
     "${CMAKE_SOURCE_DIR}/guide/source/guideeditor.cxx"
+    "${CMAKE_SOURCE_DIR}/guide/source/guidedialogs.cxx"
     "${CMAKE_SOURCE_DIR}/guide/source/guideproject.cxx")
 
 target_compile_definitions(guide PRIVATE VCL_INTERNALS)
@@ -60,7 +61,10 @@ set(GUIDE_UICONFIG_TOOLBAR_FILES
 set(GUIDE_UICONFIG_STATUSBAR_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/statusbar/statusbar.xml")
 set(GUIDE_UI_FILES
-    "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/guidepanel.ui")
+    "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/guidepanel.ui"
+    "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/characterdialog.ui"
+    "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/paragraphdialog.ui"
+    "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/finddialog.ui")
 
 install(FILES ${GUIDE_UICONFIG_MENUBAR_FILES} DESTINATION share/config/soffice.cfg/modules/Guide/menubar)
 install(FILES ${GUIDE_UICONFIG_TOOLBAR_FILES} DESTINATION share/config/soffice.cfg/modules/Guide/toolbar)

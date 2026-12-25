@@ -50,6 +50,7 @@ private:
     void InitPanels();
     void SetStatusMessage(const OUString& rMessage);
     void StateChanged();
+    void InvalidateFormatState();
     void UpdateWindowTitle();
     bool AskSaveChanges(const OUString& rAction);
     bool DoSaveProject(bool bSaveAs);

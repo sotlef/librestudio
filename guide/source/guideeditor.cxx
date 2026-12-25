@@ -9,17 +9,37 @@
 
 #include "guideeditor.hxx"
 
+#include <com/sun/star/util/SearchAlgorithms2.hpp>
+#include <editeng/adjustitem.hxx>
+#include <editeng/colritem.hxx>
+#include <editeng/crossedoutitem.hxx>
 #include <editeng/eeitem.hxx>
+#include <editeng/escapementitem.hxx>
 #include <editeng/fhgtitem.hxx>
+#include <editeng/fontitem.hxx>
+#include <editeng/lrspitem.hxx>
+#include <editeng/lspcitem.hxx>
+#include <editeng/numitem.hxx>
 #include <editeng/postitem.hxx>
 #include <editeng/udlnitem.hxx>
+#include <editeng/ulspitem.hxx>
 #include <editeng/wghtitem.hxx>
+#include <i18nutil/searchopt.hxx>
+#include <i18nutil/transliteration.hxx>
 #include <svl/itemset.hxx>
+#include <svl/intitem.hxx>
+#include <unotools/textsearch.hxx>
 #include <rtl/ustrbuf.hxx>
 #include <tools/stream.hxx>
+#include <vcl/event.hxx>
+#include <vcl/keycod.hxx>
+#include <vcl/keycodes.hxx>
+#include <vcl/settings.hxx>
 #include <vcl/svapp.hxx>
 #include <vcl/weld/Builder.hxx>
 #include <vcl/weld/DrawingArea.hxx>
+
+#include <unicode/uchar.h>
 
 #include <algorithm>
 #include <vector>
@@ -28,7 +48,214 @@ namespace guide
 {
 namespace
 {
-OUString EscapeHtml(const OUString& rText)
+constexpr sal_Int32 PtToTwip(sal_Int32 nPt) { return nPt * 20; }
+
+sal_Int32 TwipToPt(sal_Int32 nTwip)
+{
+    if (nTwip >= 0)
+        return (nTwip + 10) / 20;
+    return (nTwip - 10) / 20;
+}
+
+constexpr sal_Int32 ListIndentTwip(sal_Int16 nLevel)
+{
+    return 720 + std::max<sal_Int32>(0, nLevel) * 360;
+}
+
+OUString HorizontalRuleText()
+{
+    OUStringBuffer aBuf;
+    for (int i = 0; i < 40; ++i)
+        aBuf.append(sal_Unicode(0x2500));
+    return aBuf.makeStringAndClear();
+}
+
+bool IsHorizontalRuleText(const OUString& rText)
+{
+    if (rText.getLength() < 4)
+        return false;
+    for (sal_Int32 i = 0; i < rText.getLength(); ++i)
+        if (rText[i] != 0x2500)
+            return false;
+    return true;
+}
+
+bool IsMonospaceFamily(const OUString& rFamily)
+{
+    const OUString aLower = rFamily.toAsciiLowerCase();
+    return aLower.indexOf(u"mono") >= 0 || aLower.indexOf(u"courier") >= 0
+           || aLower.indexOf(u"consol") >= 0 || aLower.indexOf(u"menlo") >= 0;
+}
+
+SvxFontItem DefaultFontItem(EditEngine& rEngine, sal_uInt16 nWhich)
+{
+    SfxItemPool* pPool = rEngine.GetItemPool();
+    return SvxFontItem(static_cast<const SvxFontItem&>(pPool->GetUserOrPoolDefaultItem(nWhich)));
+}
+
+sal_UCS4 BulletCodePoint(sal_Int16 nLevel)
+{
+    switch (nLevel % 3)
+    {
+        case 1:
+            return 0x25E6;
+        case 2:
+            return 0x25AA;
+        default:
+            return 0x2022;
+    }
+}
+
+SvxNumRule MakeListRule(ListKind eKind)
+{
+    SvxNumRule aRule(SvxNumRuleFlags::BULLET_REL_SIZE | SvxNumRuleFlags::BULLET_COLOR
+                         | SvxNumRuleFlags::CONTINUOUS,
+                     10, false, SvxNumRuleType::NUMBERING,
+                     SvxNumberFormat::LABEL_WIDTH_AND_POSITION);
+    for (sal_uInt16 i = 0; i < 10; ++i)
+    {
+        if (eKind == ListKind::Bullet)
+        {
+            SvxNumberFormat aFmt(SVX_NUM_CHAR_SPECIAL);
+            aFmt.SetBulletChar(BulletCodePoint(static_cast<sal_Int16>(i)));
+            aFmt.SetBulletRelSize(100);
+            aFmt.SetBulletColor(COL_AUTO);
+            aFmt.SetStart(1);
+            aFmt.SetNumAdjust(SvxAdjust::Left);
+            aFmt.SetListFormat(u""_ustr, u""_ustr, i);
+            aFmt.SetAbsLSpace(ListIndentTwip(static_cast<sal_Int16>(i)));
+            aFmt.SetFirstLineOffset(-360);
+            aRule.SetLevel(i, aFmt);
+        }
+        else
+        {
+            SvxNumberFormat aFmt(SVX_NUM_ARABIC);
+            aFmt.SetListFormat(u""_ustr, u"."_ustr, i);
+            aFmt.SetStart(1);
+            aFmt.SetNumAdjust(SvxAdjust::Left);
+            aFmt.SetBulletRelSize(100);
+            aFmt.SetAbsLSpace(ListIndentTwip(static_cast<sal_Int16>(i)));
+            aFmt.SetFirstLineOffset(-360);
+            aRule.SetLevel(i, aFmt);
+        }
+    }
+    return aRule;
+}
+
+bool IsWordChar(sal_Unicode c)
+{
+    return c == u'_' || u_isalnum(static_cast<UChar32>(c));
+}
+
+template <typename F>
+void ForEachMatch(const OUString& rText, const OUString& rNeedle, const FindOptions& rOptions,
+                  F&& rFunc)
+{
+    if (rText.isEmpty() || rNeedle.isEmpty())
+        return;
+    i18nutil::SearchOptions2 aOptions;
+    aOptions.AlgorithmType2 = css::util::SearchAlgorithms2::ABSOLUTE;
+    aOptions.transliterateFlags
+        = rOptions.bMatchCase ? TransliterationFlags::NONE : TransliterationFlags::IGNORE_CASE;
+    aOptions.searchString = rNeedle;
+    utl::TextSearch aSearch(aOptions);
+    const sal_Int32 nLen = rText.getLength();
+    sal_Int32 nPos = 0;
+    while (nPos <= nLen)
+    {
+        sal_Int32 nStart = nPos;
+        sal_Int32 nEnd = nLen;
+        if (!aSearch.SearchForward(rText, &nStart, &nEnd))
+            break;
+        if (nEnd <= nStart)
+            break;
+        bool bAccept = true;
+        if (rOptions.bWholeWords)
+        {
+            if (nStart > 0 && IsWordChar(rText[nStart - 1]))
+                bAccept = false;
+            if (nEnd < nLen && IsWordChar(rText[nEnd]))
+                bAccept = false;
+        }
+        if (bAccept && rFunc(nStart, nEnd))
+            return;
+        nPos = bAccept ? nEnd : nStart + 1;
+    }
+}
+
+int AlignmentFromAdjust(SvxAdjust eAdjust)
+{
+    switch (eAdjust)
+    {
+        case SvxAdjust::Center:
+            return 1;
+        case SvxAdjust::Right:
+            return 2;
+        case SvxAdjust::Block:
+            return 3;
+        default:
+            return 0;
+    }
+}
+
+SvxAdjust AdjustFromAlignment(int nAlign)
+{
+    switch (nAlign)
+    {
+        case 1:
+            return SvxAdjust::Center;
+        case 2:
+            return SvxAdjust::Right;
+        case 3:
+            return SvxAdjust::Block;
+        default:
+            return SvxAdjust::Left;
+    }
+}
+
+ParagraphStyle ClassifyParagraph(const EditEngine& rEngine, sal_Int32 nPara)
+{
+    const sal_Int32 nLen = rEngine.GetTextLen(nPara);
+    const SfxItemSet aSet = rEngine.GetAttribs(nPara, 0, nLen > 0 ? 1 : 0);
+    sal_Int32 nHeight = 240;
+    if (const SvxFontHeightItem* pHeight
+        = static_cast<const SvxFontHeightItem*>(aSet.GetItem(EE_CHAR_FONTHEIGHT, false)))
+        nHeight = pHeight->GetHeight();
+    FontWeight eWeight = WEIGHT_NORMAL;
+    if (const SvxWeightItem* pWeight
+        = static_cast<const SvxWeightItem*>(aSet.GetItem(EE_CHAR_WEIGHT, false)))
+        eWeight = pWeight->GetWeight();
+    FontItalic eItalic = ITALIC_NONE;
+    if (const SvxPostureItem* pPosture
+        = static_cast<const SvxPostureItem*>(aSet.GetItem(EE_CHAR_ITALIC, false)))
+        eItalic = pPosture->GetPosture();
+    OUString aFamily;
+    if (const SvxFontItem* pFont
+        = static_cast<const SvxFontItem*>(aSet.GetItem(EE_CHAR_FONTINFO, false)))
+        aFamily = pFont->GetFamilyName();
+
+    const sal_Int32 nSpaceAbove = rEngine.GetParaAttrib(nPara, EE_PARA_ULSPACE).GetUpper();
+    if (eWeight >= WEIGHT_BOLD)
+    {
+        if (nHeight >= 420 && nSpaceAbove >= 200)
+            return ParagraphStyle::Heading1;
+        if (nHeight >= 320 && nSpaceAbove >= 160)
+            return ParagraphStyle::Heading2;
+        if (nHeight >= 260 && nSpaceAbove >= 120)
+            return ParagraphStyle::Heading3;
+    }
+    if (IsMonospaceFamily(aFamily))
+        return ParagraphStyle::Code;
+    if (eItalic != ITALIC_NONE)
+    {
+        const SvxLRSpaceItem& rLR = rEngine.GetParaAttrib(nPara, EE_PARA_LRSPACE);
+        if (rLR.ResolveTextLeft({}) > 0)
+            return ParagraphStyle::Quote;
+    }
+    return ParagraphStyle::Normal;
+}
+
+OUString EscapeHtmlAttr(const OUString& rText)
 {
     OUStringBuffer aOut;
     for (sal_Int32 i = 0; i < rText.getLength(); ++i)
@@ -36,14 +263,218 @@ OUString EscapeHtml(const OUString& rText)
         const sal_Unicode c = rText[i];
         switch (c)
         {
-            case u'&': aOut.append("&amp;"); break;
-            case u'<': aOut.append("&lt;"); break;
-            case u'>': aOut.append("&gt;"); break;
-            case u'"': aOut.append("&quot;"); break;
-            default: aOut.append(c); break;
+            case u'&':
+                aOut.append("&amp;");
+                break;
+            case u'<':
+                aOut.append("&lt;");
+                break;
+            case u'>':
+                aOut.append("&gt;");
+                break;
+            case u'"':
+                aOut.append("&quot;");
+                break;
+            default:
+                aOut.append(c);
+                break;
         }
     }
     return aOut.makeStringAndClear();
+}
+
+void AppendHtmlText(OUStringBuffer& rOut, const OUString& rText)
+{
+    for (sal_Int32 i = 0; i < rText.getLength(); ++i)
+    {
+        const sal_Unicode c = rText[i];
+        switch (c)
+        {
+            case u'&':
+                rOut.append("&amp;");
+                break;
+            case u'<':
+                rOut.append("&lt;");
+                break;
+            case u'>':
+                rOut.append("&gt;");
+                break;
+            case u'"':
+                rOut.append("&quot;");
+                break;
+            case u'\n':
+                rOut.append("<br>");
+                break;
+            default:
+                rOut.append(c);
+                break;
+        }
+    }
+}
+
+OUString ColorToCss(const Color& rColor)
+{
+    static const char aDigits[] = "0123456789abcdef";
+    OUStringBuffer aOut(u"#");
+    auto addByte = [&](sal_uInt8 nValue)
+    {
+        aOut.append(static_cast<sal_Unicode>(aDigits[nValue >> 4]));
+        aOut.append(static_cast<sal_Unicode>(aDigits[nValue & 0x0f]));
+    };
+    addByte(rColor.GetRed());
+    addByte(rColor.GetGreen());
+    addByte(rColor.GetBlue());
+    return aOut.makeStringAndClear();
+}
+
+void AppendInlineHtml(OUStringBuffer& rOut, EditEngine& rEngine, sal_Int32 nPara,
+                      const OUString& rText)
+{
+    const sal_Int32 nLen = rText.getLength();
+    if (nLen == 0)
+    {
+        rOut.append("<br>");
+        return;
+    }
+    const OUString aDefaultFamily
+        = static_cast<const SvxFontItem&>(
+              rEngine.GetItemPool()->GetUserOrPoolDefaultItem(EE_CHAR_FONTINFO))
+              .GetFamilyName();
+    std::vector<sal_Int32> aBreaks{ 0, nLen };
+    std::vector<EECharAttrib> aAttrs;
+    rEngine.GetCharAttribs(nPara, aAttrs);
+    for (const EECharAttrib& rAttr : aAttrs)
+    {
+        aBreaks.push_back(std::clamp<sal_Int32>(rAttr.nStart, 0, nLen));
+        aBreaks.push_back(std::clamp<sal_Int32>(rAttr.nEnd, 0, nLen));
+    }
+    std::sort(aBreaks.begin(), aBreaks.end());
+    aBreaks.erase(std::unique(aBreaks.begin(), aBreaks.end()), aBreaks.end());
+    for (size_t i = 0; i + 1 < aBreaks.size(); ++i)
+    {
+        const sal_Int32 nStart = aBreaks[i];
+        const sal_Int32 nEnd = aBreaks[i + 1];
+        if (nEnd <= nStart)
+            continue;
+        const SfxItemSet aSet = rEngine.GetAttribs(nPara, nStart, nEnd);
+        bool bBold = false;
+        if (const SvxWeightItem* pWeight
+            = static_cast<const SvxWeightItem*>(aSet.GetItem(EE_CHAR_WEIGHT, false)))
+            bBold = pWeight->GetWeight() >= WEIGHT_BOLD;
+        bool bItalic = false;
+        if (const SvxPostureItem* pPosture
+            = static_cast<const SvxPostureItem*>(aSet.GetItem(EE_CHAR_ITALIC, false)))
+            bItalic = pPosture->GetPosture() != ITALIC_NONE;
+        bool bUnderline = false;
+        if (const SvxUnderlineItem* pUnderline
+            = static_cast<const SvxUnderlineItem*>(aSet.GetItem(EE_CHAR_UNDERLINE, false)))
+            bUnderline = pUnderline->GetLineStyle() != LINESTYLE_NONE;
+        bool bStrike = false;
+        if (const SvxCrossedOutItem* pStrike
+            = static_cast<const SvxCrossedOutItem*>(aSet.GetItem(EE_CHAR_STRIKEOUT, false)))
+            bStrike = pStrike->GetStrikeout() != STRIKEOUT_NONE;
+        SvxEscapement eEsc = SvxEscapement::Off;
+        if (const SvxEscapementItem* pEsc
+            = static_cast<const SvxEscapementItem*>(aSet.GetItem(EE_CHAR_ESCAPEMENT, false)))
+            eEsc = pEsc->GetEscapement();
+
+        OUString aStyle;
+        if (const SvxColorItem* pColor
+            = static_cast<const SvxColorItem*>(aSet.GetItem(EE_CHAR_COLOR, false)))
+        {
+            if (pColor->GetValue() != COL_AUTO)
+                aStyle += u"color:"_ustr + ColorToCss(pColor->GetValue()) + u";"_ustr;
+        }
+        if (const SvxColorItem* pBg
+            = static_cast<const SvxColorItem*>(aSet.GetItem(EE_CHAR_BKGCOLOR, false)))
+        {
+            if (pBg->GetValue() != COL_AUTO)
+                aStyle += u"background-color:"_ustr + ColorToCss(pBg->GetValue()) + u";"_ustr;
+        }
+        if (const SvxFontItem* pFont
+            = static_cast<const SvxFontItem*>(aSet.GetItem(EE_CHAR_FONTINFO, false)))
+        {
+            const OUString& rFamily = pFont->GetFamilyName();
+            if (!rFamily.isEmpty() && rFamily != aDefaultFamily)
+                aStyle += u"font-family:'"_ustr + EscapeHtmlAttr(rFamily) + u"';"_ustr;
+        }
+        if (const SvxFontHeightItem* pHeight
+            = static_cast<const SvxFontHeightItem*>(aSet.GetItem(EE_CHAR_FONTHEIGHT, false)))
+        {
+            const sal_Int32 nPt = TwipToPt(pHeight->GetHeight());
+            if (nPt > 0 && nPt != 12)
+                aStyle += u"font-size:"_ustr + OUString::number(nPt) + u"pt;"_ustr;
+        }
+
+        if (!aStyle.isEmpty())
+            rOut.append(u"<span style=\""_ustr + EscapeHtmlAttr(aStyle) + u"\">"_ustr);
+        if (bBold)
+            rOut.append("<strong>");
+        if (bItalic)
+            rOut.append("<em>");
+        if (bUnderline)
+            rOut.append("<u>");
+        if (bStrike)
+            rOut.append("<s>");
+        if (eEsc == SvxEscapement::Superscript)
+            rOut.append("<sup>");
+        else if (eEsc == SvxEscapement::Subscript)
+            rOut.append("<sub>");
+
+        AppendHtmlText(rOut, rText.copy(nStart, nEnd - nStart));
+
+        if (eEsc == SvxEscapement::Subscript)
+            rOut.append("</sub>");
+        else if (eEsc == SvxEscapement::Superscript)
+            rOut.append("</sup>");
+        if (bStrike)
+            rOut.append("</s>");
+        if (bUnderline)
+            rOut.append("</u>");
+        if (bItalic)
+            rOut.append("</em>");
+        if (bBold)
+            rOut.append("</strong>");
+        if (!aStyle.isEmpty())
+            rOut.append("</span>");
+    }
+}
+
+OUString ParagraphCss(EditEngine& rEngine, sal_Int32 nPara, bool bList)
+{
+    OUStringBuffer aStyle;
+    const SvxAdjustItem& rAdj = rEngine.GetParaAttrib(nPara, EE_PARA_JUST);
+    switch (rAdj.GetAdjust())
+    {
+        case SvxAdjust::Center:
+            aStyle.append("text-align:center;");
+            break;
+        case SvxAdjust::Right:
+            aStyle.append("text-align:right;");
+            break;
+        case SvxAdjust::Block:
+            aStyle.append("text-align:justify;");
+            break;
+        default:
+            break;
+    }
+    if (!bList)
+    {
+        const SvxLRSpaceItem& rLR = rEngine.GetParaAttrib(nPara, EE_PARA_LRSPACE);
+        const sal_Int32 nLeft = TwipToPt(rLR.ResolveTextLeft({}));
+        const sal_Int32 nRight = TwipToPt(rLR.ResolveRight({}));
+        const sal_Int32 nFirst = TwipToPt(rLR.ResolveTextFirstLineOffset({}));
+        if (nLeft)
+            aStyle.append(u"margin-left:" + OUString::number(nLeft) + u"pt;");
+        if (nRight)
+            aStyle.append(u"margin-right:" + OUString::number(nRight) + u"pt;");
+        if (nFirst)
+            aStyle.append(u"text-indent:" + OUString::number(nFirst) + u"pt;");
+    }
+    const SvxULSpaceItem& rUL = rEngine.GetParaAttrib(nPara, EE_PARA_ULSPACE);
+    aStyle.append(u"margin-top:" + OUString::number(TwipToPt(rUL.GetUpper())) + u"pt;");
+    aStyle.append(u"margin-bottom:" + OUString::number(TwipToPt(rUL.GetLower())) + u"pt;");
+    return aStyle.makeStringAndClear();
 }
 }
 
@@ -63,9 +494,16 @@ void GuideEditView::makeEditEngine()
     pPool->SetUserDefaultItem(SvxFontHeightItem(240, 100, EE_CHAR_FONTHEIGHT));
     pPool->SetUserDefaultItem(SvxFontHeightItem(240, 100, EE_CHAR_FONTHEIGHT_CJK));
     pPool->SetUserDefaultItem(SvxFontHeightItem(240, 100, EE_CHAR_FONTHEIGHT_CTL));
+    pPool->SetUserDefaultItem(SvxULSpaceItem(0, 120, EE_PARA_ULSPACE));
 }
 
-void GuideEditView::LoadRtf(const OUString& rRtf)
+void GuideEditView::NotifyChanged()
+{
+    if (m_aChangeHdl)
+        m_aChangeHdl();
+}
+
+void GuideEditView::LoadRtf(const OUString& rRtf, const std::vector<ParagraphMeta>& rMeta)
 {
     EditEngine* pEngine = GetEditEngine();
     if (!pEngine)
@@ -88,10 +526,25 @@ void GuideEditView::LoadRtf(const OUString& rRtf)
         pEngine->SetText(OUString());
         pEngine->SetParaAttribs(0, pEngine->GetEmptyItemSet());
     }
-    pEngine->EnableUndo(true);
-    pEngine->ClearModifyFlag();
     if (EditView* pView = GetEditView())
         pView->SetSelection(ESelection(0, 0));
+    if (!rMeta.empty())
+    {
+        const sal_Int32 nCount = pEngine->GetParagraphCount();
+        for (sal_Int32 nPara = 0;
+             nPara < nCount && nPara < static_cast<sal_Int32>(rMeta.size()); ++nPara)
+        {
+            const ParagraphMeta& rEntry = rMeta[nPara];
+            if (rEntry.eList != ListKind::None)
+                ApplyListParagraph(nPara, rEntry.eList, rEntry.nListLevel);
+            else if (GetListInfo(nPara) != ListKind::None)
+                ApplyListParagraph(nPara, ListKind::None, 0);
+            if (rEntry.eStyle != ParagraphStyle::Normal && pEngine->GetTextLen(nPara) == 0)
+                ApplyStyleToParagraph(nPara, rEntry.eStyle);
+        }
+    }
+    pEngine->ClearModifyFlag();
+    pEngine->EnableUndo(true);
     pEngine->SetUpdateLayout(bWasUpdateLayout);
     Invalidate();
 }
@@ -108,16 +561,25 @@ OUString GuideEditView::SaveRtf() const
     return OUString::fromUtf8(OString(pData, nLen));
 }
 
-void GuideEditView::SetPlainText(const OUString& rText)
+std::vector<ParagraphMeta> GuideEditView::SaveParagraphs() const
 {
+    std::vector<ParagraphMeta> aResult;
     EditEngine* pEngine = GetEditEngine();
     if (!pEngine)
-        return;
-    pEngine->SetText(rText);
-    pEngine->ClearModifyFlag();
-    if (EditView* pView = GetEditView())
-        pView->SetSelection(ESelection(0, 0));
-    Invalidate();
+        return aResult;
+    const sal_Int32 nCount = pEngine->GetParagraphCount();
+    aResult.reserve(nCount);
+    for (sal_Int32 nPara = 0; nPara < nCount; ++nPara)
+    {
+        ParagraphMeta aMeta;
+        aMeta.eStyle = ClassifyParagraph(*pEngine, nPara);
+        sal_Int16 nLevel = 0;
+        aMeta.eList = GetListInfo(nPara, &nLevel);
+        if (aMeta.eList != ListKind::None)
+            aMeta.nListLevel = nLevel;
+        aResult.push_back(aMeta);
+    }
+    return aResult;
 }
 
 SfxItemSet GuideEditView::CurrentAttribs() const
@@ -137,6 +599,18 @@ void GuideEditView::ApplyCharItem(const SfxPoolItem& rItem)
     aSet.Put(rItem);
     pEngine->QuickSetAttribs(aSet, pView->GetSelection());
     Invalidate();
+    NotifyChanged();
+}
+
+void GuideEditView::ApplyCharItems(const SfxItemSet& rSet)
+{
+    EditEngine* pEngine = GetEditEngine();
+    EditView* pView = GetEditView();
+    if (!pEngine || !pView)
+        return;
+    pEngine->QuickSetAttribs(rSet, pView->GetSelection());
+    Invalidate();
+    NotifyChanged();
 }
 
 void GuideEditView::ToggleBold()
@@ -173,34 +647,626 @@ void GuideEditView::ToggleUnderline()
                                    EE_CHAR_UNDERLINE));
 }
 
-void GuideEditView::ApplyHeading(int nLevel)
+void GuideEditView::ToggleStrikeout()
+{
+    if (!GetEditEngine() || !GetEditView())
+        return;
+    const SfxItemSet aCur = CurrentAttribs();
+    const SvxCrossedOutItem* pItem
+        = static_cast<const SvxCrossedOutItem*>(aCur.GetItem(EE_CHAR_STRIKEOUT, false));
+    const bool bStrike = pItem && pItem->GetStrikeout() != STRIKEOUT_NONE;
+    ApplyCharItem(SvxCrossedOutItem(bStrike ? STRIKEOUT_NONE : STRIKEOUT_SINGLE,
+                                    EE_CHAR_STRIKEOUT));
+}
+
+void GuideEditView::ToggleSuperscript()
+{
+    if (!GetEditEngine() || !GetEditView())
+        return;
+    const SfxItemSet aCur = CurrentAttribs();
+    const SvxEscapementItem* pItem
+        = static_cast<const SvxEscapementItem*>(aCur.GetItem(EE_CHAR_ESCAPEMENT, false));
+    const bool bSuper = pItem && pItem->GetEscapement() == SvxEscapement::Superscript;
+    ApplyCharItem(SvxEscapementItem(bSuper ? SvxEscapement::Off : SvxEscapement::Superscript,
+                                    EE_CHAR_ESCAPEMENT));
+}
+
+void GuideEditView::ToggleSubscript()
+{
+    if (!GetEditEngine() || !GetEditView())
+        return;
+    const SfxItemSet aCur = CurrentAttribs();
+    const SvxEscapementItem* pItem
+        = static_cast<const SvxEscapementItem*>(aCur.GetItem(EE_CHAR_ESCAPEMENT, false));
+    const bool bSub = pItem && pItem->GetEscapement() == SvxEscapement::Subscript;
+    ApplyCharItem(SvxEscapementItem(bSub ? SvxEscapement::Off : SvxEscapement::Subscript,
+                                    EE_CHAR_ESCAPEMENT));
+}
+
+bool GuideEditView::IsBold() const
+{
+    if (!GetEditEngine() || !GetEditView())
+        return false;
+    const SfxItemSet aCur = CurrentAttribs();
+    const SvxWeightItem* pItem
+        = static_cast<const SvxWeightItem*>(aCur.GetItem(EE_CHAR_WEIGHT, false));
+    return pItem && pItem->GetWeight() >= WEIGHT_BOLD;
+}
+
+bool GuideEditView::IsItalic() const
+{
+    if (!GetEditEngine() || !GetEditView())
+        return false;
+    const SfxItemSet aCur = CurrentAttribs();
+    const SvxPostureItem* pItem
+        = static_cast<const SvxPostureItem*>(aCur.GetItem(EE_CHAR_ITALIC, false));
+    return pItem && pItem->GetPosture() != ITALIC_NONE;
+}
+
+bool GuideEditView::IsUnderline() const
+{
+    if (!GetEditEngine() || !GetEditView())
+        return false;
+    const SfxItemSet aCur = CurrentAttribs();
+    const SvxUnderlineItem* pItem
+        = static_cast<const SvxUnderlineItem*>(aCur.GetItem(EE_CHAR_UNDERLINE, false));
+    return pItem && pItem->GetLineStyle() != LINESTYLE_NONE;
+}
+
+bool GuideEditView::IsStrikeout() const
+{
+    if (!GetEditEngine() || !GetEditView())
+        return false;
+    const SfxItemSet aCur = CurrentAttribs();
+    const SvxCrossedOutItem* pItem
+        = static_cast<const SvxCrossedOutItem*>(aCur.GetItem(EE_CHAR_STRIKEOUT, false));
+    return pItem && pItem->GetStrikeout() != STRIKEOUT_NONE;
+}
+
+bool GuideEditView::IsSuperscript() const
+{
+    if (!GetEditEngine() || !GetEditView())
+        return false;
+    const SfxItemSet aCur = CurrentAttribs();
+    const SvxEscapementItem* pItem
+        = static_cast<const SvxEscapementItem*>(aCur.GetItem(EE_CHAR_ESCAPEMENT, false));
+    return pItem && pItem->GetEscapement() == SvxEscapement::Superscript;
+}
+
+bool GuideEditView::IsSubscript() const
+{
+    if (!GetEditEngine() || !GetEditView())
+        return false;
+    const SfxItemSet aCur = CurrentAttribs();
+    const SvxEscapementItem* pItem
+        = static_cast<const SvxEscapementItem*>(aCur.GetItem(EE_CHAR_ESCAPEMENT, false));
+    return pItem && pItem->GetEscapement() == SvxEscapement::Subscript;
+}
+
+void GuideEditView::ApplyListParagraph(sal_Int32 nPara, ListKind eKind, sal_Int16 nLevel)
+{
+    EditEngine* pEngine = GetEditEngine();
+    if (!pEngine)
+        return;
+    if (nPara < 0 || nPara >= pEngine->GetParagraphCount())
+        return;
+    SfxItemSet aPara(pEngine->GetParaAttribs(nPara));
+    if (eKind == ListKind::None)
+    {
+        aPara.ClearItem(EE_PARA_NUMBULLET);
+        aPara.ClearItem(EE_PARA_OUTLLEVEL);
+        SvxLRSpaceItem aLR = static_cast<const SvxLRSpaceItem&>(
+            pEngine->GetParaAttrib(nPara, EE_PARA_LRSPACE));
+        aLR.SetTextLeft(SvxIndentValue::zero());
+        aLR.SetTextFirstLineOffset(SvxIndentValue::zero());
+        aPara.Put(aLR);
+    }
+    else
+    {
+        nLevel = std::clamp<sal_Int16>(nLevel, 0, 8);
+        SvxNumRule aRule = MakeListRule(eKind);
+        aPara.Put(SvxNumBulletItem(std::move(aRule), EE_PARA_NUMBULLET));
+        aPara.Put(SfxInt16Item(EE_PARA_OUTLLEVEL, nLevel));
+        SvxLRSpaceItem aLR = static_cast<const SvxLRSpaceItem&>(
+            pEngine->GetParaAttrib(nPara, EE_PARA_LRSPACE));
+        aLR.SetTextLeft(SvxIndentValue::twips(ListIndentTwip(nLevel)));
+        aLR.SetTextFirstLineOffset(SvxIndentValue::zero());
+        aPara.Put(aLR);
+    }
+    pEngine->SetParaAttribs(nPara, aPara);
+}
+
+ListKind GuideEditView::GetListInfo(sal_Int32 nPara, sal_Int16* pLevel) const
+{
+    EditEngine* pEngine = GetEditEngine();
+    if (!pEngine)
+        return ListKind::None;
+    if (nPara < 0 || nPara >= pEngine->GetParagraphCount())
+        return ListKind::None;
+    const sal_Int16 nLevel = pEngine->GetParaAttrib(nPara, EE_PARA_OUTLLEVEL).GetValue();
+    if (nLevel < 0)
+        return ListKind::None;
+    const SvxNumBulletItem& rBullet = pEngine->GetParaAttrib(nPara, EE_PARA_NUMBULLET);
+    const SvxNumRule& rRule = rBullet.GetNumRule();
+    const SvxNumberFormat* pFmt = rRule.Get(sal_uInt16(nLevel));
+    if (!pFmt)
+        return ListKind::None;
+    if (pLevel)
+        *pLevel = nLevel;
+    if (pFmt->GetNumberingType() == SVX_NUM_CHAR_SPECIAL)
+        return ListKind::Bullet;
+    if (pFmt->GetNumberingType() == SVX_NUM_NUMBER_NONE)
+        return ListKind::None;
+    return ListKind::Numbered;
+}
+
+void GuideEditView::ApplyStyleToParagraph(sal_Int32 nPara, ParagraphStyle eStyle)
+{
+    EditEngine* pEngine = GetEditEngine();
+    if (!pEngine)
+        return;
+    if (nPara < 0 || nPara >= pEngine->GetParagraphCount())
+        return;
+    sal_Int32 nHeight = 240;
+    FontWeight eWeight = WEIGHT_NORMAL;
+    FontItalic eItalic = ITALIC_NONE;
+    bool bMono = false;
+    int nAbove = 0;
+    int nBelow = 6;
+    int nLeft = 0;
+    int nRight = 0;
+    int nFirst = 0;
+    switch (eStyle)
+    {
+        case ParagraphStyle::Heading1:
+            nHeight = 480;
+            eWeight = WEIGHT_BOLD;
+            nAbove = 12;
+            nBelow = 6;
+            break;
+        case ParagraphStyle::Heading2:
+            nHeight = 360;
+            eWeight = WEIGHT_BOLD;
+            nAbove = 10;
+            nBelow = 4;
+            break;
+        case ParagraphStyle::Heading3:
+            nHeight = 280;
+            eWeight = WEIGHT_BOLD;
+            nAbove = 8;
+            nBelow = 3;
+            break;
+        case ParagraphStyle::Quote:
+            eItalic = ITALIC_NORMAL;
+            nAbove = 4;
+            nBelow = 4;
+            nLeft = 24;
+            nRight = 12;
+            break;
+        case ParagraphStyle::Code:
+            nHeight = 220;
+            bMono = true;
+            nAbove = 2;
+            nBelow = 2;
+            nLeft = 18;
+            break;
+        case ParagraphStyle::Normal:
+            break;
+    }
+
+    SfxItemSet aItems(pEngine->GetEmptyItemSet());
+    for (sal_uInt16 nWhich : { sal_uInt16(EE_CHAR_FONTHEIGHT), sal_uInt16(EE_CHAR_FONTHEIGHT_CJK),
+                               sal_uInt16(EE_CHAR_FONTHEIGHT_CTL) })
+        aItems.Put(SvxFontHeightItem(nHeight, 100, nWhich));
+    for (sal_uInt16 nWhich : { sal_uInt16(EE_CHAR_WEIGHT), sal_uInt16(EE_CHAR_WEIGHT_CJK),
+                               sal_uInt16(EE_CHAR_WEIGHT_CTL) })
+        aItems.Put(SvxWeightItem(eWeight, nWhich));
+    for (sal_uInt16 nWhich : { sal_uInt16(EE_CHAR_ITALIC), sal_uInt16(EE_CHAR_ITALIC_CJK),
+                               sal_uInt16(EE_CHAR_ITALIC_CTL) })
+        aItems.Put(SvxPostureItem(eItalic, nWhich));
+    for (sal_uInt16 nWhich : { sal_uInt16(EE_CHAR_FONTINFO), sal_uInt16(EE_CHAR_FONTINFO_CJK),
+                               sal_uInt16(EE_CHAR_FONTINFO_CTL) })
+    {
+        if (bMono)
+            aItems.Put(SvxFontItem(FAMILY_MODERN, u"Liberation Mono"_ustr, u""_ustr, PITCH_FIXED,
+                                   RTL_TEXTENCODING_DONTKNOW, nWhich));
+        else
+            aItems.Put(DefaultFontItem(*pEngine, nWhich));
+    }
+    aItems.Put(SvxULSpaceItem(static_cast<sal_uInt16>(PtToTwip(nAbove)),
+                              static_cast<sal_uInt16>(PtToTwip(nBelow)), EE_PARA_ULSPACE));
+
+    sal_Int16 nListLevel = 0;
+    const ListKind eList = GetListInfo(nPara, &nListLevel);
+    sal_Int32 nLeftTwip = PtToTwip(nLeft);
+    if (eList != ListKind::None)
+    {
+        nLeftTwip = ListIndentTwip(nListLevel);
+        nFirst = 0;
+    }
+    aItems.Put(SvxLRSpaceItem(SvxIndentValue::twips(nLeftTwip),
+                              SvxIndentValue::twips(PtToTwip(nRight)),
+                              SvxIndentValue::twips(PtToTwip(nFirst)), EE_PARA_LRSPACE));
+
+    SfxItemSet aPara(pEngine->GetParaAttribs(nPara));
+    aPara.Put(aItems);
+    pEngine->SetParaAttribs(nPara, aPara);
+
+    const sal_Int32 nLen = pEngine->GetTextLen(nPara);
+    if (nLen > 0)
+    {
+        SfxItemSet aChar(pEngine->GetEmptyItemSet());
+        aChar.Put(aItems);
+        pEngine->QuickSetAttribs(aChar, ESelection(nPara, 0, nPara, nLen));
+    }
+}
+
+void GuideEditView::ApplyParagraphStyle(ParagraphStyle eStyle)
+{
+    EditEngine* pEngine = GetEditEngine();
+    if (!pEngine)
+        return;
+    const auto [nFirst, nLast] = SelectedParagraphRange();
+    if (nFirst > nLast)
+        return;
+    for (sal_Int32 nPara = nFirst; nPara <= nLast; ++nPara)
+        ApplyStyleToParagraph(nPara, eStyle);
+    Invalidate();
+    NotifyChanged();
+}
+
+ParagraphStyle GuideEditView::CurrentParagraphStyle() const
 {
     EditEngine* pEngine = GetEditEngine();
     EditView* pView = GetEditView();
-    if (!pEngine || !pView)
-        return;
-    const sal_Int32 nHeight = nLevel == 1 ? 480 : nLevel == 2 ? 360 : 240;
-    const FontWeight eWeight = nLevel ? WEIGHT_BOLD : WEIGHT_NORMAL;
-    SfxItemSet aSet(pEngine->GetEmptyItemSet());
-    aSet.Put(SvxFontHeightItem(nHeight, 100, EE_CHAR_FONTHEIGHT));
-    aSet.Put(SvxFontHeightItem(nHeight, 100, EE_CHAR_FONTHEIGHT_CJK));
-    aSet.Put(SvxFontHeightItem(nHeight, 100, EE_CHAR_FONTHEIGHT_CTL));
-    aSet.Put(SvxWeightItem(eWeight, EE_CHAR_WEIGHT));
+    if (!pEngine || !pView || pEngine->GetParagraphCount() <= 0)
+        return ParagraphStyle::Normal;
     ESelection aSel = pView->GetSelection();
     aSel.Adjust();
-    sal_Int32 nFirst = aSel.start.nPara;
-    sal_Int32 nLast = aSel.end.nPara;
-    if (aSel.end.nIndex == 0 && nLast > nFirst)
-        --nLast;
-    const sal_Int32 nCount = pEngine->GetParagraphCount();
-    nFirst = std::clamp<sal_Int32>(nFirst, 0, nCount - 1);
-    nLast = std::clamp<sal_Int32>(nLast, nFirst, nCount - 1);
+    const sal_Int32 nPara
+        = std::clamp<sal_Int32>(aSel.start.nPara, 0, pEngine->GetParagraphCount() - 1);
+    return ClassifyParagraph(*pEngine, nPara);
+}
+
+CharacterFormat GuideEditView::CurrentCharacterFormat() const
+{
+    CharacterFormat aFormat;
+    EditEngine* pEngine = GetEditEngine();
+    if (!pEngine || !GetEditView())
+        return aFormat;
+    const SfxItemSet aCur = CurrentAttribs();
+    if (const SvxFontItem* pFont
+        = static_cast<const SvxFontItem*>(aCur.GetItem(EE_CHAR_FONTINFO, false)))
+        aFormat.sFontFamily = pFont->GetFamilyName();
+    if (aFormat.sFontFamily.isEmpty())
+        aFormat.sFontFamily = static_cast<const SvxFontItem&>(
+                                  pEngine->GetItemPool()->GetUserOrPoolDefaultItem(
+                                      EE_CHAR_FONTINFO))
+                                  .GetFamilyName();
+    if (const SvxFontHeightItem* pHeight
+        = static_cast<const SvxFontHeightItem*>(aCur.GetItem(EE_CHAR_FONTHEIGHT, false)))
+        aFormat.nFontSizePt = std::max<sal_Int32>(1, TwipToPt(pHeight->GetHeight()));
+    if (const SvxWeightItem* pWeight
+        = static_cast<const SvxWeightItem*>(aCur.GetItem(EE_CHAR_WEIGHT, false)))
+        aFormat.bBold = pWeight->GetWeight() >= WEIGHT_BOLD;
+    if (const SvxPostureItem* pPosture
+        = static_cast<const SvxPostureItem*>(aCur.GetItem(EE_CHAR_ITALIC, false)))
+        aFormat.bItalic = pPosture->GetPosture() != ITALIC_NONE;
+    if (const SvxUnderlineItem* pUnderline
+        = static_cast<const SvxUnderlineItem*>(aCur.GetItem(EE_CHAR_UNDERLINE, false)))
+        aFormat.bUnderline = pUnderline->GetLineStyle() != LINESTYLE_NONE;
+    if (const SvxCrossedOutItem* pStrike
+        = static_cast<const SvxCrossedOutItem*>(aCur.GetItem(EE_CHAR_STRIKEOUT, false)))
+        aFormat.bStrikeout = pStrike->GetStrikeout() != STRIKEOUT_NONE;
+    if (const SvxEscapementItem* pEsc
+        = static_cast<const SvxEscapementItem*>(aCur.GetItem(EE_CHAR_ESCAPEMENT, false)))
+    {
+        if (pEsc->GetEscapement() == SvxEscapement::Superscript)
+            aFormat.nEscapement = 1;
+        else if (pEsc->GetEscapement() == SvxEscapement::Subscript)
+            aFormat.nEscapement = 2;
+    }
+    if (const SvxColorItem* pColor
+        = static_cast<const SvxColorItem*>(aCur.GetItem(EE_CHAR_COLOR, false)))
+        aFormat.nTextColor = pColor->GetValue();
+    if (const SvxColorItem* pBg
+        = static_cast<const SvxColorItem*>(aCur.GetItem(EE_CHAR_BKGCOLOR, false)))
+        aFormat.nBackgroundColor = pBg->GetValue();
+    return aFormat;
+}
+
+void GuideEditView::ApplyCharacterFormat(const CharacterFormat& rFormat)
+{
+    EditEngine* pEngine = GetEditEngine();
+    if (!pEngine || !GetEditView())
+        return;
+    SfxItemSet aSet(pEngine->GetEmptyItemSet());
+    const OUString aFamily = rFormat.sFontFamily.trim();
+    if (!aFamily.isEmpty())
+    {
+        for (sal_uInt16 nWhich : { sal_uInt16(EE_CHAR_FONTINFO), sal_uInt16(EE_CHAR_FONTINFO_CJK),
+                                   sal_uInt16(EE_CHAR_FONTINFO_CTL) })
+            aSet.Put(SvxFontItem(FAMILY_DONTKNOW, aFamily, u""_ustr, PITCH_DONTKNOW,
+                                 RTL_TEXTENCODING_DONTKNOW, nWhich));
+    }
+    const sal_Int32 nHeight = PtToTwip(std::clamp<sal_Int32>(rFormat.nFontSizePt, 4, 144));
+    for (sal_uInt16 nWhich : { sal_uInt16(EE_CHAR_FONTHEIGHT), sal_uInt16(EE_CHAR_FONTHEIGHT_CJK),
+                               sal_uInt16(EE_CHAR_FONTHEIGHT_CTL) })
+        aSet.Put(SvxFontHeightItem(nHeight, 100, nWhich));
+    for (sal_uInt16 nWhich : { sal_uInt16(EE_CHAR_WEIGHT), sal_uInt16(EE_CHAR_WEIGHT_CJK),
+                               sal_uInt16(EE_CHAR_WEIGHT_CTL) })
+        aSet.Put(SvxWeightItem(rFormat.bBold ? WEIGHT_BOLD : WEIGHT_NORMAL, nWhich));
+    for (sal_uInt16 nWhich : { sal_uInt16(EE_CHAR_ITALIC), sal_uInt16(EE_CHAR_ITALIC_CJK),
+                               sal_uInt16(EE_CHAR_ITALIC_CTL) })
+        aSet.Put(SvxPostureItem(rFormat.bItalic ? ITALIC_NORMAL : ITALIC_NONE, nWhich));
+    aSet.Put(SvxUnderlineItem(rFormat.bUnderline ? LINESTYLE_SINGLE : LINESTYLE_NONE,
+                              EE_CHAR_UNDERLINE));
+    aSet.Put(SvxCrossedOutItem(rFormat.bStrikeout ? STRIKEOUT_SINGLE : STRIKEOUT_NONE,
+                               EE_CHAR_STRIKEOUT));
+    const SvxEscapement eEsc = rFormat.nEscapement == 1 ? SvxEscapement::Superscript
+                               : rFormat.nEscapement == 2 ? SvxEscapement::Subscript
+                                                           : SvxEscapement::Off;
+    aSet.Put(SvxEscapementItem(eEsc, EE_CHAR_ESCAPEMENT));
+    aSet.Put(SvxColorItem(rFormat.nTextColor, EE_CHAR_COLOR));
+    aSet.Put(SvxColorItem(rFormat.nBackgroundColor, EE_CHAR_BKGCOLOR));
+    ApplyCharItems(aSet);
+}
+
+ParagraphFormat GuideEditView::CurrentParagraphFormat() const
+{
+    ParagraphFormat aFormat;
+    EditEngine* pEngine = GetEditEngine();
+    EditView* pView = GetEditView();
+    if (!pEngine || !pView || pEngine->GetParagraphCount() <= 0)
+        return aFormat;
+    ESelection aSel = pView->GetSelection();
+    aSel.Adjust();
+    const sal_Int32 nPara
+        = std::clamp<sal_Int32>(aSel.start.nPara, 0, pEngine->GetParagraphCount() - 1);
+    const SvxAdjustItem& rAdj = pEngine->GetParaAttrib(nPara, EE_PARA_JUST);
+    aFormat.nAlign = AlignmentFromAdjust(rAdj.GetAdjust());
+    const SvxLRSpaceItem& rLR = pEngine->GetParaAttrib(nPara, EE_PARA_LRSPACE);
+    aFormat.nLeftIndentPt = TwipToPt(rLR.ResolveTextLeft({}));
+    aFormat.nRightIndentPt = TwipToPt(rLR.ResolveRight({}));
+    aFormat.nFirstLineIndentPt = TwipToPt(rLR.ResolveTextFirstLineOffset({}));
+    const SvxULSpaceItem& rUL = pEngine->GetParaAttrib(nPara, EE_PARA_ULSPACE);
+    aFormat.nSpaceAbovePt = TwipToPt(rUL.GetUpper());
+    aFormat.nSpaceBelowPt = TwipToPt(rUL.GetLower());
+    const SvxLineSpacingItem& rLS = pEngine->GetParaAttrib(nPara, EE_PARA_SBL);
+    aFormat.nLineSpacingPct = rLS.GetInterLineSpaceRule() == SvxInterLineSpaceRule::Prop
+                                  ? rLS.GetPropLineSpace()
+                                  : 100;
+    return aFormat;
+}
+
+void GuideEditView::ApplyParagraphFormat(const ParagraphFormat& rFormat)
+{
+    EditEngine* pEngine = GetEditEngine();
+    if (!pEngine)
+        return;
+    const auto [nFirst, nLast] = SelectedParagraphRange();
+    if (nFirst > nLast)
+        return;
     for (sal_Int32 nPara = nFirst; nPara <= nLast; ++nPara)
     {
-        const OUString aText = pEngine->GetText(nPara);
-        pEngine->QuickSetAttribs(aSet, ESelection(nPara, 0, nPara, aText.getLength()));
+        SfxItemSet aPara(pEngine->GetParaAttribs(nPara));
+        aPara.Put(SvxAdjustItem(AdjustFromAlignment(rFormat.nAlign), EE_PARA_JUST));
+        sal_Int16 nListLevel = 0;
+        const ListKind eList = GetListInfo(nPara, &nListLevel);
+        const sal_Int32 nLeftTwip = eList != ListKind::None
+                                        ? ListIndentTwip(nListLevel)
+                                        : PtToTwip(rFormat.nLeftIndentPt);
+        const sal_Int32 nFirstTwip = eList != ListKind::None
+                                         ? 0
+                                         : PtToTwip(rFormat.nFirstLineIndentPt);
+        aPara.Put(SvxLRSpaceItem(SvxIndentValue::twips(nLeftTwip),
+                                 SvxIndentValue::twips(PtToTwip(rFormat.nRightIndentPt)),
+                                 SvxIndentValue::twips(nFirstTwip), EE_PARA_LRSPACE));
+        aPara.Put(SvxULSpaceItem(
+            static_cast<sal_uInt16>(PtToTwip(std::max(0, rFormat.nSpaceAbovePt))),
+            static_cast<sal_uInt16>(PtToTwip(std::max(0, rFormat.nSpaceBelowPt))),
+            EE_PARA_ULSPACE));
+        SvxLineSpacingItem aLS(0, EE_PARA_SBL);
+        aLS.SetPropLineSpace(
+            static_cast<sal_uInt16>(std::clamp(rFormat.nLineSpacingPct, 50, 300)));
+        aPara.Put(aLS);
+        pEngine->SetParaAttribs(nPara, aPara);
     }
     Invalidate();
+    NotifyChanged();
+}
+
+std::pair<sal_Int32, sal_Int32> GuideEditView::SelectedParagraphRange() const
+{
+    EditEngine* pEngine = GetEditEngine();
+    EditView* pView = GetEditView();
+    if (!pEngine || !pView || pEngine->GetParagraphCount() <= 0)
+        return { 0, -1 };
+    const sal_Int32 nCount = pEngine->GetParagraphCount();
+    ESelection aSel = pView->GetSelection();
+    aSel.Adjust();
+    sal_Int32 nFirst = std::clamp<sal_Int32>(aSel.start.nPara, 0, nCount - 1);
+    sal_Int32 nLast = std::clamp<sal_Int32>(aSel.end.nPara, nFirst, nCount - 1);
+    if (aSel.end.nIndex == 0 && nLast > nFirst)
+        --nLast;
+    return { nFirst, nLast };
+}
+
+void GuideEditView::ApplyAlignment(int nAlign)
+{
+    EditEngine* pEngine = GetEditEngine();
+    if (!pEngine)
+        return;
+    const auto [nFirst, nLast] = SelectedParagraphRange();
+    if (nFirst > nLast)
+        return;
+    for (sal_Int32 nPara = nFirst; nPara <= nLast; ++nPara)
+    {
+        SfxItemSet aPara(pEngine->GetParaAttribs(nPara));
+        aPara.Put(SvxAdjustItem(AdjustFromAlignment(nAlign), EE_PARA_JUST));
+        pEngine->SetParaAttribs(nPara, aPara);
+    }
+    Invalidate();
+    NotifyChanged();
+}
+
+int GuideEditView::CurrentAlignment() const
+{
+    EditEngine* pEngine = GetEditEngine();
+    EditView* pView = GetEditView();
+    if (!pEngine || !pView || pEngine->GetParagraphCount() <= 0)
+        return 0;
+    ESelection aSel = pView->GetSelection();
+    aSel.Adjust();
+    const sal_Int32 nPara
+        = std::clamp<sal_Int32>(aSel.start.nPara, 0, pEngine->GetParagraphCount() - 1);
+    return AlignmentFromAdjust(pEngine->GetParaAttrib(nPara, EE_PARA_JUST).GetAdjust());
+}
+
+void GuideEditView::ChangeIndent(int nDelta)
+{
+    EditEngine* pEngine = GetEditEngine();
+    if (!pEngine)
+        return;
+    const auto [nFirst, nLast] = SelectedParagraphRange();
+    if (nFirst > nLast)
+        return;
+    for (sal_Int32 nPara = nFirst; nPara <= nLast; ++nPara)
+    {
+        sal_Int16 nListLevel = 0;
+        const ListKind eList = GetListInfo(nPara, &nListLevel);
+        if (eList != ListKind::None)
+        {
+            const sal_Int16 nNewLevel = std::clamp<sal_Int16>(
+                nListLevel + (nDelta > 0 ? 1 : -1), 0, 8);
+            if (nNewLevel != nListLevel)
+                ApplyListParagraph(nPara, eList, nNewLevel);
+        }
+        else
+        {
+            SvxLRSpaceItem aLR = static_cast<const SvxLRSpaceItem&>(
+                pEngine->GetParaAttrib(nPara, EE_PARA_LRSPACE));
+            const sal_Int32 nLeft = aLR.ResolveTextLeft({});
+            const sal_Int32 nNewLeft
+                = std::max<sal_Int32>(0, nLeft + (nDelta > 0 ? 360 : -360));
+            if (nNewLeft != nLeft)
+            {
+                aLR.SetTextLeft(SvxIndentValue::twips(nNewLeft));
+                SfxItemSet aPara(pEngine->GetParaAttribs(nPara));
+                aPara.Put(aLR);
+                pEngine->SetParaAttribs(nPara, aPara);
+            }
+        }
+    }
+    Invalidate();
+    NotifyChanged();
+}
+
+void GuideEditView::ToggleBulletList()
+{
+    EditEngine* pEngine = GetEditEngine();
+    if (!pEngine)
+        return;
+    const auto [nFirst, nLast] = SelectedParagraphRange();
+    if (nFirst > nLast)
+        return;
+    bool bAllBullet = true;
+    for (sal_Int32 nPara = nFirst; nPara <= nLast; ++nPara)
+    {
+        if (GetListInfo(nPara) != ListKind::Bullet)
+        {
+            bAllBullet = false;
+            break;
+        }
+    }
+    for (sal_Int32 nPara = nFirst; nPara <= nLast; ++nPara)
+    {
+        sal_Int16 nLevel = 0;
+        const ListKind eOld = GetListInfo(nPara, &nLevel);
+        if (bAllBullet)
+            ApplyListParagraph(nPara, ListKind::None, 0);
+        else
+            ApplyListParagraph(nPara, ListKind::Bullet, eOld != ListKind::None ? nLevel : 0);
+    }
+    Invalidate();
+    NotifyChanged();
+}
+
+void GuideEditView::ToggleNumberedList()
+{
+    EditEngine* pEngine = GetEditEngine();
+    if (!pEngine)
+        return;
+    const auto [nFirst, nLast] = SelectedParagraphRange();
+    if (nFirst > nLast)
+        return;
+    bool bAllNumbered = true;
+    for (sal_Int32 nPara = nFirst; nPara <= nLast; ++nPara)
+    {
+        if (GetListInfo(nPara) != ListKind::Numbered)
+        {
+            bAllNumbered = false;
+            break;
+        }
+    }
+    for (sal_Int32 nPara = nFirst; nPara <= nLast; ++nPara)
+    {
+        sal_Int16 nLevel = 0;
+        const ListKind eOld = GetListInfo(nPara, &nLevel);
+        if (bAllNumbered)
+            ApplyListParagraph(nPara, ListKind::None, 0);
+        else
+            ApplyListParagraph(nPara, ListKind::Numbered, eOld != ListKind::None ? nLevel : 0);
+    }
+    Invalidate();
+    NotifyChanged();
+}
+
+ListKind GuideEditView::CurrentListKind() const
+{
+    const auto [nFirst, nLast] = SelectedParagraphRange();
+    if (nFirst > nLast)
+        return ListKind::None;
+    return GetListInfo(nFirst);
+}
+
+sal_Int16 GuideEditView::CurrentListLevel() const
+{
+    const auto [nFirst, nLast] = SelectedParagraphRange();
+    if (nFirst > nLast)
+        return 0;
+    sal_Int16 nLevel = 0;
+    GetListInfo(nFirst, &nLevel);
+    return nLevel;
+}
+
+void GuideEditView::InsertHorizontalRule()
+{
+    EditEngine* pEngine = GetEditEngine();
+    EditView* pView = GetEditView();
+    if (!pEngine || !pView || pEngine->GetParagraphCount() <= 0)
+        return;
+    ESelection aSel = pView->GetSelection();
+    aSel.Adjust();
+    const sal_Int32 nPara = std::clamp<sal_Int32>(
+        aSel.start.nPara, 0, pEngine->GetParagraphCount() - 1);
+    const sal_Int32 nInsert = nPara + 1;
+    pEngine->InsertParagraph(nInsert, HorizontalRuleText());
+    const sal_Int32 nAfter = nInsert + 1;
+    if (nAfter >= pEngine->GetParagraphCount())
+        pEngine->InsertParagraph(nAfter, OUString());
+    pView->SetSelection(ESelection(nAfter, 0));
+    pView->ShowCursor();
+    Invalidate();
+    NotifyChanged();
+}
+
+bool GuideEditView::IsHorizontalRuleParagraph(sal_Int32 nPara) const
+{
+    EditEngine* pEngine = GetEditEngine();
+    if (!pEngine || nPara < 0 || nPara >= pEngine->GetParagraphCount())
+        return false;
+    return IsHorizontalRuleText(pEngine->GetText(nPara));
 }
 
 void GuideEditView::UndoEdit()
@@ -208,6 +1274,7 @@ void GuideEditView::UndoEdit()
     if (EditView* pView = GetEditView())
         pView->Undo();
     Invalidate();
+    NotifyChanged();
 }
 
 void GuideEditView::RedoEdit()
@@ -215,6 +1282,7 @@ void GuideEditView::RedoEdit()
     if (EditView* pView = GetEditView())
         pView->Redo();
     Invalidate();
+    NotifyChanged();
 }
 
 void GuideEditView::CutSelection()
@@ -222,6 +1290,7 @@ void GuideEditView::CutSelection()
     if (EditView* pView = GetEditView())
         pView->Cut();
     Invalidate();
+    NotifyChanged();
 }
 
 void GuideEditView::CopySelection()
@@ -235,6 +1304,7 @@ void GuideEditView::PasteSelection()
     if (EditView* pView = GetEditView())
         pView->Paste();
     Invalidate();
+    NotifyChanged();
 }
 
 void GuideEditView::SelectAllText()
@@ -243,7 +1313,138 @@ void GuideEditView::SelectAllText()
     {
         pView->SetSelection(ESelection::All());
         Invalidate();
+        NotifyChanged();
     }
+}
+
+OUString GuideEditView::SelectedText() const
+{
+    EditView* pView = GetEditView();
+    return pView ? pView->GetSelected() : OUString();
+}
+
+bool GuideEditView::SelectionMatches(const OUString& rNeedle, const FindOptions& rOptions) const
+{
+    EditView* pView = GetEditView();
+    if (!pView || !pView->HasSelection() || rNeedle.isEmpty())
+        return false;
+    const OUString aSelected = pView->GetSelected();
+    if (aSelected.getLength() != rNeedle.getLength())
+        return false;
+    bool bMatch = false;
+    ForEachMatch(aSelected, rNeedle, rOptions,
+                 [&](sal_Int32 nStart, sal_Int32 nEnd)
+                 {
+                     if (nStart == 0 && nEnd == aSelected.getLength())
+                     {
+                         bMatch = true;
+                         return true;
+                     }
+                     return false;
+                 });
+    return bMatch;
+}
+
+bool GuideEditView::Find(const OUString& rNeedle, bool bBackward, const FindOptions& rOptions)
+{
+    EditEngine* pEngine = GetEditEngine();
+    EditView* pView = GetEditView();
+    if (!pEngine || !pView || rNeedle.isEmpty())
+        return false;
+    const sal_Int32 nCount = pEngine->GetParagraphCount();
+    if (nCount <= 0)
+        return false;
+    ESelection aSel = pView->GetSelection();
+    aSel.Adjust();
+    sal_Int32 nFromPara = bBackward ? aSel.start.nPara : aSel.end.nPara;
+    sal_Int32 nFromIndex = bBackward ? aSel.start.nIndex : aSel.end.nIndex;
+    nFromPara = std::clamp<sal_Int32>(nFromPara, 0, nCount - 1);
+    nFromIndex = std::max<sal_Int32>(0, nFromIndex);
+    for (sal_Int32 nStep = 0; nStep <= nCount; ++nStep)
+    {
+        sal_Int32 nPara;
+        if (!bBackward)
+            nPara = (nFromPara + nStep) % nCount;
+        else
+            nPara = ((nFromPara - nStep) % nCount + nCount) % nCount;
+        const OUString aText = pEngine->GetText(nPara);
+        if (aText.isEmpty())
+            continue;
+        bool bFound = false;
+        sal_Int32 nFoundStart = 0;
+        sal_Int32 nFoundEnd = 0;
+        ForEachMatch(aText, rNeedle, rOptions,
+                     [&](sal_Int32 nStart, sal_Int32 nEnd)
+                     {
+                         bool bAccept = true;
+                         if (nStep == 0)
+                             bAccept = bBackward ? (nEnd <= nFromIndex) : (nStart >= nFromIndex);
+                         else if (nStep == nCount)
+                             bAccept = bBackward ? (nEnd > nFromIndex) : (nStart < nFromIndex);
+                         if (!bAccept)
+                             return false;
+                         bFound = true;
+                         nFoundStart = nStart;
+                         nFoundEnd = nEnd;
+                         return !bBackward;
+                     });
+        if (bFound)
+        {
+            pView->SetSelection(ESelection(nPara, nFoundStart, nPara, nFoundEnd));
+            pView->ShowCursor();
+            Invalidate();
+            NotifyChanged();
+            return true;
+        }
+    }
+    return false;
+}
+
+void GuideEditView::ReplaceSelection(const OUString& rReplacement)
+{
+    EditView* pView = GetEditView();
+    if (!pView)
+        return;
+    pView->InsertText(rReplacement);
+    Invalidate();
+    NotifyChanged();
+}
+
+int GuideEditView::ReplaceAll(const OUString& rNeedle, const OUString& rReplacement,
+                              const FindOptions& rOptions)
+{
+    EditEngine* pEngine = GetEditEngine();
+    EditView* pView = GetEditView();
+    if (!pEngine || !pView || rNeedle.isEmpty())
+        return 0;
+    struct Match
+    {
+        sal_Int32 nPara;
+        sal_Int32 nStart;
+        sal_Int32 nEnd;
+    };
+    std::vector<Match> aMatches;
+    const sal_Int32 nCount = pEngine->GetParagraphCount();
+    for (sal_Int32 nPara = 0; nPara < nCount; ++nPara)
+    {
+        const OUString aText = pEngine->GetText(nPara);
+        ForEachMatch(aText, rNeedle, rOptions,
+                     [&](sal_Int32 nStart, sal_Int32 nEnd)
+                     {
+                         aMatches.push_back({ nPara, nStart, nEnd });
+                         return false;
+                     });
+    }
+    if (aMatches.empty())
+        return 0;
+    for (auto it = aMatches.rbegin(); it != aMatches.rend(); ++it)
+    {
+        pView->SetSelection(ESelection(it->nPara, it->nStart, it->nPara, it->nEnd));
+        pView->InsertText(rReplacement);
+    }
+    Invalidate();
+    NotifyChanged();
+    return static_cast<int>(aMatches.size());
 }
 
 OUString GuideEditView::ToHtml() const
@@ -251,61 +1452,197 @@ OUString GuideEditView::ToHtml() const
     EditEngine* pEngine = GetEditEngine();
     if (!pEngine)
         return OUString();
-    OUString aHtml;
+    OUStringBuffer aHtml;
+    struct ListFrame
+    {
+        ListKind eKind;
+        sal_Int16 nLevel;
+        bool bItemOpen;
+    };
+    std::vector<ListFrame> aLists;
+    auto closeTopItem = [&]()
+    {
+        if (!aLists.empty() && aLists.back().bItemOpen)
+        {
+            aHtml.append("</li>");
+            aLists.back().bItemOpen = false;
+        }
+    };
+    auto closeAllLists = [&]()
+    {
+        while (!aLists.empty())
+        {
+            closeTopItem();
+            aHtml.append(aLists.back().eKind == ListKind::Bullet ? "</ul>" : "</ol>");
+            aLists.pop_back();
+        }
+    };
+
     const sal_Int32 nCount = pEngine->GetParagraphCount();
     for (sal_Int32 nPara = 0; nPara < nCount; ++nPara)
     {
         const OUString aText = pEngine->GetText(nPara);
-        const sal_Int32 nLen = aText.getLength();
-        const SfxItemSet aParaSet = pEngine->GetAttribs(nPara, 0, nLen);
-        const SvxFontHeightItem* pHeight
-            = static_cast<const SvxFontHeightItem*>(aParaSet.GetItem(EE_CHAR_FONTHEIGHT, false));
-        const sal_Int32 nHeight = pHeight ? static_cast<sal_Int32>(pHeight->GetHeight()) : 240;
-        const char* pTag = nHeight >= 420 ? "h1" : nHeight >= 320 ? "h2" : "p";
-        aHtml += OUString::createFromAscii("<") + OUString::createFromAscii(pTag) + ">";
+        if (IsHorizontalRuleText(aText))
+        {
+            closeAllLists();
+            aHtml.append("<hr>");
+            continue;
+        }
+        sal_Int16 nLevel = 0;
+        const ListKind eList = GetListInfo(nPara, &nLevel);
+        if (eList != ListKind::None)
+        {
+            while (!aLists.empty() && aLists.back().nLevel > nLevel)
+            {
+                closeTopItem();
+                aHtml.append(aLists.back().eKind == ListKind::Bullet ? "</ul>" : "</ol>");
+                aLists.pop_back();
+            }
+            if (!aLists.empty() && aLists.back().nLevel == nLevel
+                && aLists.back().eKind != eList)
+            {
+                closeTopItem();
+                aHtml.append(aLists.back().eKind == ListKind::Bullet ? "</ul>" : "</ol>");
+                aLists.pop_back();
+            }
+            if (aLists.empty() || aLists.back().nLevel < nLevel)
+            {
+                aHtml.append(eList == ListKind::Bullet ? "<ul>" : "<ol>");
+                aLists.push_back({ eList, nLevel, false });
+            }
+            else
+                closeTopItem();
+            aHtml.append("<li");
+            const OUString aCss = ParagraphCss(*pEngine, nPara, true);
+            if (!aCss.isEmpty())
+                aHtml.append(u" style=\"" + EscapeHtmlAttr(aCss) + u"\""_ustr);
+            aHtml.append(">");
+            aLists.back().bItemOpen = true;
+            AppendInlineHtml(aHtml, *pEngine, nPara, aText);
+            continue;
+        }
+        closeAllLists();
 
-        std::vector<sal_Int32> aBreaks{ 0, nLen };
-        std::vector<EECharAttrib> aAttrs;
-        pEngine->GetCharAttribs(nPara, aAttrs);
-        for (const EECharAttrib& rAttr : aAttrs)
+        const ParagraphStyle eStyle = ClassifyParagraph(*pEngine, nPara);
+        const char* pTag = "p";
+        switch (eStyle)
         {
-            const sal_Int32 nStart = std::clamp<sal_Int32>(rAttr.nStart, 0, nLen);
-            const sal_Int32 nEnd = std::clamp<sal_Int32>(rAttr.nEnd, 0, nLen);
-            aBreaks.push_back(nStart);
-            aBreaks.push_back(nEnd);
+            case ParagraphStyle::Heading1:
+                pTag = "h1";
+                break;
+            case ParagraphStyle::Heading2:
+                pTag = "h2";
+                break;
+            case ParagraphStyle::Heading3:
+                pTag = "h3";
+                break;
+            case ParagraphStyle::Quote:
+                pTag = "blockquote";
+                break;
+            case ParagraphStyle::Code:
+                pTag = "pre";
+                break;
+            case ParagraphStyle::Normal:
+                break;
         }
-        std::sort(aBreaks.begin(), aBreaks.end());
-        aBreaks.erase(std::unique(aBreaks.begin(), aBreaks.end()), aBreaks.end());
-        for (size_t i = 0; i + 1 < aBreaks.size(); ++i)
-        {
-            const sal_Int32 nStart = aBreaks[i];
-            const sal_Int32 nEnd = aBreaks[i + 1];
-            if (nEnd <= nStart)
-                continue;
-            const SfxItemSet aSet = pEngine->GetAttribs(nPara, nStart, nEnd);
-            const SvxWeightItem* pWeight
-                = static_cast<const SvxWeightItem*>(aSet.GetItem(EE_CHAR_WEIGHT, false));
-            const SvxPostureItem* pPosture
-                = static_cast<const SvxPostureItem*>(aSet.GetItem(EE_CHAR_ITALIC, false));
-            const SvxUnderlineItem* pUnderline
-                = static_cast<const SvxUnderlineItem*>(aSet.GetItem(EE_CHAR_UNDERLINE, false));
-            if (pWeight && pWeight->GetWeight() >= WEIGHT_BOLD)
-                aHtml += u"<strong>"_ustr;
-            if (pPosture && pPosture->GetPosture() != ITALIC_NONE)
-                aHtml += u"<em>"_ustr;
-            if (pUnderline && pUnderline->GetLineStyle() != LINESTYLE_NONE)
-                aHtml += u"<u>"_ustr;
-            aHtml += EscapeHtml(aText.copy(nStart, nEnd - nStart));
-            if (pUnderline && pUnderline->GetLineStyle() != LINESTYLE_NONE)
-                aHtml += u"</u>"_ustr;
-            if (pPosture && pPosture->GetPosture() != ITALIC_NONE)
-                aHtml += u"</em>"_ustr;
-            if (pWeight && pWeight->GetWeight() >= WEIGHT_BOLD)
-                aHtml += u"</strong>"_ustr;
-        }
-        aHtml += OUString::createFromAscii("</") + OUString::createFromAscii(pTag) + ">";
+        aHtml.append(u"<"_ustr + OUString::createFromAscii(pTag));
+        const OUString aCss = ParagraphCss(*pEngine, nPara, false);
+        if (!aCss.isEmpty())
+            aHtml.append(u" style=\"" + EscapeHtmlAttr(aCss) + u"\""_ustr);
+        aHtml.append(">");
+        AppendInlineHtml(aHtml, *pEngine, nPara, aText);
+        aHtml.append(u"</"_ustr + OUString::createFromAscii(pTag) + u">"_ustr);
     }
-    return aHtml;
+    closeAllLists();
+    return aHtml.makeStringAndClear();
+}
+
+void GuideEditView::EditViewSelectionChange()
+{
+    WeldEditView::EditViewSelectionChange();
+    NotifyChanged();
+}
+
+bool GuideEditView::KeyInput(const KeyEvent& rKEvt)
+{
+    const vcl::KeyCode aCode = rKEvt.GetKeyCode();
+    if (aCode.GetCode() == KEY_F3 && !aCode.IsMod1() && !aCode.IsMod2() && m_aFindKeyHdl)
+    {
+        m_aFindKeyHdl(aCode.IsShift());
+        return true;
+    }
+    return WeldEditView::KeyInput(rKEvt);
+}
+
+void GuideEditView::EditViewInvalidate(const tools::Rectangle& /*rRect*/)
+{
+    Invalidate();
+}
+
+void GuideEditView::Paint(vcl::RenderContext& rRenderContext, const tools::Rectangle& rRect)
+{
+    WeldEditView::Paint(rRenderContext, rRect);
+    PaintListMarkers(rRenderContext);
+}
+
+void GuideEditView::PaintListMarkers(vcl::RenderContext& rRenderContext)
+{
+    EditEngine* pEngine = GetEditEngine();
+    EditView* pView = GetEditView();
+    if (!pEngine || !pView)
+        return;
+    const sal_Int32 nCount = pEngine->GetParagraphCount();
+    if (nCount <= 0)
+        return;
+    const StyleSettings& rStyle = Application::GetSettings().GetStyleSettings();
+    vcl::Font aFont = rStyle.GetAppFont();
+    aFont.SetWeight(WEIGHT_NORMAL);
+    aFont.SetItalic(ITALIC_NONE);
+    aFont.SetAlignment(ALIGN_BASELINE);
+    rRenderContext.SetTextColor(rStyle.GetFieldTextColor());
+    for (sal_Int32 nPara = 0; nPara < nCount; ++nPara)
+    {
+        sal_Int16 nLevel = 0;
+        const ListKind eKind = GetListInfo(nPara, &nLevel);
+        if (eKind == ListKind::None)
+            continue;
+        const Point aPos = pView->GetWindowPosTopLeft(nPara);
+        sal_Int32 nFontHeight = 240;
+        const SfxItemSet aParaAttrs = pEngine->GetAttribs(nPara, 0, 0);
+        if (const SvxFontHeightItem* pHeight
+            = static_cast<const SvxFontHeightItem*>(aParaAttrs.GetItem(EE_CHAR_FONTHEIGHT, false)))
+            nFontHeight = pHeight->GetHeight();
+        aFont.SetFontHeight(std::max<sal_Int32>(6, TwipToPt(nFontHeight)));
+        rRenderContext.SetFont(aFont);
+        OUString aMarker;
+        if (eKind == ListKind::Bullet)
+        {
+            const sal_UCS4 cBullet = BulletCodePoint(nLevel);
+            aMarker = OUString(&cBullet, 1);
+        }
+        else
+        {
+            sal_Int32 nNumber = 1;
+            for (sal_Int32 nPrev = nPara - 1; nPrev >= 0; --nPrev)
+            {
+                sal_Int16 nPrevLevel = 0;
+                const ListKind ePrev = GetListInfo(nPrev, &nPrevLevel);
+                if (ePrev != ListKind::Numbered)
+                    break;
+                if (nPrevLevel == nLevel)
+                    ++nNumber;
+                else if (nPrevLevel < nLevel)
+                    break;
+            }
+            aMarker = OUString::number(nNumber) + u"."_ustr;
+        }
+        const tools::Long nWidth = rRenderContext.GetTextWidth(aMarker);
+        tools::Long nX = aPos.X() - 360 - nWidth;
+        if (nX < 0)
+            nX = 0;
+        const tools::Long nBaseline = aPos.Y() + static_cast<tools::Long>(nFontHeight) * 4 / 5;
+        rRenderContext.DrawText(Point(nX, nBaseline), aMarker);
+    }
 }
 }
 

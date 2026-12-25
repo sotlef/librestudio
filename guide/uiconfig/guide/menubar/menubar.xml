@@ -26,6 +26,15 @@
             <menu:menuitem menu:id=".uno:GuideCopy"/>
             <menu:menuitem menu:id=".uno:GuidePaste"/>
             <menu:menuitem menu:id=".uno:GuideSelectAll"/>
+            <menu:menuseparator/>
+            <menu:menuitem menu:id=".uno:GuideFind"/>
+            <menu:menuitem menu:id=".uno:GuideFindNext"/>
+            <menu:menuitem menu:id=".uno:GuideFindPrevious"/>
+        </menu:menupopup>
+    </menu:menu>
+    <menu:menu menu:id=".uno:GuideInsertMenu">
+        <menu:menupopup>
+            <menu:menuitem menu:id=".uno:GuideHorizontalRule"/>
         </menu:menupopup>
     </menu:menu>
     <menu:menu menu:id=".uno:GuideTopicMenu">
@@ -42,10 +51,31 @@
             <menu:menuitem menu:id=".uno:GuideBold"/>
             <menu:menuitem menu:id=".uno:GuideItalic"/>
             <menu:menuitem menu:id=".uno:GuideUnderline"/>
+            <menu:menuitem menu:id=".uno:GuideStrikethrough"/>
+            <menu:menuseparator/>
+            <menu:menuitem menu:id=".uno:GuideSuperscript"/>
+            <menu:menuitem menu:id=".uno:GuideSubscript"/>
             <menu:menuseparator/>
             <menu:menuitem menu:id=".uno:GuideNormal"/>
             <menu:menuitem menu:id=".uno:GuideHeading1"/>
             <menu:menuitem menu:id=".uno:GuideHeading2"/>
+            <menu:menuitem menu:id=".uno:GuideHeading3"/>
+            <menu:menuitem menu:id=".uno:GuideQuote"/>
+            <menu:menuitem menu:id=".uno:GuideCode"/>
+            <menu:menuseparator/>
+            <menu:menuitem menu:id=".uno:GuideAlignLeft"/>
+            <menu:menuitem menu:id=".uno:GuideAlignCenter"/>
+            <menu:menuitem menu:id=".uno:GuideAlignRight"/>
+            <menu:menuitem menu:id=".uno:GuideAlignJustify"/>
+            <menu:menuseparator/>
+            <menu:menuitem menu:id=".uno:GuideIncreaseIndent"/>
+            <menu:menuitem menu:id=".uno:GuideDecreaseIndent"/>
+            <menu:menuseparator/>
+            <menu:menuitem menu:id=".uno:GuideBulletList"/>
+            <menu:menuitem menu:id=".uno:GuideNumberedList"/>
+            <menu:menuseparator/>
+            <menu:menuitem menu:id=".uno:GuideCharacter"/>
+            <menu:menuitem menu:id=".uno:GuideParagraph"/>
         </menu:menupopup>
     </menu:menu>
     <menu:menu menu:id=".uno:GuideBuildMenu">

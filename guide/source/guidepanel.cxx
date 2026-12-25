@@ -94,6 +94,20 @@ GuidePanel::GuidePanel(vcl::Window* pParent)
     m_xEditor = std::make_unique<GuideEditView>();
     m_xEditWeld = std::make_unique<weld::CustomWeld>(*m_xBuilder, u"editview"_ustr, *m_xEditor);
     m_xEditor->SetModifyHdl(LINK(this, GuidePanel, EditorModifiedHdl));
+    m_xEditor->SetChangeHdl([this]
+                            {
+                                if (!m_bSyncing)
+                                    NotifyFormatChanged();
+                            });
+    m_xEditor->SetFindKeyHdl([this](bool bBackward)
+                             {
+                                 if (m_aFindState.aFindWhat.isEmpty())
+                                     Say(u"Type what to find"_ustr);
+                                 else if (FindNext(bBackward))
+                                     Say(OUString());
+                                 else
+                                     Say(u"No matches found"_ustr);
+                             });
 
     if (m_xTree)
     {
@@ -112,6 +126,11 @@ GuidePanel::~GuidePanel() { disposeOnce(); }
 
 void GuidePanel::dispose()
 {
+    if (m_xEditor)
+    {
+        m_xEditor->SetChangeHdl(nullptr);
+        m_xEditor->SetFindKeyHdl(nullptr);
+    }
     m_xEditWeld.reset();
     m_xEditor.reset();
     m_xTree.reset();
@@ -131,6 +150,32 @@ void GuidePanel::NotifyChanged()
         m_aChangedHdl();
 }
 
+void GuidePanel::NotifyFormatChanged()
+{
+    if (m_aFormatChangedHdl)
+        m_aFormatChangedHdl();
+}
+
+GuideEditView& GuidePanel::Editor()
+{
+    return *m_xEditor;
+}
+
+OUString GuidePanel::SelectedText() const
+{
+    return m_xEditor ? m_xEditor->SelectedText() : OUString();
+}
+
+bool GuidePanel::FindNext(bool bBackward)
+{
+    if (!m_xEditor || m_aFindState.aFindWhat.isEmpty())
+        return false;
+    FindOptions aOptions;
+    aOptions.bMatchCase = m_aFindState.bMatchCase;
+    aOptions.bWholeWords = m_aFindState.bWholeWords;
+    return m_xEditor->Find(m_aFindState.aFindWhat, bBackward, aOptions);
+}
+
 void GuidePanel::MarkModified()
 {
     if (!m_aProject.IsModified())
@@ -145,7 +190,10 @@ void GuidePanel::CommitCurrentTopic()
     if (m_sCurrentId.isEmpty() || !m_xEditor)
         return;
     if (GuideTopic* pTopic = m_aProject.Find(m_sCurrentId))
+    {
         pTopic->aContent = m_xEditor->SaveRtf();
+        pTopic->aParagraphs = m_xEditor->SaveParagraphs();
+    }
 }
 
 void GuidePanel::RebuildTree()
@@ -198,11 +246,12 @@ void GuidePanel::ShowTopic(const OUString& rId)
     if (m_xTitle)
         m_xTitle->set_text(pTopic->aTitle);
     if (m_xEditor)
-        m_xEditor->LoadRtf(pTopic->aContent);
+        m_xEditor->LoadRtf(pTopic->aContent, pTopic->aParagraphs);
     if (m_xTree)
         if (auto it = m_aIters.find(rId); it != m_aIters.end())
             m_xTree->select(*it->second);
     m_bSyncing = false;
+    NotifyFormatChanged();
 }
 
 void GuidePanel::NewProject()
@@ -291,6 +340,7 @@ void GuidePanel::DeleteTopic()
             m_xTitle->set_text(OUString());
         if (m_xEditor)
             m_xEditor->LoadRtf(OUString());
+        NotifyFormatChanged();
     }
     MarkModified();
     NotifyChanged();
@@ -317,10 +367,66 @@ void GuidePanel::ToggleUnderline()
     FocusEditor();
 }
 
-void GuidePanel::ApplyHeading(int nLevel)
+void GuidePanel::ToggleStrikeout()
 {
     if (m_xEditor)
-        m_xEditor->ApplyHeading(nLevel);
+        m_xEditor->ToggleStrikeout();
+    FocusEditor();
+}
+
+void GuidePanel::ToggleSuperscript()
+{
+    if (m_xEditor)
+        m_xEditor->ToggleSuperscript();
+    FocusEditor();
+}
+
+void GuidePanel::ToggleSubscript()
+{
+    if (m_xEditor)
+        m_xEditor->ToggleSubscript();
+    FocusEditor();
+}
+
+void GuidePanel::ApplyParagraphStyle(ParagraphStyle eStyle)
+{
+    if (m_xEditor)
+        m_xEditor->ApplyParagraphStyle(eStyle);
+    FocusEditor();
+}
+
+void GuidePanel::ApplyAlignment(int nAlign)
+{
+    if (m_xEditor)
+        m_xEditor->ApplyAlignment(nAlign);
+    FocusEditor();
+}
+
+void GuidePanel::ChangeIndent(int nDelta)
+{
+    if (m_xEditor)
+        m_xEditor->ChangeIndent(nDelta);
+    FocusEditor();
+}
+
+void GuidePanel::ToggleBulletList()
+{
+    if (m_xEditor)
+        m_xEditor->ToggleBulletList();
+    FocusEditor();
+}
+
+void GuidePanel::ToggleNumberedList()
+{
+    if (m_xEditor)
+        m_xEditor->ToggleNumberedList();
+    FocusEditor();
+}
+
+void GuidePanel::InsertHorizontalRule()
+{
+    if (m_xEditor)
+        m_xEditor->InsertHorizontalRule();
     FocusEditor();
 }
 
@@ -403,12 +509,22 @@ bool GuidePanel::ExportHtml(const OUString& rIndexUrl, OUString& rError)
     tocLevel(OUString(), aToc);
 
     const OUString aStyle
-        = u"body{margin:0;font-family:sans-serif;display:flex;min-height:100vh;}"
+        = u"body{margin:0;font-family:sans-serif;display:flex;min-height:100vh;color:#222;}"
           "nav.toc{width:240px;padding:16px;background:#f4f4f4;border-right:1px solid #ddd;}"
           "nav.toc ul{list-style:none;padding-left:16px;}"
           "nav.toc a{text-decoration:none;color:#1a4f8b;}"
           "main.content{padding:24px 32px;max-width:860px;line-height:1.5;}"
-          "h1,h2{color:#1a4f8b;}"_ustr;
+          "h1,h2,h3{color:#1a4f8b;line-height:1.25;margin:0;font-family:sans-serif;}"
+          "h1{font-size:24pt;}"
+          "h2{font-size:18pt;}"
+          "h3{font-size:14pt;}"
+          "p{margin:0;}"
+          "blockquote{margin-left:0;margin-right:0;padding-left:8pt;border-left:3px solid #ddd;color:#555;}"
+          "pre{margin:0;font-family:'Liberation Mono','DejaVu Sans Mono',monospace;"
+          "font-size:11pt;background:#f6f8fa;padding:8pt 12pt;white-space:pre-wrap;}"
+          "hr{border:none;border-top:1px solid #bbb;margin:12pt 0;}"
+          "ul,ol{margin-top:0;margin-bottom:0;padding-left:24pt;}"
+          "li{margin:0;}"_ustr;
     if (!WriteUtf8File(aDir + u"/style.css"_ustr, aStyle))
     {
         rError = u"Cannot write the HTML output"_ustr;
@@ -425,7 +541,7 @@ bool GuidePanel::ExportHtml(const OUString& rIndexUrl, OUString& rError)
             bOk = false;
             break;
         }
-        m_xEditor->LoadRtf(rTopic.aContent);
+        m_xEditor->LoadRtf(rTopic.aContent, rTopic.aParagraphs);
         const OUString aBody = m_xEditor->ToHtml();
         const OUString aUrl = aDir + u"/"_ustr + SafeFileName(rTopic.aId) + u".html"_ustr;
         if (!WriteUtf8File(aUrl, PageFor(rTopic.aTitle, aToc, aBody)))
@@ -436,8 +552,9 @@ bool GuidePanel::ExportHtml(const OUString& rIndexUrl, OUString& rError)
     }
     if (m_xEditor && !aSavedId.isEmpty())
         if (const GuideTopic* pTopic = m_aProject.Find(aSavedId))
-            m_xEditor->LoadRtf(pTopic->aContent);
+            m_xEditor->LoadRtf(pTopic->aContent, pTopic->aParagraphs);
     m_bSyncing = false;
+    NotifyFormatChanged();
 
     if (!bOk)
     {
@@ -484,6 +601,7 @@ IMPL_LINK_NOARG(GuidePanel, EditorModifiedHdl, LinkParamNone*, void)
     if (m_bSyncing)
         return;
     MarkModified();
+    NotifyFormatChanged();
 }
 
 

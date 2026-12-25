@@ -44,6 +44,10 @@ public:
     {
         m_aChangedHdl = std::move(aHandler);
     }
+    void SetFormatChangedHandler(std::function<void()> aHandler)
+    {
+        m_aFormatChangedHdl = std::move(aHandler);
+    }
 
     void NewProject();
     bool OpenProject(const OUString& rUrl);
@@ -63,13 +67,26 @@ public:
     void ToggleBold();
     void ToggleItalic();
     void ToggleUnderline();
-    void ApplyHeading(int nLevel);
+    void ToggleStrikeout();
+    void ToggleSuperscript();
+    void ToggleSubscript();
+    void ApplyParagraphStyle(ParagraphStyle eStyle);
+    void ApplyAlignment(int nAlign);
+    void ChangeIndent(int nDelta);
+    void ToggleBulletList();
+    void ToggleNumberedList();
+    void InsertHorizontalRule();
     void UndoEdit();
     void RedoEdit();
     void CutSelection();
     void CopySelection();
     void PasteSelection();
     void SelectAllText();
+
+    FindDialogState& FindState() { return m_aFindState; }
+    bool FindNext(bool bBackward);
+    OUString SelectedText() const;
+    GuideEditView& Editor();
 
     bool ExportHtml(const OUString& rIndexUrl, OUString& rError);
     void FocusEditor();
@@ -84,6 +101,7 @@ private:
     void ShowTopic(const OUString& rId);
     void MarkModified();
     void NotifyChanged();
+    void NotifyFormatChanged();
     void Say(const OUString& rMessage) const;
 
     GuideProject m_aProject;
@@ -97,6 +115,8 @@ private:
     std::unique_ptr<weld::CustomWeld> m_xEditWeld;
     std::function<void(const OUString&)> m_aMessageHdl;
     std::function<void()> m_aChangedHdl;
+    std::function<void()> m_aFormatChangedHdl;
+    FindDialogState m_aFindState;
 };
 }
 

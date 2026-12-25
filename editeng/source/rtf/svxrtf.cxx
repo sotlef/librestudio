@@ -194,6 +194,10 @@ INSINGLECHAR:
         bNewGroup = false;
         break;
     case RTF_INFO:
+    case RTF_LISTTABLE:
+    case RTF_LISTOVERRIDETABLE:
+        while (nNextCh == ' ' || nNextCh == '\n' || nNextCh == '\r')
+            nNextCh = GetNextChar();
         SkipGroup();
         break;
 
@@ -932,6 +936,7 @@ void SvxRTFParser::BuildWhichTable()
     // the SlotIds from POOL.
     static constexpr sal_uInt16 WIDS[] {
              SID_ATTR_CHAR_CASEMAP,        SID_ATTR_BRUSH_CHAR,        SID_ATTR_CHAR_COLOR,
+             SID_ATTR_CHAR_BACK_COLOR,
              SID_ATTR_CHAR_CONTOUR,        SID_ATTR_CHAR_STRIKEOUT,    SID_ATTR_CHAR_ESCAPEMENT,
              SID_ATTR_CHAR_FONT,           SID_ATTR_CHAR_FONTHEIGHT,   SID_ATTR_CHAR_KERNING,
              SID_ATTR_CHAR_LANGUAGE,       SID_ATTR_CHAR_POSTURE,      SID_ATTR_CHAR_SHADOWED,
