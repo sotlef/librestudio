@@ -454,6 +454,8 @@ private:
     double FoldGuideGap() const;
     double FoldTickLength() const;
     void UpdateFoldHover(const Point& rMouse);
+    tools::Rectangle FoldEllipsisRect(sal_Int32 nLine) const;
+    sal_Int32 FoldLineAtEllipsis(const Point& rMouse) const;
 
     // the two helpers the line commands above are written with
     void LineSpan(sal_Int32& rFirst, sal_Int32& rLast) const;
@@ -565,8 +567,8 @@ private:
     bool m_bFoldingEnabled = false;
     /// start line of the fold whose chevron or tree line the mouse is over
     sal_Int32 m_nHoverFoldStart = -1;
-    /// true while the pointer is over the gutter and shows the arrow cursor
-    bool m_bGutterCursor = false;
+    /// true while the pointer is over the gutter or a fold ellipsis and shows the arrow
+    bool m_bArrowCursor = false;
     /// false in a host that has no breakpoints to show (SetBreakpointArea)
     bool m_bBreakpointArea = true;
     /// what the host's language table says a line comment starts with (empty: the

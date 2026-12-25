@@ -3169,6 +3169,15 @@ bool CodeEditView::MouseButtonDown(const MouseEvent& rEvent)
         }
         CloseCompletion();
     }
+    if (rEvent.IsLeft() && m_bFoldingEnabled)
+    {
+        const sal_Int32 nEllipsisLine = FoldLineAtEllipsis(rEvent.GetPosPixel());
+        if (nEllipsisLine >= 0)
+        {
+            UnfoldAtLine(nEllipsisLine);
+            return true;
+        }
+    }
     // The fold strip is the rightmost part of the gutter, just before the text:
     // a click there toggles the block whose arrow is on that row.
     if (rEvent.IsLeft() && m_bFontMeasured && m_bFoldingEnabled)
@@ -3243,14 +3252,49 @@ bool CodeEditView::MouseMove(const MouseEvent& rEvent)
     const bool bLeave = rEvent.IsLeaveWindow();
     const Point aMouse = bLeave ? Point(-1, -1) : rEvent.GetPosPixel();
     UpdateFoldHover(aMouse);
-    const bool bGutter = !bLeave && m_bFontMeasured && aMouse.X() >= 0
-                         && aMouse.X() < GutterWidth();
-    if (bGutter != m_bGutterCursor && GetDrawingArea())
+    const bool bArrow = !bLeave && m_bFontMeasured
+                        && ((aMouse.X() >= 0 && aMouse.X() < GutterWidth())
+                            || FoldLineAtEllipsis(aMouse) >= 0);
+    if (bArrow != m_bArrowCursor && GetDrawingArea())
     {
-        m_bGutterCursor = bGutter;
-        GetDrawingArea()->set_cursor(bGutter ? PointerStyle::Arrow : PointerStyle::Text);
+        m_bArrowCursor = bArrow;
+        GetDrawingArea()->set_cursor(bArrow ? PointerStyle::Arrow : PointerStyle::Text);
     }
     return false;
+}
+
+tools::Rectangle CodeEditView::FoldEllipsisRect(sal_Int32 nLine) const
+{
+    if (!m_bFontMeasured || m_nLineHeight <= 0 || m_nCharWidth <= 0 || nLine < 0
+        || static_cast<size_t>(nLine) >= m_aLines.size())
+        return {};
+    const FoldRange* pFold = FindFoldAtLine(nLine);
+    if (!pFold || !pFold->bFolded)
+        return {};
+    const sal_Int32 nRow = RowOfLine(nLine);
+    if (nRow < 0)
+        return {};
+    const tools::Long nTop = m_xScroll->vadjustment_get_value();
+    const OUString& rLine = m_aLines[nLine];
+    const tools::Long nBoxX = ColumnX(rLine, rLine.getLength()) + m_nCharWidth;
+    const tools::Long nBoxWidth = 3 * m_nCharWidth + 4;
+    return tools::Rectangle(Point(nBoxX, nRow * m_nLineHeight - nTop),
+                            Size(nBoxWidth, m_nLineHeight));
+}
+
+sal_Int32 CodeEditView::FoldLineAtEllipsis(const Point& rMouse) const
+{
+    if (!m_bFoldingEnabled || !m_bFontMeasured || m_nLineHeight <= 0 || m_aVisibleLines.empty())
+        return -1;
+    const tools::Long nY = rMouse.Y() + m_xScroll->vadjustment_get_value();
+    if (nY < 0)
+        return -1;
+    const sal_Int32 nRow = nY / m_nLineHeight;
+    if (nRow < 0 || nRow >= RowCount())
+        return -1;
+    const sal_Int32 nLine = m_aVisibleLines[nRow];
+    const tools::Rectangle aRect = FoldEllipsisRect(nLine);
+    return !aRect.IsEmpty() && aRect.Contains(rMouse) ? nLine : -1;
 }
 
 void CodeEditView::UpdateFoldHover(const Point& rMouse)
@@ -4636,16 +4680,15 @@ void CodeEditView::Paint(vcl::RenderContext& rRenderContext, const tools::Rectan
         const FoldRange* pFold = FindFoldAtLine(nLine);
         if (pFold && pFold->bFolded)
         {
-            const tools::Long nBoxX = ColumnX(rLine, rLine.getLength()) + m_nCharWidth;
-            const tools::Long nBoxWidth = 3 * m_nCharWidth + 4;
+            const tools::Rectangle aEllipsis = FoldEllipsisRect(nLine);
             Color aBox = rStyle.GetHighlightColor();
             aBox.Merge(rStyle.GetFieldColor(), 35);
             rRenderContext.SetLineColor();
             rRenderContext.SetFillColor(aBox);
-            rRenderContext.DrawRect(tools::Rectangle(
-                Point(nBoxX, nRow * m_nLineHeight - nTop), Size(nBoxWidth, m_nLineHeight)));
+            rRenderContext.DrawRect(aEllipsis);
             rRenderContext.SetTextColor(rStyle.GetFieldTextColor());
-            rRenderContext.DrawText(Point(nBoxX + 2, nY), u"..."_ustr);
+            rRenderContext.DrawText(Point(aEllipsis.Left() + 2, aEllipsis.Top() + 1),
+                                    u"..."_ustr);
         }
     }
 
