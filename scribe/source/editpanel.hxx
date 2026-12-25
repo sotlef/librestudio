@@ -205,6 +205,11 @@ public:
 
     /// the document of the tab that is showing; empty when there is no tab
     OUString CurrentUrl() const;
+    /// What the window title says about the tab that is showing: its label, with
+    /// a leading '*' while it holds something not saved; empty when there is no
+    /// tab.  The mark is the one the tab strip and Window menu are given (IsDirty),
+    /// not the dot the tab strip may be set to show: a title always uses the star.
+    OUString CurrentTitleLabel() const;
     /// The encoding of the tab that is showing, as the document answers it; empty
     /// when there is no tab to ask.  Encoding > Reopen with Encoding... starts the
     /// list there, so that the encoding in use is the one you move away from.

@@ -1120,6 +1120,17 @@ OUString EditorPanel::CurrentUrl() const
     return it == maContents.end() ? OUString() : it->second.msUrl;
 }
 
+OUString EditorPanel::CurrentTitleLabel() const
+{
+    const DocumentContent* pContent = Showing();
+    if (!pContent)
+        return {};
+    OUString aLabel = pContent->msLabel;
+    if (aLabel.isEmpty())
+        aLabel = DisplayName(pContent->msUrl);
+    return (IsDirty(*pContent) ? u"*"_ustr : OUString()) + aLabel;
+}
+
 OUString EditorPanel::CurrentEncoding() const
 {
     const OUString aUrl = CurrentUrl();

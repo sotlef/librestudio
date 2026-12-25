@@ -70,6 +70,11 @@ private:
     /// The tab strip, the caret or the text came into a different shape: ask
     /// the status items again and let the session write itself soon.
     void StateChanged();
+    /// The title bar: the showing tab's name (with a '*' before it while it holds
+    /// something not saved) and the application's name, or the application's name
+    /// alone when no tab stands open.  Written only when it differs from what the
+    /// window already says, since the state is asked again on every caret move.
+    void UpdateWindowTitle();
 
     /// File > Open...: the picker, in the folder of the tab that is showing.
     std::vector<OUString> PickOpenFiles();

@@ -54,6 +54,7 @@
 #include <vcl/EnumContext.hxx>
 #include <vcl/menu.hxx>
 #include <vcl/svapp.hxx>
+#include <vcl/syswin.hxx>
 #include <vcl/weld/Builder.hxx>
 #include <vcl/weld/ComboBox.hxx>
 #include <vcl/weld/Dialog.hxx>
@@ -207,6 +208,7 @@ void Shell::StateChanged()
     // and this is where "showing" is decided.
     const OUString aShown = mxPanel ? mxPanel->CurrentUrl() : OUString();
     SetCurrentTabUrl(aShown);
+    UpdateWindowTitle();
 
     // A tab the message was not said about is showing: this window has nothing to
     // say about it, and the sentence is dropped here rather than only hidden, so
@@ -237,6 +239,19 @@ void Shell::StateChanged()
     rBindings.Invalidate(SID_SCRIBE_WINDOWS);
     rBindings.Invalidate(SID_SCRIBE_OPENLASTCLOSED);
     mxSession->Changed();
+}
+
+void Shell::UpdateWindowTitle()
+{
+    SystemWindow* pWindow = GetViewFrame().GetFrame().GetSystemWindow();
+    if (!pWindow)
+        return;
+    const OUString aLabel = mxPanel ? mxPanel->CurrentTitleLabel() : OUString();
+    const OUString aTitle = aLabel.isEmpty()
+                                ? u"LibreStudio Scribe"_ustr
+                                : aLabel + u" - LibreStudio Scribe"_ustr;
+    if (pWindow->GetText() != aTitle)
+        pWindow->SetText(aTitle);
 }
 
 sal_Int32 Shell::ShowFiles(const std::vector<OUString>& rUrls)
