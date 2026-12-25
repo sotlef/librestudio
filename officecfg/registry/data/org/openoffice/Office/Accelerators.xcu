@@ -396,6 +396,50 @@ Ctrl+Shift+u aka U_SHIFT_MOD1 under GTK/IBUS is for unicode key input
            for this module; Save As takes Ctrl+Alt+S, the key such an editor
            gives for writing a copy of the file under another name, and which is
            free here. -->
+      <node oor:name="com.sun.star.guide.TextDocument" oor:op="replace">
+        <node oor:name="N_MOD1" oor:op="replace">
+          <prop oor:name="Command">
+            <value xml:lang="x-no-translate">L10N SHORTCUTS - NO TRANSLATE</value>
+            <value xml:lang="en-US">.uno:GuideNewProject</value>
+          </prop>
+        </node>
+        <node oor:name="O_MOD1" oor:op="replace">
+          <prop oor:name="Command">
+            <value xml:lang="x-no-translate">L10N SHORTCUTS - NO TRANSLATE</value>
+            <value xml:lang="en-US">.uno:GuideOpenProject</value>
+          </prop>
+        </node>
+        <node oor:name="S_MOD1" oor:op="replace">
+          <prop oor:name="Command">
+            <value xml:lang="x-no-translate">L10N SHORTCUTS - NO TRANSLATE</value>
+            <value xml:lang="en-US">.uno:GuideSaveProject</value>
+          </prop>
+        </node>
+        <node oor:name="S_SHIFT_MOD1" oor:op="replace">
+          <prop oor:name="Command">
+            <value xml:lang="x-no-translate">L10N SHORTCUTS - NO TRANSLATE</value>
+            <value xml:lang="en-US">.uno:GuideSaveProjectAs</value>
+          </prop>
+        </node>
+        <node oor:name="B_MOD1" oor:op="replace">
+          <prop oor:name="Command">
+            <value xml:lang="x-no-translate">L10N SHORTCUTS - NO TRANSLATE</value>
+            <value xml:lang="en-US">.uno:GuideBold</value>
+          </prop>
+        </node>
+        <node oor:name="I_MOD1" oor:op="replace">
+          <prop oor:name="Command">
+            <value xml:lang="x-no-translate">L10N SHORTCUTS - NO TRANSLATE</value>
+            <value xml:lang="en-US">.uno:GuideItalic</value>
+          </prop>
+        </node>
+        <node oor:name="U_MOD1" oor:op="replace">
+          <prop oor:name="Command">
+            <value xml:lang="x-no-translate">L10N SHORTCUTS - NO TRANSLATE</value>
+            <value xml:lang="en-US">.uno:GuideUnderline</value>
+          </prop>
+        </node>
+      </node>
       <node oor:name="com.sun.star.scribe.TextDocument" oor:op="replace">
         <node oor:name="N_MOD1" oor:op="replace">
           <prop oor:name="Command">

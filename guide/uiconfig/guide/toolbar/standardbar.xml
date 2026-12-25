@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ * This file is part of the LibreStudio project.
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/.
+-->
+<!DOCTYPE toolbar:toolbar PUBLIC "-//OpenOffice.org//DTD OfficeDocument 1.0//EN" "toolbar.dtd">
+<toolbar:toolbar xmlns:toolbar="http://openoffice.org/2001/toolbar" xmlns:xlink="http://www.w3.org/1999/xlink">
+    <toolbar:toolbaritem xlink:href=".uno:GuideNewProject"/>
+    <toolbar:toolbaritem xlink:href=".uno:GuideOpenProject"/>
+    <toolbar:toolbaritem xlink:href=".uno:GuideSaveProject"/>
+    <toolbar:toolbarseparator/>
+    <toolbar:toolbaritem xlink:href=".uno:GuideNewTopic"/>
+    <toolbar:toolbaritem xlink:href=".uno:GuideNewSubtopic"/>
+    <toolbar:toolbaritem xlink:href=".uno:GuideDeleteTopic"/>
+    <toolbar:toolbarseparator/>
+    <toolbar:toolbaritem xlink:href=".uno:GuideBold"/>
+    <toolbar:toolbaritem xlink:href=".uno:GuideItalic"/>
+    <toolbar:toolbaritem xlink:href=".uno:GuideUnderline"/>
+    <toolbar:toolbarseparator/>
+    <toolbar:toolbaritem xlink:href=".uno:GuideNormal"/>
+    <toolbar:toolbaritem xlink:href=".uno:GuideHeading1"/>
+    <toolbar:toolbaritem xlink:href=".uno:GuideHeading2"/>
+    <toolbar:toolbarseparator/>
+    <toolbar:toolbaritem xlink:href=".uno:GuideExportHtml"/>
+</toolbar:toolbar>

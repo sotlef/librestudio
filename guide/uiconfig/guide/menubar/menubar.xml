@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ * This file is part of the LibreStudio project.
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/.
+-->
+<menu:menubar xmlns:menu="http://openoffice.org/2001/menu" menu:id="menubar">
+    <menu:menu menu:id=".uno:PickList">
+        <menu:menupopup>
+            <menu:menuitem menu:id=".uno:GuideNewProject"/>
+            <menu:menuitem menu:id=".uno:GuideOpenProject"/>
+            <menu:menuitem menu:id=".uno:GuideSaveProject"/>
+            <menu:menuitem menu:id=".uno:GuideSaveProjectAs"/>
+            <menu:menuseparator/>
+            <menu:menuitem menu:id=".uno:Quit"/>
+        </menu:menupopup>
+    </menu:menu>
+    <menu:menu menu:id=".uno:EditMenu">
+        <menu:menupopup>
+            <menu:menuitem menu:id=".uno:GuideUndo"/>
+            <menu:menuitem menu:id=".uno:GuideRedo"/>
+            <menu:menuseparator/>
+            <menu:menuitem menu:id=".uno:GuideCut"/>
+            <menu:menuitem menu:id=".uno:GuideCopy"/>
+            <menu:menuitem menu:id=".uno:GuidePaste"/>
+            <menu:menuitem menu:id=".uno:GuideSelectAll"/>
+        </menu:menupopup>
+    </menu:menu>
+    <menu:menu menu:id=".uno:GuideTopicMenu">
+        <menu:menupopup>
+            <menu:menuitem menu:id=".uno:GuideNewTopic"/>
+            <menu:menuitem menu:id=".uno:GuideNewSubtopic"/>
+            <menu:menuseparator/>
+            <menu:menuitem menu:id=".uno:GuideRenameTopic"/>
+            <menu:menuitem menu:id=".uno:GuideDeleteTopic"/>
+        </menu:menupopup>
+    </menu:menu>
+    <menu:menu menu:id=".uno:GuideFormatMenu">
+        <menu:menupopup>
+            <menu:menuitem menu:id=".uno:GuideBold"/>
+            <menu:menuitem menu:id=".uno:GuideItalic"/>
+            <menu:menuitem menu:id=".uno:GuideUnderline"/>
+            <menu:menuseparator/>
+            <menu:menuitem menu:id=".uno:GuideNormal"/>
+            <menu:menuitem menu:id=".uno:GuideHeading1"/>
+            <menu:menuitem menu:id=".uno:GuideHeading2"/>
+        </menu:menupopup>
+    </menu:menu>
+    <menu:menu menu:id=".uno:GuideBuildMenu">
+        <menu:menupopup>
+            <menu:menuitem menu:id=".uno:GuideExportHtml"/>
+        </menu:menupopup>
+    </menu:menu>
+</menu:menubar>

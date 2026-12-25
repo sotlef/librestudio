@@ -693,6 +693,28 @@
            is what makes scribe::DocShell's
            SetDocumentServiceName("com.sun.star.scribe.TextDocument") mean
            anything. -->
+      <node oor:name="com.sun.star.guide.TextDocument" oor:op="replace">
+        <prop oor:name="ooSetupFactoryDocumentService" oor:finalized="true"/>
+        <prop oor:name="ooSetupFactoryActualFilter" oor:finalized="true"/>
+        <prop oor:name="ooSetupFactoryActualTemplateFilter" oor:finalized="true"/>
+        <prop oor:name="ooSetupFactoryDefaultFilter" oor:finalized="true"/>
+        <prop oor:name="ooSetupFactoryEmptyDocumentURL" oor:finalized="true"/>
+        <prop oor:name="ooSetupFactoryCommandConfigRef">
+          <value>GuideCommands</value>
+        </prop>
+        <prop oor:name="ooSetupFactoryShortName">
+          <value>Guide</value>
+        </prop>
+        <prop oor:name="ooSetupFactoryWindowStateConfigRef">
+          <value>GuideWindowState</value>
+        </prop>
+        <prop oor:name="ooSetupFactoryCmdCategoryConfigRef">
+          <value>GenericCategories</value>
+        </prop>
+        <prop oor:name="ooSetupFactoryUIName">
+          <value>LibreStudio Guide</value>
+        </prop>
+      </node>
       <node oor:name="com.sun.star.scribe.TextDocument" oor:op="replace">
         <prop oor:name="ooSetupFactoryDocumentService" oor:finalized="true"/>
         <prop oor:name="ooSetupFactoryActualFilter" oor:finalized="true"/>

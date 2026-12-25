@@ -370,6 +370,15 @@ foreach (_pp_theme IN LISTS WITH_THEMES)
     set(_pp_links_out "${POSTPROCESS_IMAGES_DIR}/${_pp_theme}_links.txt")
     string(REPLACE "_svg" "" _pp_theme_no_svg "${_pp_theme}")
     string(REPLACE "_dark" "" _pp_theme_no_dark "${_pp_theme}")
+    set(_pp_links_deps "")
+    foreach (_pp_links_candidate
+            "${CMAKE_SOURCE_DIR}/icon-themes/${_pp_theme}/links.txt"
+            "${CMAKE_SOURCE_DIR}/icon-themes/${_pp_theme_no_svg}/links.txt"
+            "${CMAKE_SOURCE_DIR}/icon-themes/${_pp_theme_no_dark}/links.txt")
+        if (EXISTS "${_pp_links_candidate}")
+            list(APPEND _pp_links_deps "${_pp_links_candidate}")
+        endif ()
+    endforeach ()
     add_custom_command(
         OUTPUT "${_pp_links_out}"
         COMMAND sh -c "\
@@ -384,6 +393,7 @@ else \
   fi; \
 fi; \
 mv '${_pp_links_out}.tmp' '${_pp_links_out}'"
+        DEPENDS ${_pp_links_deps}
         COMMENT "postprocess: ${_pp_theme}_links.txt"
         VERBATIM)
 endforeach ()

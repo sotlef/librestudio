@@ -1,0 +1,103 @@
+/* -*- Mode: C++; tab-width: 4; indent-tabs-mode: nil; c-basic-offset: 4 -*- */
+/*
+ * This file is part of the LibreStudio project.
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/.
+ */
+
+#pragma once
+
+#include "guideproject.hxx"
+
+#include <vcl/InterimItemWindow.hxx>
+#include <vcl/weld/Builder.hxx>
+#include <vcl/weld/Entry.hxx>
+#include <vcl/weld/TreeView.hxx>
+
+#include <functional>
+#include <map>
+#include <memory>
+
+namespace weld
+{
+class CustomWeld;
+}
+
+namespace guide
+{
+class GuideEditView;
+
+class GuidePanel final : public InterimItemWindow
+{
+public:
+    explicit GuidePanel(vcl::Window* pParent);
+    ~GuidePanel() override;
+    void dispose() override;
+
+    void SetMessageHandler(std::function<void(const OUString&)> aHandler)
+    {
+        m_aMessageHdl = std::move(aHandler);
+    }
+    void SetChangedHandler(std::function<void()> aHandler)
+    {
+        m_aChangedHdl = std::move(aHandler);
+    }
+
+    void NewProject();
+    bool OpenProject(const OUString& rUrl);
+    bool SaveProject(const OUString& rUrl);
+
+    bool HasProjectFile() const { return !m_aProject.Url().isEmpty(); }
+    const OUString& ProjectUrl() const { return m_aProject.Url(); }
+    OUString ProjectName() const { return m_aProject.DisplayName(); }
+    bool IsModified() const { return m_aProject.IsModified(); }
+    bool HasTopics() const { return !m_aProject.Topics().empty(); }
+    bool HasCurrentTopic() const { return !m_sCurrentId.isEmpty(); }
+
+    void AddTopic(bool bChild);
+    void RequestRenameTopic();
+    void DeleteTopic();
+
+    void ToggleBold();
+    void ToggleItalic();
+    void ToggleUnderline();
+    void ApplyHeading(int nLevel);
+    void UndoEdit();
+    void RedoEdit();
+    void CutSelection();
+    void CopySelection();
+    void PasteSelection();
+    void SelectAllText();
+
+    bool ExportHtml(const OUString& rIndexUrl, OUString& rError);
+    void FocusEditor();
+
+private:
+    DECL_LINK(SelectionChangedHdl, weld::ItemView&, void);
+    DECL_LINK(TitleChangedHdl, weld::TextWidget&, void);
+    DECL_LINK(EditorModifiedHdl, LinkParamNone*, void);
+
+    void CommitCurrentTopic();
+    void RebuildTree();
+    void ShowTopic(const OUString& rId);
+    void MarkModified();
+    void NotifyChanged();
+    void Say(const OUString& rMessage) const;
+
+    GuideProject m_aProject;
+    OUString m_sCurrentId;
+    bool m_bSyncing = false;
+    std::map<OUString, std::unique_ptr<weld::TreeIter>> m_aIters;
+
+    std::unique_ptr<weld::TreeView> m_xTree;
+    std::unique_ptr<weld::Entry> m_xTitle;
+    std::unique_ptr<GuideEditView> m_xEditor;
+    std::unique_ptr<weld::CustomWeld> m_xEditWeld;
+    std::function<void(const OUString&)> m_aMessageHdl;
+    std::function<void()> m_aChangedHdl;
+};
+}
+
+/* vim:set shiftwidth=4 softtabstop=4 expandtab: */

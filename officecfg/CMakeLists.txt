@@ -363,6 +363,8 @@ set(OFFICECFG_SCHEMA_FILES
     org/openoffice/Office/UI/MathCommands.xcs
     org/openoffice/Office/UI/MathWindowState.xcs
     org/openoffice/Office/UI/ReportCommands.xcs
+    org/openoffice/Office/UI/GuideCommands.xcs
+    org/openoffice/Office/UI/GuideWindowState.xcs
     org/openoffice/Office/UI/ScribeCommands.xcs
     org/openoffice/Office/UI/ScribeWindowState.xcs
     org/openoffice/Office/UI/Sidebar.xcs
@@ -531,6 +533,8 @@ set(OFFICECFG_LOCALIZED_FILES
     org/openoffice/Office/UI/DrawWindowState.xcu
     org/openoffice/Office/UI/ImpressWindowState.xcu
     org/openoffice/Office/UI/MathWindowState.xcu
+    org/openoffice/Office/UI/GuideCommands.xcu
+    org/openoffice/Office/UI/GuideWindowState.xcu
     org/openoffice/Office/UI/ScribeCommands.xcu
     org/openoffice/Office/UI/ScribeWindowState.xcu
     org/openoffice/Office/UI/Sidebar.xcu
@@ -614,6 +618,8 @@ set(OFFICECFG_MAIN_XCS
     Office/UI/GlobalSettings.xcs
     Office/UI/Infobar.xcs
     Office/UI/Sidebar.xcs
+    Office/UI/GuideCommands.xcs
+    Office/UI/GuideWindowState.xcs
     Office/UI/ScribeCommands.xcs
     Office/UI/ScribeWindowState.xcs
     Office/UI/StartModuleCommands.xcs
@@ -683,6 +689,8 @@ set(OFFICECFG_MAIN_XCU
     Office/UI/GenericCategories.xcu
     Office/UI/GenericCommands.xcu
     Office/UI/Sidebar.xcu
+    Office/UI/GuideCommands.xcu
+    Office/UI/GuideWindowState.xcu
     Office/UI/ScribeCommands.xcu
     Office/UI/ScribeWindowState.xcu
     Office/UI/StartModuleWindowState.xcu

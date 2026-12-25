@@ -1459,6 +1459,11 @@ add_subdirectory(code)
 # library and treats codeservices and Code's .ui files as runtime assets.
 add_subdirectory(scribe)
 
+# "Guide" -- a help-authoring application on VCL, sfx2/framework and the
+# editeng rich-text engine, with a topic tree, project persistence and HTML
+# export (guide/CMakeLists.txt).
+add_subdirectory(guide)
+
 # cppuhelper is added last: it consumes the comprehensive header variants of
 # udkapi, offapi and its own private registry, all of which have to be declared
 # before it.
