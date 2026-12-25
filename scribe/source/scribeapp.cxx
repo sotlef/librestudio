@@ -42,12 +42,14 @@
 #endif
 
 #include <com/sun/star/awt/XWindow2.hpp>
+#include <com/sun/star/beans/XPropertySet.hpp>
 #include <com/sun/star/code/semantic/theSemanticTokenController.hpp>
 #include <com/sun/star/frame/Desktop.hpp>
 #include <com/sun/star/frame/Frame.hpp>
 #include <com/sun/star/frame/XFramesSupplier.hpp>
 #include <com/sun/star/frame/XDesktop2.hpp>
 #include <com/sun/star/frame/XFrame2.hpp>
+#include <com/sun/star/frame/XLayoutManager.hpp>
 #include <com/sun/star/frame/XModel3.hpp>
 #include <com/sun/star/frame/XSynchronousFrameLoader.hpp>
 #include <com/sun/star/lang/EventObject.hpp>
@@ -425,6 +427,27 @@ int ScribeApplication::Main()
         SfxViewFrame* pViewFrame = SfxViewFrame::GetFirst(xDocShell.get(), false);
         if (pViewFrame)
             pViewFrame->GetFrame().AppearWithUpdate();
+
+        // The framework's menu-bar closer is the office's way back to the start
+        // centre: it puts a close button at the right of the menu bar of the only
+        // visible frame and dispatches .uno:CloseWin, which in Scribe's single
+        // window ends the whole application.  Scribe has tabs and no start
+        // centre, so switch that button off for its layout manager.
+        try
+        {
+            uno::Reference<frame::XLayoutManager> xLayoutManager(
+                xFrame->getLayoutManager(), uno::UNO_QUERY);
+            if (xLayoutManager.is())
+            {
+                uno::Reference<beans::XPropertySet> xLayoutProps(
+                    xLayoutManager, uno::UNO_QUERY_THROW);
+                xLayoutProps->setPropertyValue(u"MenuBarCloser"_ustr, uno::Any(false));
+            }
+        }
+        catch (const uno::Exception& rException)
+        {
+            SAL_WARN("scribe", "cannot hide the menu bar close button: " << rException.Message);
+        }
 
         // What this window's user interface works on, said to the office -- the one
         // announcement of it this window ever makes, made here because that is where
