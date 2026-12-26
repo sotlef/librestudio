@@ -58,6 +58,7 @@ private:
     std::vector<OUString> PickOpenFiles();
     OUString PickSaveName(const OUString& rTitle, const OUString& rDefaultName);
     OUString PickExportIndex();
+    OUString PickFolder(const OUString& rTitle, const OUString& rStartFolder);
 
     VclPtr<GuidePanel> mxPanel;
     OUString msMessage;

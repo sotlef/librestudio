@@ -30,13 +30,6 @@ enum class ListKind
     Numbered
 };
 
-struct ParagraphMeta
-{
-    ParagraphStyle eStyle = ParagraphStyle::Normal;
-    ListKind eList = ListKind::None;
-    sal_Int16 nListLevel = 0;
-};
-
 struct FindOptions
 {
     bool bMatchCase = false;
@@ -50,6 +43,9 @@ struct FindDialogState
     bool bMatchCase = false;
     bool bWholeWords = false;
 };
+
+OUString HorizontalRuleText();
+bool IsHorizontalRuleText(const OUString& rText);
 }
 
 /* vim:set shiftwidth=4 softtabstop=4 expandtab: */

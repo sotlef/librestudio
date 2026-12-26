@@ -8,11 +8,13 @@
  */
 
 #include "guideproject.hxx"
+#include "guidezip.hxx"
 
 #include <osl/detail/file.h>
 #include <osl/file.hxx>
 #include <rtl/strbuf.hxx>
 #include <rtl/uri.hxx>
+#include <rtl/ustrbuf.hxx>
 #include <sal/log.hxx>
 
 #include <boost/property_tree/json_parser.hpp>
@@ -20,6 +22,7 @@
 
 #include <algorithm>
 #include <set>
+#include <cstring>
 #include <sstream>
 
 namespace guide
@@ -29,75 +32,7 @@ namespace
 namespace pt = boost::property_tree;
 
 constexpr char ProjectFormat[] = "librestudio-guide-project";
-constexpr char FormatVersion[] = "2";
-
-OUString EncodeParagraphMeta(const ParagraphMeta& rMeta)
-{
-    const char* pStyle = "normal";
-    switch (rMeta.eStyle)
-    {
-        case ParagraphStyle::Heading1:
-            pStyle = "h1";
-            break;
-        case ParagraphStyle::Heading2:
-            pStyle = "h2";
-            break;
-        case ParagraphStyle::Heading3:
-            pStyle = "h3";
-            break;
-        case ParagraphStyle::Quote:
-            pStyle = "quote";
-            break;
-        case ParagraphStyle::Code:
-            pStyle = "code";
-            break;
-        case ParagraphStyle::Normal:
-            break;
-    }
-    OUString aText = OUString::createFromAscii(pStyle);
-    if (rMeta.eList == ListKind::Bullet)
-        aText += u"+bullet"_ustr;
-    else if (rMeta.eList == ListKind::Numbered)
-        aText += u"+numbered"_ustr;
-    if (rMeta.eList != ListKind::None && rMeta.nListLevel > 0)
-        aText += u":"_ustr + OUString::number(rMeta.nListLevel);
-    return aText;
-}
-
-ParagraphMeta DecodeParagraphMeta(const OUString& rText)
-{
-    ParagraphMeta aMeta;
-    OUString aStyle = rText;
-    OUString aList;
-    const sal_Int32 nPlus = rText.indexOf(u'+');
-    if (nPlus >= 0)
-    {
-        aStyle = rText.copy(0, nPlus);
-        aList = rText.copy(nPlus + 1);
-    }
-    if (aStyle == u"h1" || aStyle == u"heading1")
-        aMeta.eStyle = ParagraphStyle::Heading1;
-    else if (aStyle == u"h2" || aStyle == u"heading2")
-        aMeta.eStyle = ParagraphStyle::Heading2;
-    else if (aStyle == u"h3" || aStyle == u"heading3")
-        aMeta.eStyle = ParagraphStyle::Heading3;
-    else if (aStyle == u"quote")
-        aMeta.eStyle = ParagraphStyle::Quote;
-    else if (aStyle == u"code")
-        aMeta.eStyle = ParagraphStyle::Code;
-
-    if (aList.startsWith(u"bullet") || aList.startsWith(u"numbered"))
-    {
-        aMeta.eList = aList.startsWith(u"bullet") ? ListKind::Bullet : ListKind::Numbered;
-        const sal_Int32 nColon = aList.indexOf(u':');
-        if (nColon >= 0)
-        {
-            const sal_Int32 nLevel = aList.copy(nColon + 1).toInt32();
-            aMeta.nListLevel = static_cast<sal_Int16>(std::clamp<sal_Int32>(nLevel, 0, 8));
-        }
-    }
-    return aMeta;
-}
+constexpr char FormatVersion[] = "3";
 
 std::string Utf8(const OUString& rText)
 {
@@ -139,11 +74,67 @@ bool WriteFile(const OUString& rUrl, const OString& rBytes)
                    | osl_File_OpenFlag_Trunc)
         != osl::FileBase::E_None)
         return false;
-    sal_uInt64 nWritten = 0;
-    const osl::FileBase::RC eRC = aFile.write(rBytes.getStr(), rBytes.getLength(), nWritten);
+    sal_Int32 nTotal = 0;
+    osl::FileBase::RC eRC = osl::FileBase::E_None;
+    while (nTotal < rBytes.getLength())
+    {
+        sal_uInt64 nWritten = 0;
+        eRC = aFile.write(rBytes.getStr() + nTotal, rBytes.getLength() - nTotal, nWritten);
+        if (eRC != osl::FileBase::E_None || nWritten == 0)
+            break;
+        nTotal += static_cast<sal_Int32>(nWritten);
+    }
     aFile.close();
-    return eRC == osl::FileBase::E_None
-           && nWritten == static_cast<sal_uInt64>(rBytes.getLength());
+    return eRC == osl::FileBase::E_None && nTotal == rBytes.getLength();
+}
+
+bool PathExists(const OUString& rUrl)
+{
+    osl::DirectoryItem aItem;
+    return osl::DirectoryItem::get(rUrl, aItem) == osl::FileBase::E_None;
+}
+
+bool RemoveRecursive(const OUString& rUrl)
+{
+    if (!PathExists(rUrl))
+        return true;
+    osl::Directory aDir(rUrl);
+    if (aDir.open() == osl::FileBase::E_None)
+    {
+        osl::DirectoryItem aItem;
+        while (aDir.getNextItem(aItem) == osl::FileBase::E_None)
+        {
+            osl::FileStatus aStatus(osl_FileStatus_Mask_FileURL | osl_FileStatus_Mask_Type);
+            if (aItem.getFileStatus(aStatus) != osl::FileBase::E_None)
+                continue;
+            RemoveRecursive(aStatus.getFileURL());
+        }
+        aDir.close();
+        return osl::Directory::remove(rUrl) == osl::FileBase::E_None;
+    }
+    return osl::File::remove(rUrl) == osl::FileBase::E_None;
+}
+
+OUString NormalizeUrl(OUString aUrl)
+{
+    while (aUrl.getLength() > 1 && aUrl.endsWith("/") && !aUrl.endsWith(u"://"_ustr))
+        aUrl = aUrl.copy(0, aUrl.getLength() - 1);
+    return aUrl;
+}
+
+bool IsValidTopicId(const OUString& rId)
+{
+    if (rId.isEmpty() || rId.getLength() > 128)
+        return false;
+    for (sal_Int32 i = 0; i < rId.getLength(); ++i)
+    {
+        const sal_Unicode c = rId[i];
+        const bool bOk = (c >= u'a' && c <= u'z') || (c >= u'A' && c <= u'Z')
+                         || (c >= u'0' && c <= u'9') || c == u'-' || c == u'_';
+        if (!bOk)
+            return false;
+    }
+    return true;
 }
 
 sal_Int32 IdNumber(const OUString& rId)
@@ -159,44 +150,30 @@ sal_Int32 IdNumber(const OUString& rId)
             return 0;
     return aTail.toInt32();
 }
-}
 
-GuideProject::GuideProject() { Reset(); }
-
-void GuideProject::Reset()
+bool ParseManifest(const OString& rBytes, std::vector<GuideTopic>& rTopics,
+                   std::vector<GuideSnippet>& rSnippets, OUString& rError)
 {
-    maTopics.clear();
-    msUrl.clear();
-    mbModified = false;
-    mnNextId = 2;
-    GuideTopic aFirst;
-    aFirst.aId = u"topic-1"_ustr;
-    aFirst.aTitle = u"Introduction"_ustr;
-    maTopics.push_back(std::move(aFirst));
-}
-
-bool GuideProject::Load(const OUString& rUrl, OUString& rError)
-{
-    OString aBytes;
-    if (!ReadFile(rUrl, aBytes))
-    {
-        rError = u"Cannot read the project file"_ustr;
-        return false;
-    }
     try
     {
         pt::ptree aTree;
-        std::istringstream aStream(aBytes.getStr());
+        std::istringstream aStream(std::string(rBytes.getStr(), rBytes.getLength()));
         pt::read_json(aStream, aTree);
         if (aTree.get<std::string>("format", "") != ProjectFormat)
         {
             rError = u"Not a LibreStudio Guide project"_ustr;
             return false;
         }
+        if (aTree.get<std::string>("version", "") != FormatVersion)
+        {
+            rError = u"This project format is not supported"_ustr;
+            return false;
+        }
         std::vector<GuideTopic> aTopics;
         std::set<OUString> aIds;
         sal_Int32 nGeneratedId = 0;
         if (auto aList = aTree.get_child_optional("topics"))
+        {
             for (const auto& rEntry : *aList)
             {
                 const pt::ptree& rNode = rEntry.second;
@@ -204,16 +181,16 @@ bool GuideProject::Load(const OUString& rUrl, OUString& rError)
                 aTopic.aId = GetText(rNode, "id", OUString());
                 aTopic.aTitle = GetText(rNode, "title", OUString());
                 aTopic.aParent = GetText(rNode, "parent", OUString());
-                aTopic.aContent = GetText(rNode, "content", OUString());
-                if (auto aParagraphs = rNode.get_child_optional("paragraphs"))
-                    for (const auto& rParagraph : *aParagraphs)
-                        aTopic.aParagraphs.push_back(DecodeParagraphMeta(
-                            OUString::fromUtf8(rParagraph.second.get_value<std::string>())));
                 if (aTopic.aId.isEmpty())
                 {
                     do
                         aTopic.aId = u"topic-"_ustr + OUString::number(++nGeneratedId);
                     while (aIds.count(aTopic.aId));
+                }
+                if (!IsValidTopicId(aTopic.aId))
+                {
+                    rError = u"The project file is damaged"_ustr;
+                    return false;
                 }
                 if (!aIds.insert(aTopic.aId).second)
                 {
@@ -224,6 +201,7 @@ bool GuideProject::Load(const OUString& rUrl, OUString& rError)
                     aTopic.aTitle = u"Untitled"_ustr;
                 aTopics.push_back(std::move(aTopic));
             }
+        }
         if (aTopics.empty())
         {
             rError = u"The project has no topics"_ustr;
@@ -260,67 +238,388 @@ bool GuideProject::Load(const OUString& rUrl, OUString& rError)
                 }
             }
         }
-        maTopics = std::move(aTopics);
-        msUrl = rUrl;
-        mbModified = false;
-        mnNextId = 1;
-        for (const GuideTopic& rTopic : maTopics)
-            mnNextId = std::max(mnNextId, IdNumber(rTopic.aId) + 1);
+        std::vector<GuideSnippet> aSnippets;
+        std::set<OUString> aSnippetIds;
+        sal_Int32 nGeneratedSnippetId = 0;
+        if (auto aList = aTree.get_child_optional("snippets"))
+        {
+            for (const auto& rEntry : *aList)
+            {
+                const pt::ptree& rNode = rEntry.second;
+                GuideSnippet aSnippet;
+                aSnippet.aId = GetText(rNode, "id", OUString());
+                aSnippet.aTitle = GetText(rNode, "title", OUString());
+                if (aSnippet.aId.isEmpty())
+                {
+                    do
+                        aSnippet.aId = u"snippet-"_ustr + OUString::number(++nGeneratedSnippetId);
+                    while (aSnippetIds.count(aSnippet.aId));
+                }
+                if (!IsValidTopicId(aSnippet.aId) || !aSnippetIds.insert(aSnippet.aId).second)
+                {
+                    rError = u"The project file is damaged"_ustr;
+                    return false;
+                }
+                if (aSnippet.aTitle.isEmpty())
+                    aSnippet.aTitle = u"Untitled"_ustr;
+                aSnippets.push_back(std::move(aSnippet));
+            }
+        }
+        rTopics = std::move(aTopics);
+        rSnippets = std::move(aSnippets);
         return true;
     }
     catch (const std::exception& rException)
     {
-        SAL_WARN("guide", "unreadable project " << rUrl << ": " << rException.what());
+        SAL_WARN("guide", "unreadable project manifest: " << rException.what());
         rError = u"The project file is damaged"_ustr;
         return false;
     }
 }
 
-bool GuideProject::Save(const OUString& rUrl, OUString& rError)
+OString BuildManifest(const std::vector<GuideTopic>& rTopics,
+                      const std::vector<GuideSnippet>& rSnippets)
 {
-    try
+    pt::ptree aTree;
+    aTree.put("format", ProjectFormat);
+    aTree.put("version", FormatVersion);
+    pt::ptree aTopics;
+    for (const GuideTopic& rTopic : rTopics)
     {
-        pt::ptree aTree;
-        aTree.put("format", ProjectFormat);
-        aTree.put("version", FormatVersion);
-        pt::ptree aTopics;
-        for (const GuideTopic& rTopic : maTopics)
+        pt::ptree aNode;
+        aNode.put("id", Utf8(rTopic.aId));
+        aNode.put("title", Utf8(rTopic.aTitle));
+        aNode.put("parent", Utf8(rTopic.aParent));
+        aTopics.push_back({"", aNode});
+    }
+    aTree.add_child("topics", aTopics);
+    if (!rSnippets.empty())
+    {
+        pt::ptree aSnippets;
+        for (const GuideSnippet& rSnippet : rSnippets)
         {
             pt::ptree aNode;
-            aNode.put("id", Utf8(rTopic.aId));
-            aNode.put("title", Utf8(rTopic.aTitle));
-            aNode.put("parent", Utf8(rTopic.aParent));
-            aNode.put("content", Utf8(rTopic.aContent));
-            if (!rTopic.aParagraphs.empty())
+            aNode.put("id", Utf8(rSnippet.aId));
+            aNode.put("title", Utf8(rSnippet.aTitle));
+            aSnippets.push_back({"", aNode});
+        }
+        aTree.add_child("snippets", aSnippets);
+    }
+    std::ostringstream aStream;
+    pt::write_json(aStream, aTree);
+    const std::string aJson = aStream.str();
+    return OString(aJson.c_str(), static_cast<sal_Int32>(aJson.size()));
+}
+
+bool LoadAssetDirectory(const OUString& rDirUrl, const OUString& rPrefix,
+                        std::map<OUString, OString>& rAssets)
+{
+    osl::Directory aDir(rDirUrl);
+    if (aDir.open() != osl::FileBase::E_None)
+        return false;
+    osl::DirectoryItem aItem;
+    while (aDir.getNextItem(aItem) == osl::FileBase::E_None)
+    {
+        osl::FileStatus aStatus(osl_FileStatus_Mask_FileURL | osl_FileStatus_Mask_Type
+                                | osl_FileStatus_Mask_FileName);
+        if (aItem.getFileStatus(aStatus) != osl::FileBase::E_None)
+            continue;
+        const OUString aName = aStatus.getFileName();
+        if (aName.isEmpty())
+            continue;
+        if (aStatus.isDirectory())
+        {
+            LoadAssetDirectory(rDirUrl + u"/"_ustr + aName, rPrefix + aName + u"/"_ustr,
+                               rAssets);
+        }
+        else
+        {
+            OString aData;
+            if (ReadFile(aStatus.getFileURL(), aData))
+                rAssets[rPrefix + aName] = std::move(aData);
+        }
+    }
+    aDir.close();
+    return true;
+}
+
+OUString AssetFileName(const OUString& rSuggestedName)
+{
+    OUString aTail = rSuggestedName;
+    const sal_Int32 nSlash = aTail.lastIndexOf('/');
+    if (nSlash >= 0)
+        aTail = aTail.copy(nSlash + 1);
+    aTail = rtl::Uri::decode(aTail, rtl_UriDecodeWithCharset, RTL_TEXTENCODING_UTF8);
+    OUStringBuffer aOut;
+    for (sal_Int32 i = 0; i < aTail.getLength(); ++i)
+    {
+        const sal_Unicode c = aTail[i];
+        if ((c >= u'a' && c <= u'z') || (c >= u'A' && c <= u'Z') || (c >= u'0' && c <= u'9')
+            || c == u'-' || c == u'_' || c == u'.')
+            aOut.append(c);
+        else
+            aOut.append(u'_');
+    }
+    OUString aName = aOut.makeStringAndClear();
+    while (aName.startsWith(u"."))
+        aName = aName.copy(1);
+    if (aName.isEmpty())
+        aName = u"image"_ustr;
+    return aName;
+}
+}
+
+GuideProject::GuideProject() { Reset(); }
+
+void GuideProject::Reset()
+{
+    maTopics.clear();
+    maSnippets.clear();
+    maAssets.clear();
+    msUrl.clear();
+    mbModified = false;
+    mnNextId = 2;
+    GuideTopic aFirst;
+    aFirst.aId = u"topic-1"_ustr;
+    aFirst.aTitle = u"Introduction"_ustr;
+    maTopics.push_back(std::move(aFirst));
+}
+
+bool GuideProject::IsFolderUrl(const OUString& rUrl)
+{
+    if (rUrl.isEmpty() || rUrl.endsWith(u"/"_ustr))
+        return true;
+    osl::Directory aDir(NormalizeUrl(rUrl));
+    if (aDir.open() == osl::FileBase::E_None)
+    {
+        aDir.close();
+        return true;
+    }
+    return false;
+}
+
+bool GuideProject::Load(const OUString& rUrl, OUString& rError)
+{
+    const OUString aUrl = NormalizeUrl(rUrl);
+    std::map<OUString, OString> aEntries;
+    if (IsFolderUrl(aUrl))
+    {
+        if (!ReadFile(aUrl + u"/project.json"_ustr, aEntries[u"project.json"_ustr]))
+        {
+            rError = u"Not a LibreStudio Guide project"_ustr;
+            return false;
+        }
+        osl::Directory aTopicsDir(aUrl + u"/topics"_ustr);
+        if (aTopicsDir.open() == osl::FileBase::E_None)
+        {
+            aTopicsDir.close();
+            LoadAssetDirectory(aUrl + u"/topics"_ustr, u"topics/"_ustr, aEntries);
+        }
+        osl::Directory aSnippetsDir(aUrl + u"/snippets"_ustr);
+        if (aSnippetsDir.open() == osl::FileBase::E_None)
+        {
+            aSnippetsDir.close();
+            LoadAssetDirectory(aUrl + u"/snippets"_ustr, u"snippets/"_ustr, aEntries);
+        }
+        osl::Directory aAssetsDir(aUrl + u"/assets"_ustr);
+        if (aAssetsDir.open() == osl::FileBase::E_None)
+        {
+            aAssetsDir.close();
+            LoadAssetDirectory(aUrl + u"/assets"_ustr, u"assets/"_ustr, aEntries);
+        }
+    }
+    else
+    {
+        OString aBytes;
+        if (!ReadFile(aUrl, aBytes))
+        {
+            rError = u"Cannot read the project file"_ustr;
+            return false;
+        }
+        std::vector<ZipEntry> aZipEntries;
+        if (!ReadZip(aBytes, aZipEntries, rError))
+            return false;
+        for (ZipEntry& rEntry : aZipEntries)
+            aEntries[OStringToOUString(rEntry.aName, RTL_TEXTENCODING_UTF8)]
+                = std::move(rEntry.aData);
+    }
+    auto itManifest = aEntries.find(u"project.json"_ustr);
+    if (itManifest == aEntries.end())
+    {
+        rError = u"Not a LibreStudio Guide project"_ustr;
+        return false;
+    }
+    std::vector<GuideTopic> aTopics;
+    std::vector<GuideSnippet> aSnippets;
+    if (!ParseManifest(itManifest->second, aTopics, aSnippets, rError))
+        return false;
+    std::map<OUString, OString> aAssets;
+    for (const auto& [rName, rData] : aEntries)
+    {
+        if (rName.startsWith(u"topics/") || rName.startsWith(u"snippets/"))
+            continue;
+        if (rName.startsWith(u"assets/"))
+            aAssets[rName] = rData;
+    }
+    for (GuideTopic& rTopic : aTopics)
+    {
+        if (auto it = aEntries.find(u"topics/"_ustr + rTopic.aId + u".md"_ustr);
+            it != aEntries.end())
+            rTopic.aContent = OStringToOUString(it->second, RTL_TEXTENCODING_UTF8);
+    }
+    for (GuideSnippet& rSnippet : aSnippets)
+    {
+        if (auto it = aEntries.find(u"snippets/"_ustr + rSnippet.aId + u".txt"_ustr);
+            it != aEntries.end())
+            rSnippet.aContent = OStringToOUString(it->second, RTL_TEXTENCODING_UTF8);
+    }
+    maTopics = std::move(aTopics);
+    maSnippets = std::move(aSnippets);
+    maAssets = std::move(aAssets);
+    msUrl = aUrl;
+    mbModified = false;
+    mnNextId = 1;
+    for (const GuideTopic& rTopic : maTopics)
+        mnNextId = std::max(mnNextId, IdNumber(rTopic.aId) + 1);
+    return true;
+}
+
+bool GuideProject::Save(const OUString& rUrl, OUString& rError)
+{
+    const bool bFolder = rUrl.endsWith(u"/"_ustr) || IsFolderUrl(rUrl);
+    const OUString aUrl = NormalizeUrl(rUrl);
+    try
+    {
+        const OString aManifest = BuildManifest(maTopics, maSnippets);
+        if (bFolder)
+        {
+            if (PathExists(aUrl))
             {
-                pt::ptree aParagraphs;
-                for (const ParagraphMeta& rMeta : rTopic.aParagraphs)
+                OString aExisting;
+                bool bGuideProject = ReadFile(aUrl + u"/project.json"_ustr, aExisting)
+                                     && aExisting.indexOf(ProjectFormat) >= 0;
+                if (!bGuideProject)
                 {
-                    pt::ptree aEntry;
-                    aEntry.put_value(Utf8(EncodeParagraphMeta(rMeta)));
-                    aParagraphs.push_back({"", aEntry});
+                    osl::Directory aDir(aUrl);
+                    bool bEmpty = true;
+                    if (aDir.open() == osl::FileBase::E_None)
+                    {
+                        osl::DirectoryItem aItem;
+                        bEmpty = aDir.getNextItem(aItem) != osl::FileBase::E_None;
+                        aDir.close();
+                    }
+                    if (!bEmpty)
+                    {
+                        rError = u"The destination folder is not empty"_ustr;
+                        return false;
+                    }
                 }
-                aNode.add_child("paragraphs", aParagraphs);
             }
-            aTopics.push_back({"", aNode});
+            const OUString aTemp = aUrl + u".tmp"_ustr;
+            RemoveRecursive(aTemp);
+            if (osl::Directory::createPath(aTemp + u"/topics"_ustr) != osl::FileBase::E_None
+                || !WriteFile(aTemp + u"/project.json"_ustr, aManifest))
+            {
+                RemoveRecursive(aTemp);
+                rError = u"Cannot write the project folder"_ustr;
+                return false;
+            }
+            for (const GuideTopic& rTopic : maTopics)
+            {
+                if (!WriteFile(aTemp + u"/topics/"_ustr + rTopic.aId + u".md"_ustr,
+                               OString(OUStringToOString(rTopic.aContent,
+                                                         RTL_TEXTENCODING_UTF8))))
+                {
+                    RemoveRecursive(aTemp);
+                    rError = u"Cannot write the project folder"_ustr;
+                    return false;
+                }
+            }
+            for (const GuideSnippet& rSnippet : maSnippets)
+            {
+                if (!WriteFile(aTemp + u"/snippets/"_ustr + rSnippet.aId + u".txt"_ustr,
+                               OUStringToOString(rSnippet.aContent, RTL_TEXTENCODING_UTF8)))
+                {
+                    RemoveRecursive(aTemp);
+                    rError = u"Cannot write the project folder"_ustr;
+                    return false;
+                }
+            }
+            for (const auto& [rName, rData] : maAssets)
+            {
+                if (!WriteFile(aTemp + u"/"_ustr + rName, rData))
+                {
+                    RemoveRecursive(aTemp);
+                    rError = u"Cannot write the project folder"_ustr;
+                    return false;
+                }
+            }
+            const OUString aBackup = aUrl + u".old"_ustr;
+            RemoveRecursive(aBackup);
+            const bool bHadOld = PathExists(aUrl);
+            if (bHadOld && osl::File::move(aUrl, aBackup) != osl::FileBase::E_None)
+            {
+                RemoveRecursive(aTemp);
+                rError = u"Cannot write the project folder"_ustr;
+                return false;
+            }
+            if (osl::File::move(aTemp, aUrl) != osl::FileBase::E_None)
+            {
+                if (bHadOld)
+                    osl::File::move(aBackup, aUrl);
+                RemoveRecursive(aTemp);
+                rError = u"Cannot write the project folder"_ustr;
+                return false;
+            }
+            if (bHadOld)
+                RemoveRecursive(aBackup);
         }
-        aTree.add_child("topics", aTopics);
-        std::ostringstream aStream;
-        pt::write_json(aStream, aTree);
-        const std::string aJson = aStream.str();
-        const OUString aTemp = rUrl + u".tmp"_ustr;
-        if (!WriteFile(aTemp, OString(aJson.c_str(), aJson.size())))
+        else
         {
-            rError = u"Cannot write the project file"_ustr;
-            return false;
+            std::vector<ZipEntry> aEntries;
+            aEntries.push_back({ OString("project.json"), aManifest });
+            for (const GuideTopic& rTopic : maTopics)
+            {
+                ZipEntry aEntry;
+                aEntry.aName = OString("topics/") + OUStringToOString(rTopic.aId,
+                                                                      RTL_TEXTENCODING_UTF8)
+                               + ".md";
+                aEntry.aData = OUStringToOString(rTopic.aContent, RTL_TEXTENCODING_UTF8);
+                aEntries.push_back(std::move(aEntry));
+            }
+            for (const GuideSnippet& rSnippet : maSnippets)
+            {
+                ZipEntry aEntry;
+                aEntry.aName = OString("snippets/")
+                               + OUStringToOString(rSnippet.aId, RTL_TEXTENCODING_UTF8)
+                               + ".txt";
+                aEntry.aData = OUStringToOString(rSnippet.aContent, RTL_TEXTENCODING_UTF8);
+                aEntries.push_back(std::move(aEntry));
+            }
+            for (const auto& [rName, rData] : maAssets)
+            {
+                ZipEntry aEntry;
+                aEntry.aName = OUStringToOString(rName, RTL_TEXTENCODING_UTF8);
+                aEntry.aData = rData;
+                aEntries.push_back(std::move(aEntry));
+            }
+            OString aZip;
+            if (!WriteZip(aEntries, aZip, rError))
+                return false;
+            const OUString aTemp = aUrl + u".tmp"_ustr;
+            if (!WriteFile(aTemp, aZip))
+            {
+                rError = u"Cannot write the project file"_ustr;
+                return false;
+            }
+            if (osl::File::move(aTemp, aUrl) != osl::FileBase::E_None)
+            {
+                osl::File::remove(aTemp);
+                rError = u"Cannot write the project file"_ustr;
+                return false;
+            }
         }
-        if (osl::File::move(aTemp, rUrl) != osl::FileBase::E_None)
-        {
-            osl::File::remove(aTemp);
-            rError = u"Cannot write the project file"_ustr;
-            return false;
-        }
-        msUrl = rUrl;
+        msUrl = aUrl;
         mbModified = false;
         return true;
     }
@@ -336,7 +635,12 @@ OUString GuideProject::DisplayName() const
 {
     if (msUrl.isEmpty())
         return u"Untitled"_ustr;
-    const OUString aTail = msUrl.copy(msUrl.lastIndexOf('/') + 1);
+    OUString aTail = msUrl.copy(msUrl.lastIndexOf('/') + 1);
+    if (aTail.isEmpty() && msUrl.getLength() > 1)
+    {
+        OUString aTrimmed = msUrl.copy(0, msUrl.getLength() - 1);
+        aTail = aTrimmed.copy(aTrimmed.lastIndexOf('/') + 1);
+    }
     return rtl::Uri::decode(aTail, rtl_UriDecodeWithCharset, RTL_TEXTENCODING_UTF8);
 }
 
@@ -383,6 +687,95 @@ OUString GuideProject::NewId()
             return aId;
     }
 }
+
+const OString* GuideProject::FindAsset(const OUString& rPath) const
+{
+    auto it = maAssets.find(rPath);
+    if (it == maAssets.end())
+        return nullptr;
+    return &it->second;
+}
+
+OUString GuideProject::AddAsset(const OString& rData, const OUString& rSuggestedName)
+{
+    for (const auto& [rKey, rExisting] : maAssets)
+    {
+        if (rExisting.getLength() == rData.getLength()
+            && (rData.isEmpty()
+                || std::memcmp(rExisting.getStr(), rData.getStr(), rData.getLength()) == 0))
+        {
+            const sal_Int32 nDotExisting = rKey.lastIndexOf(u'.');
+            const sal_Int32 nDotNew = rSuggestedName.lastIndexOf(u'.');
+            const OUString aExistingExt
+                = nDotExisting >= 0 ? rKey.copy(nDotExisting).toAsciiLowerCase() : OUString();
+            const OUString aNewExt = nDotNew >= 0
+                                         ? rSuggestedName.copy(nDotNew).toAsciiLowerCase()
+                                         : OUString();
+            if (aExistingExt == aNewExt)
+                return rKey;
+        }
+    }
+    const OUString aBase = AssetFileName(rSuggestedName);
+    OUString aExtension;
+    OUString aStem = aBase;
+    const sal_Int32 nDot = aBase.lastIndexOf('.');
+    if (nDot > 0)
+    {
+        aStem = aBase.copy(0, nDot);
+        aExtension = aBase.copy(nDot);
+    }
+    OUString aName = aBase;
+    sal_Int32 nCounter = 2;
+    while (maAssets.count(u"assets/"_ustr + aName))
+    {
+        aName = aStem + u"-"_ustr + OUString::number(nCounter++) + aExtension;
+    }
+    const OUString aKey = u"assets/"_ustr + aName;
+    maAssets[aKey] = rData;
+    return aKey;
+}
+GuideSnippet* GuideProject::FindSnippet(const OUString& rId)
+{
+    for (GuideSnippet& rSnippet : maSnippets)
+        if (rSnippet.aId == rId)
+            return &rSnippet;
+    return nullptr;
+}
+
+const GuideSnippet* GuideProject::FindSnippet(const OUString& rId) const
+{
+    for (const GuideSnippet& rSnippet : maSnippets)
+        if (rSnippet.aId == rId)
+            return &rSnippet;
+    return nullptr;
+}
+
+GuideSnippet& GuideProject::AddSnippet(const OUString& rTitle, const OUString& rContent)
+{
+    GuideSnippet aSnippet;
+    for (sal_Int32 n = 1;; ++n)
+    {
+        const OUString aId = u"snippet-"_ustr + OUString::number(n);
+        if (!FindSnippet(aId))
+        {
+            aSnippet.aId = aId;
+            break;
+        }
+    }
+    aSnippet.aTitle = rTitle.trim().isEmpty() ? u"Untitled"_ustr : rTitle.trim();
+    aSnippet.aContent = rContent;
+    maSnippets.push_back(std::move(aSnippet));
+    return maSnippets.back();
+}
+
+void GuideProject::RemoveSnippet(const OUString& rId)
+{
+    maSnippets.erase(std::remove_if(maSnippets.begin(), maSnippets.end(),
+                                    [&](const GuideSnippet& rSnippet)
+                                    { return rSnippet.aId == rId; }),
+                     maSnippets.end());
+}
+
 }
 
 /* vim:set shiftwidth=4 softtabstop=4 expandtab: */

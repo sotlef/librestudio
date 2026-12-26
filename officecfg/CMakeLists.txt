@@ -834,6 +834,7 @@ add_custom_target(officecfg_registry ALL
             ${OFFICECFG_XCM_OUTPUTS}
             "${LIBRESTUDIO_REGISTRY_DIR}/writer.xcd"
             "${LIBRESTUDIO_REGISTRY_DIR}/impress.xcd"
+            "${LIBRESTUDIO_REGISTRY_DIR}/graphicfilter.xcd"
             ${OFFICECFG_FCFG_OUTPUTS})
 
 # --- fcfg groups -----------------------------------------------------------
@@ -874,8 +875,16 @@ function(librestudio_officecfg_fcfg _output _kind)
     elseif (_kind STREQUAL "Filter")
         set(_subdir "filters")
         set(_cfgkey "fcfg")
+    elseif (_kind STREQUAL "GraphicFilter")
+        set(_subdir "internalgraphicfilters")
+        set(_cfgkey "fcfg")
     else ()
         message(FATAL_ERROR "librestudio_officecfg_fcfg: unknown kind '${_kind}'")
+    endif ()
+
+    set(_subdir_arg)
+    if (_kind STREQUAL "GraphicFilter")
+        set(_subdir_arg "subdir_filters=internalgraphicfilters")
     endif ()
 
     set(_items "items=")
@@ -906,6 +915,7 @@ function(librestudio_officecfg_fcfg _output _kind)
                 "outdir=${OFFICECFG_FCFG_BUILD}/"
                 "pkg=${_out}"
                 "xmlpackage=${_kind}"
+                ${_subdir_arg}
                 "${_cfgkey}=${_itemsfile}"
         DEPENDS "${_itemsfile}" "${OFFICECFG_FCFG_MERGE_TOOL}" "${OFFICECFG_FCFG_MERGE_CFG}"
                 ${_deps}
@@ -1112,6 +1122,247 @@ librestudio_officecfg_fcfg(fcfg_impress_filters.xcu Filter
     MWAW_Presentation
     PowerPoint3)
 
+librestudio_officecfg_fcfg(fcfg_drawgraphics_types.xcu Types
+    bmp_MS_Windows
+    dxf_AutoCAD_Interchange
+    emf_MS_Windows_Metafile
+    emz_Compressed_MS_Windows_Metafile
+    eps_Encapsulated_PostScript
+    gif_Graphics_Interchange
+    graphic_HTML
+    jpg_JPEG
+    jxl_JPEG_XL
+    met_OS2_Metafile
+    mov_MOV
+    pbm_Portable_Bitmap
+    pcd_Photo_CD_Base
+    pcd_Photo_CD_Base16
+    pcd_Photo_CD_Base4
+    pct_Mac_Pict
+    pcx_Zsoft_Paintbrush
+    pgm_Portable_Graymap
+    png_Portable_Network_Graphic
+    ppm_Portable_Pixelmap
+    psd_Adobe_Photoshop
+    ras_Sun_Rasterfile
+    svg_Scalable_Vector_Graphics_Draw
+    svg_Scalable_Vector_Graphics
+    svgz_Compressed_Scalable_Vector_Graphics
+    svm_StarView_Metafile
+    tga_Truevision_TARGA
+    tif_Tag_Image_File
+    webp_WebP
+    wmf_MS_Windows_Metafile
+    wmz_Compressed_MS_Windows_Metafile
+    xbm_X_Consortium
+    xpm_XPM
+)
+
+librestudio_officecfg_fcfg(fcfg_drawgraphics_filters.xcu Filter
+    APNG___Animated_Portable_Network_Graphic
+    BMP___MS_Windows
+    DXF___AutoCAD_Interchange
+    EMF___MS_Windows_Metafile
+    EMZ___Compressed_MS_Windows_Metafile
+    EPS___Encapsulated_PostScript
+    GIF___Graphics_Interchange
+    JPG___JPEG
+    JXL___JPEG_XL
+    MET___OS_2_Metafile
+    mov__MOV
+    PBM___Portable_Bitmap
+    PCT___Mac_Pict
+    PCX___Zsoft_Paintbrush
+    PGM___Portable_Graymap
+    PNG___Portable_Network_Graphic
+    PPM___Portable_Pixelmap
+    PSD___Adobe_Photoshop
+    RAS___Sun_Rasterfile
+    SVG___Scalable_Vector_Graphics_Draw
+    SVG___Scalable_Vector_Graphics
+    SVGZ___Compressed_Scalable_Vector_Graphics
+    SVM___StarView_Metafile
+    TGA___Truevision_TARGA
+    TIF___Tag_Image_File
+    WEBP___WebP
+    WMF___MS_Windows_Metafile
+    WMZ___Compressed_MS_Windows_Metafile
+    XBM___X_Consortium
+    XPM
+    draw_PCD_Photo_CD_Base
+    draw_PCD_Photo_CD_Base16
+    draw_PCD_Photo_CD_Base4
+    draw_apng_Export
+    draw_bmp_Export
+    draw_emf_Export
+    draw_emz_Export
+    draw_eps_Export
+    draw_gif_Export
+    draw_html_Export
+    draw_jpg_Export
+    draw_png_Export
+    draw_svg_Export
+    draw_svgz_Export
+    draw_tif_Export
+    draw_webp_Export
+    draw_wmf_Export
+    draw_wmz_Export
+)
+
+librestudio_officecfg_fcfg(fcfg_impressgraphics_types.xcu Types
+    bmp_MS_Windows
+    emf_MS_Windows_Metafile
+    emz_Compressed_MS_Windows_Metafile
+    eps_Encapsulated_PostScript
+    gif_Graphics_Interchange
+    graphic_HTML
+    impress_CGM_Computer_Graphics_Metafile
+    jpg_JPEG
+    jxl_JPEG_XL
+    met_OS2_Metafile
+    pbm_Portable_Bitmap
+    pct_Mac_Pict
+    pgm_Portable_Graymap
+    png_Portable_Network_Graphic
+    ppm_Portable_Pixelmap
+    ras_Sun_Rasterfile
+    svg_Scalable_Vector_Graphics_Draw
+    svg_Scalable_Vector_Graphics
+    svgz_Compressed_Scalable_Vector_Graphics
+    svm_StarView_Metafile
+    tif_Tag_Image_File
+    wmf_MS_Windows_Metafile
+    wmz_Compressed_MS_Windows_Metafile
+    webp_WebP
+    xpm_XPM
+)
+
+librestudio_officecfg_fcfg(fcfg_impressgraphics_filters.xcu Filter
+    CGM___Computer_Graphics_Metafile
+    impress_bmp_Export
+    impress_emf_Export
+    impress_eps_Export
+    impress_gif_Export
+    impress_html_Export
+    impress_jpg_Export
+    impress_png_Export
+    impress_svg_Export
+    impress_tif_Export
+    impress_webp_Export
+    impress_wmf_Export
+)
+
+librestudio_officecfg_fcfg(fcfg_writergraphics_types.xcu Types
+    jpg_JPEG
+    png_Portable_Network_Graphic
+    svg_Scalable_Vector_Graphics
+)
+
+librestudio_officecfg_fcfg(fcfg_writergraphics_filters.xcu Filter
+    writer_jpg_Export
+    writer_png_Export
+    writer_svg_Export
+    writer_webp_Export
+)
+
+librestudio_officecfg_fcfg(fcfg_calcgraphics_types.xcu Types
+    png_Portable_Network_Graphic
+    svg_Scalable_Vector_Graphics
+)
+
+librestudio_officecfg_fcfg(fcfg_calcgraphics_filters.xcu Filter
+    calc_jpg_Export
+    calc_png_Export
+    calc_svg_Export
+    calc_webp_Export
+)
+
+librestudio_officecfg_fcfg(fcfg_internalgraphics_types.xcu Types
+    apng_Animated_Portable_Network_Graphic
+    bmp_MS_Windows
+    dxf_AutoCAD_Interchange
+    emf_MS_Windows_Metafile
+    emz_Compressed_MS_Windows_Metafile
+    eps_Encapsulated_PostScript
+    gif_Graphics_Interchange
+    jpg_JPEG
+    jxl_JPEG_XL
+    met_OS2_Metafile
+    mov_MOV
+    pbm_Portable_Bitmap
+    pcd_Photo_CD_Base
+    pcd_Photo_CD_Base16
+    pcd_Photo_CD_Base4
+    pct_Mac_Pict
+    pcx_Zsoft_Paintbrush
+    pgm_Portable_Graymap
+    png_Portable_Network_Graphic
+    ppm_Portable_Pixelmap
+    psd_Adobe_Photoshop
+    ras_Sun_Rasterfile
+    svg_Scalable_Vector_Graphics
+    svgz_Compressed_Scalable_Vector_Graphics
+    svm_StarView_Metafile
+    tga_Truevision_TARGA
+    tif_Tag_Image_File
+    webp_WebP
+    wmf_MS_Windows_Metafile
+    wmz_Compressed_MS_Windows_Metafile
+    xbm_X_Consortium
+    xpm_XPM
+)
+
+librestudio_officecfg_fcfg(fcfg_internalgraphics_filters.xcu GraphicFilter
+    apng_Export
+    bmp_Export
+    bmp_Import
+    dxf_Import
+    emf_Export
+    emz_Export
+    emf_Import
+    emz_Import
+    eps_Export
+    eps_Import
+    gif_Export
+    gif_Import
+    jpg_Export
+    jpg_Import
+    jxl_Import
+    met_Import
+    pbm_Import
+    pcd_Import_Base
+    pcd_Import_Base4
+    pcd_Import_Base16
+    pct_Import
+    pcx_Import
+    pdf_Export
+    pdf_Import
+    pgm_Import
+    png_Export
+    png_Import
+    ppm_Import
+    psd_Import
+    ras_Import
+    svg_Export
+    svg_Import
+    svgz_Export
+    svgz_Import
+    svm_Export
+    svm_Import
+    tga_Import
+    tif_Export
+    tif_Import
+    webp_Export
+    webp_Import
+    wmf_Export
+    wmz_Export
+    wmf_Import
+    wmz_Import
+    xbm_Import
+    xpm_Import
+    mov_Import
+)
+
 # --- writer.xcd / impress.xcd -----------------------------------------------
 #
 # postprocess/CustomTarget_registry.mk's postprocess_FILES_writer/_impress,
@@ -1198,6 +1449,21 @@ set(OFFICECFG_IMPRESS_FILES
     "${OFFICECFG_XCM_BUILD}/org/openoffice/Office/ProtocolHandler-impress.xcu"
     "${OFFICECFG_XCM_BUILD}/org/openoffice/Setup-impress.xcu")
 librestudio_officecfg_xcd(impress OFFICECFG_IMPRESS_LIST ${OFFICECFG_IMPRESS_FILES})
+
+# postprocess_FILES_graphicfilter (postprocess/CustomTarget_registry.mk:82-90):
+# the four graphics fragment groups, packed like writer/impress.
+set(OFFICECFG_GRAPHICFILTER_FILES
+    "${OFFICECFG_FCFG_BUILD}/fcfg_drawgraphics_types.xcu"
+    "${OFFICECFG_FCFG_BUILD}/fcfg_drawgraphics_filters.xcu"
+    "${OFFICECFG_FCFG_BUILD}/fcfg_impressgraphics_types.xcu"
+    "${OFFICECFG_FCFG_BUILD}/fcfg_impressgraphics_filters.xcu"
+    "${OFFICECFG_FCFG_BUILD}/fcfg_writergraphics_types.xcu"
+    "${OFFICECFG_FCFG_BUILD}/fcfg_writergraphics_filters.xcu"
+    "${OFFICECFG_FCFG_BUILD}/fcfg_calcgraphics_types.xcu"
+    "${OFFICECFG_FCFG_BUILD}/fcfg_calcgraphics_filters.xcu"
+    "${OFFICECFG_FCFG_BUILD}/fcfg_internalgraphics_types.xcu"
+    "${OFFICECFG_FCFG_BUILD}/fcfg_internalgraphics_filters.xcu")
+librestudio_officecfg_xcd(graphicfilter OFFICECFG_GRAPHICFILTER_LIST ${OFFICECFG_GRAPHICFILTER_FILES})
 
 # --- Package_misc ---------------------------------------------------------
 #

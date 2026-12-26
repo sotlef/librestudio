@@ -11,8 +11,10 @@
 
 #include "guidetypes.hxx"
 
+#include <rtl/strbuf.hxx>
 #include <rtl/ustring.hxx>
 
+#include <map>
 #include <vector>
 
 namespace guide
@@ -23,7 +25,13 @@ struct GuideTopic
     OUString aTitle;
     OUString aParent;
     OUString aContent;
-    std::vector<ParagraphMeta> aParagraphs;
+};
+
+struct GuideSnippet
+{
+    OUString aId;
+    OUString aTitle;
+    OUString aContent;
 };
 
 class GuideProject
@@ -34,6 +42,8 @@ public:
     void Reset();
     bool Load(const OUString& rUrl, OUString& rError);
     bool Save(const OUString& rUrl, OUString& rError);
+
+    static bool IsFolderUrl(const OUString& rUrl);
 
     const OUString& Url() const { return msUrl; }
     OUString DisplayName() const;
@@ -47,8 +57,21 @@ public:
     void RemoveWithChildren(const OUString& rId);
     OUString NewId();
 
+    const std::map<OUString, OString>& Assets() const { return maAssets; }
+    const OString* FindAsset(const OUString& rPath) const;
+    OUString AddAsset(const OString& rData, const OUString& rSuggestedName);
+
+    std::vector<GuideSnippet>& Snippets() { return maSnippets; }
+    const std::vector<GuideSnippet>& Snippets() const { return maSnippets; }
+    GuideSnippet* FindSnippet(const OUString& rId);
+    const GuideSnippet* FindSnippet(const OUString& rId) const;
+    GuideSnippet& AddSnippet(const OUString& rTitle, const OUString& rContent);
+    void RemoveSnippet(const OUString& rId);
+
 private:
     std::vector<GuideTopic> maTopics;
+    std::vector<GuideSnippet> maSnippets;
+    std::map<OUString, OString> maAssets;
     OUString msUrl;
     bool mbModified = false;
     sal_Int32 mnNextId = 1;

@@ -48,6 +48,10 @@ public:
     {
         m_aFormatChangedHdl = std::move(aHandler);
     }
+    void SetExternalLinkHandler(std::function<void(const OUString&)> aHandler)
+    {
+        m_aExternalLinkHdl = std::move(aHandler);
+    }
 
     void NewProject();
     bool OpenProject(const OUString& rUrl);
@@ -76,6 +80,15 @@ public:
     void ToggleBulletList();
     void ToggleNumberedList();
     void InsertHorizontalRule();
+    void InsertLink(const OUString& rText, const OUString& rTarget);
+    void InsertAnchor(const OUString& rName);
+    bool InsertImageFile(const OUString& rFileUrl, const OUString& rCaption,
+                         sal_Int32 nWidthPx, OUString& rError);
+    std::vector<std::pair<OUString, OUString>> TopicChoices() const;
+    std::vector<std::pair<OUString, OUString>> SnippetChoices() const;
+    void SaveSnippet(const OUString& rTitle, const OUString& rContent);
+    void InsertSnippet(const OUString& rId);
+    void DeleteSnippet(const OUString& rId);
     void UndoEdit();
     void RedoEdit();
     void CutSelection();
@@ -90,6 +103,7 @@ public:
 
     bool ExportHtml(const OUString& rIndexUrl, OUString& rError);
     void FocusEditor();
+    void ShowMessage(const OUString& rMessage) const { Say(rMessage); }
 
 private:
     DECL_LINK(SelectionChangedHdl, weld::ItemView&, void);
@@ -97,6 +111,7 @@ private:
     DECL_LINK(EditorModifiedHdl, LinkParamNone*, void);
 
     void CommitCurrentTopic();
+    void ActivateLink(const OUString& rTarget);
     void RebuildTree();
     void ShowTopic(const OUString& rId);
     void MarkModified();
@@ -116,6 +131,7 @@ private:
     std::function<void(const OUString&)> m_aMessageHdl;
     std::function<void()> m_aChangedHdl;
     std::function<void()> m_aFormatChangedHdl;
+    std::function<void(const OUString&)> m_aExternalLinkHdl;
     FindDialogState m_aFindState;
 };
 }

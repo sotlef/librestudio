@@ -9,14 +9,18 @@
 
 #pragma once
 
+#include "guidefields.hxx"
 #include "guidetypes.hxx"
 
 #include <svx/weldeditview.hxx>
 #include <tools/color.hxx>
+#include <tools/gen.hxx>
 
 #include <functional>
 #include <utility>
 #include <vector>
+
+class Graphic;
 
 namespace guide
 {
@@ -52,10 +56,21 @@ public:
 
     void SetChangeHdl(std::function<void()> aHdl) { m_aChangeHdl = std::move(aHdl); }
     void SetFindKeyHdl(std::function<void(bool)> aHdl) { m_aFindKeyHdl = std::move(aHdl); }
+    void SetAssetProvider(std::function<OString(const OUString&)> aHdl)
+    {
+        m_aAssetProvider = std::move(aHdl);
+    }
+    void SetLinkActivateHdl(std::function<void(const OUString&)> aHdl)
+    {
+        m_aLinkActivateHdl = std::move(aHdl);
+    }
 
-    void LoadRtf(const OUString& rRtf, const std::vector<ParagraphMeta>& rMeta = {});
-    OUString SaveRtf() const;
-    std::vector<ParagraphMeta> SaveParagraphs() const;
+    void LoadMarkdown(const OUString& rMarkdown);
+    OUString SaveMarkdown() const;
+    bool GoToAnchor(const OUString& rAnchor);
+    void InsertLink(const OUString& rText, const OUString& rTarget);
+    void InsertAnchor(const OUString& rName);
+    void InsertImage(const OUString& rAssetPath, const OUString& rCaption, sal_Int32 nWidthPx);
 
     void ToggleBold();
     void ToggleItalic();
@@ -86,6 +101,7 @@ public:
     ListKind CurrentListKind() const;
     sal_Int16 CurrentListLevel() const;
     void InsertHorizontalRule();
+    void InsertPlainText(const OUString& rText);
 
     void UndoEdit();
     void RedoEdit();
@@ -101,7 +117,8 @@ public:
     int ReplaceAll(const OUString& rNeedle, const OUString& rReplacement,
                    const FindOptions& rOptions);
 
-    OUString ToHtml() const;
+    using LinkResolver = std::function<OUString(const OUString&)>;
+    OUString ToHtml(const LinkResolver& rResolver = {}) const;
 
 protected:
     void makeEditEngine() override;
@@ -109,12 +126,14 @@ protected:
 public:
     void Paint(vcl::RenderContext& rRenderContext, const tools::Rectangle& rRect) override;
     bool KeyInput(const KeyEvent& rKEvt) override;
+    bool MouseButtonDown(const MouseEvent& rMEvt) override;
 
 protected:
     void EditViewSelectionChange() override;
     void EditViewInvalidate(const tools::Rectangle& rRect) override;
 
 private:
+    ParagraphStyle StyleOfParagraph(sal_Int32 nPara) const;
     SfxItemSet CurrentAttribs() const;
     void ApplyCharItem(const SfxPoolItem& rItem);
     void ApplyCharItems(const SfxItemSet& rSet);
@@ -123,11 +142,16 @@ private:
     ListKind GetListInfo(sal_Int32 nPara, sal_Int16* pLevel = nullptr) const;
     void ApplyListParagraph(sal_Int32 nPara, ListKind eKind, sal_Int16 nLevel);
     void PaintListMarkers(vcl::RenderContext& rRenderContext);
+    void PaintImages(vcl::RenderContext& rRenderContext);
+    bool LoadImageGraphic(const OUString& rAssetPath, Graphic& rGraphic) const;
+    Size GetImageDisplaySize(const ImageRef& rImage) const;
     bool IsHorizontalRuleParagraph(sal_Int32 nPara) const;
     void ApplyStyleToParagraph(sal_Int32 nPara, ParagraphStyle eStyle);
 
     std::function<void()> m_aChangeHdl;
     std::function<void(bool)> m_aFindKeyHdl;
+    std::function<OString(const OUString&)> m_aAssetProvider;
+    std::function<void(const OUString&)> m_aLinkActivateHdl;
 };
 }
 

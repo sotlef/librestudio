@@ -8,6 +8,7 @@
  */
 
 #include "guideeditor.hxx"
+#include "guidefields.hxx"
 
 #include <com/sun/star/util/SearchAlgorithms2.hpp>
 #include <editeng/adjustitem.hxx>
@@ -16,6 +17,7 @@
 #include <editeng/eeitem.hxx>
 #include <editeng/escapementitem.hxx>
 #include <editeng/fhgtitem.hxx>
+#include <editeng/flditem.hxx>
 #include <editeng/fontitem.hxx>
 #include <editeng/lrspitem.hxx>
 #include <editeng/lspcitem.hxx>
@@ -29,12 +31,15 @@
 #include <svl/itemset.hxx>
 #include <svl/intitem.hxx>
 #include <unotools/textsearch.hxx>
+#include <rtl/ref.hxx>
 #include <rtl/ustrbuf.hxx>
 #include <tools/stream.hxx>
 #include <vcl/event.hxx>
 #include <vcl/keycod.hxx>
 #include <vcl/keycodes.hxx>
 #include <vcl/settings.hxx>
+#include <vcl/graph.hxx>
+#include <vcl/graphicfilter.hxx>
 #include <vcl/svapp.hxx>
 #include <vcl/weld/Builder.hxx>
 #include <vcl/weld/DrawingArea.hxx>
@@ -46,22 +51,6 @@
 
 namespace guide
 {
-namespace
-{
-constexpr sal_Int32 PtToTwip(sal_Int32 nPt) { return nPt * 20; }
-
-sal_Int32 TwipToPt(sal_Int32 nTwip)
-{
-    if (nTwip >= 0)
-        return (nTwip + 10) / 20;
-    return (nTwip - 10) / 20;
-}
-
-constexpr sal_Int32 ListIndentTwip(sal_Int16 nLevel)
-{
-    return 720 + std::max<sal_Int32>(0, nLevel) * 360;
-}
-
 OUString HorizontalRuleText()
 {
     OUStringBuffer aBuf;
@@ -78,6 +67,22 @@ bool IsHorizontalRuleText(const OUString& rText)
         if (rText[i] != 0x2500)
             return false;
     return true;
+}
+
+namespace
+{
+constexpr sal_Int32 PtToTwip(sal_Int32 nPt) { return nPt * 20; }
+
+sal_Int32 TwipToPt(sal_Int32 nTwip)
+{
+    if (nTwip >= 0)
+        return (nTwip + 10) / 20;
+    return (nTwip - 10) / 20;
+}
+
+constexpr sal_Int32 ListIndentTwip(sal_Int16 nLevel)
+{
+    return 720 + std::max<sal_Int32>(0, nLevel) * 360;
 }
 
 bool IsMonospaceFamily(const OUString& rFamily)
@@ -255,6 +260,23 @@ ParagraphStyle ClassifyParagraph(const EditEngine& rEngine, sal_Int32 nPara)
     return ParagraphStyle::Normal;
 }
 
+OUString EscapeHtmlText(const OUString& rText)
+{
+    OUStringBuffer aOut;
+    for (sal_Int32 i = 0; i < rText.getLength(); ++i)
+    {
+        switch (rText[i])
+        {
+            case u'&': aOut.append("&amp;"); break;
+            case u'<': aOut.append("&lt;"); break;
+            case u'>': aOut.append("&gt;"); break;
+            case u'"': aOut.append("&quot;"); break;
+            default: aOut.append(rText[i]); break;
+        }
+    }
+    return aOut.makeStringAndClear();
+}
+
 OUString EscapeHtmlAttr(const OUString& rText)
 {
     OUStringBuffer aOut;
@@ -328,28 +350,37 @@ OUString ColorToCss(const Color& rColor)
 }
 
 void AppendInlineHtml(OUStringBuffer& rOut, EditEngine& rEngine, sal_Int32 nPara,
-                      const OUString& rText)
+                      const OUString& rText,
+                      const std::function<OUString(const OUString&)>& rResolver)
 {
     const sal_Int32 nLen = rText.getLength();
-    if (nLen == 0)
-    {
-        rOut.append("<br>");
-        return;
-    }
-    const OUString aDefaultFamily
-        = static_cast<const SvxFontItem&>(
-              rEngine.GetItemPool()->GetUserOrPoolDefaultItem(EE_CHAR_FONTINFO))
-              .GetFamilyName();
-    std::vector<sal_Int32> aBreaks{ 0, nLen };
     std::vector<EECharAttrib> aAttrs;
     rEngine.GetCharAttribs(nPara, aAttrs);
+    struct FieldInfo
+    {
+        OUString aUrl;
+        OUString aRepresentation;
+    };
+    std::map<sal_Int32, FieldInfo> aFields;
+    std::vector<sal_Int32> aBreaks{ 0, nLen };
     for (const EECharAttrib& rAttr : aAttrs)
     {
         aBreaks.push_back(std::clamp<sal_Int32>(rAttr.nStart, 0, nLen));
         aBreaks.push_back(std::clamp<sal_Int32>(rAttr.nEnd, 0, nLen));
+        if (rAttr.pAttr && rAttr.pAttr->Which() == EE_FEATURE_FIELD
+            && rAttr.nEnd == rAttr.nStart + 1)
+        {
+            const auto* pItem = static_cast<const SvxFieldItem*>(rAttr.pAttr);
+            if (const auto* pUrl = dynamic_cast<const SvxURLField*>(pItem->GetField()))
+                aFields[rAttr.nStart] = { pUrl->GetURL(), pUrl->GetRepresentation() };
+        }
     }
     std::sort(aBreaks.begin(), aBreaks.end());
     aBreaks.erase(std::unique(aBreaks.begin(), aBreaks.end()), aBreaks.end());
+    const OUString aDefaultFamily
+        = static_cast<const SvxFontItem&>(
+              rEngine.GetItemPool()->GetUserOrPoolDefaultItem(EE_CHAR_FONTINFO))
+              .GetFamilyName();
     for (size_t i = 0; i + 1 < aBreaks.size(); ++i)
     {
         const sal_Int32 nStart = aBreaks[i];
@@ -357,6 +388,31 @@ void AppendInlineHtml(OUStringBuffer& rOut, EditEngine& rEngine, sal_Int32 nPara
         if (nEnd <= nStart)
             continue;
         const SfxItemSet aSet = rEngine.GetAttribs(nPara, nStart, nEnd);
+        auto itField = aFields.find(nStart);
+        const bool bField = itField != aFields.end() && nEnd == nStart + 1;
+        if (bField)
+        {
+            if (IsAnchorUrl(itField->second.aUrl))
+            {
+                OUString aName;
+                if (DecodeAnchorUrl(itField->second.aUrl, aName))
+                    rOut.append(u"<a id=\"" + EscapeHtmlAttr(aName) + u"\"></a>");
+                continue;
+            }
+            if (IsImageUrl(itField->second.aUrl))
+            {
+                ImageRef aImage;
+                if (DecodeImageUrl(itField->second.aUrl, aImage))
+                {
+                    rOut.append(u"<img src=\"" + EscapeHtmlAttr(aImage.aPath) + u"\" alt=\""
+                                + EscapeHtmlAttr(aImage.aCaption) + u"\"");
+                    if (aImage.nWidthPx > 0)
+                        rOut.append(u" width=\"" + OUString::number(aImage.nWidthPx) + u"\"");
+                    rOut.append(u">");
+                }
+                continue;
+            }
+        }
         bool bBold = false;
         if (const SvxWeightItem* pWeight
             = static_cast<const SvxWeightItem*>(aSet.GetItem(EE_CHAR_WEIGHT, false)))
@@ -405,9 +461,8 @@ void AppendInlineHtml(OUStringBuffer& rOut, EditEngine& rEngine, sal_Int32 nPara
             if (nPt > 0 && nPt != 12)
                 aStyle += u"font-size:"_ustr + OUString::number(nPt) + u"pt;"_ustr;
         }
-
         if (!aStyle.isEmpty())
-            rOut.append(u"<span style=\""_ustr + EscapeHtmlAttr(aStyle) + u"\">"_ustr);
+            rOut.append(u"<span style=\"" + EscapeHtmlAttr(aStyle) + u"\">"_ustr);
         if (bBold)
             rOut.append("<strong>");
         if (bItalic)
@@ -421,7 +476,20 @@ void AppendInlineHtml(OUStringBuffer& rOut, EditEngine& rEngine, sal_Int32 nPara
         else if (eEsc == SvxEscapement::Subscript)
             rOut.append("<sub>");
 
-        AppendHtmlText(rOut, rText.copy(nStart, nEnd - nStart));
+        if (bField)
+        {
+            const FieldInfo& rInfo = itField->second;
+            OUString aHref = rResolver ? rResolver(rInfo.aUrl) : rInfo.aUrl;
+            const OUString& rLabel
+                = rInfo.aRepresentation.isEmpty() ? rInfo.aUrl : rInfo.aRepresentation;
+            rOut.append(u"<a href=\""_ustr + EscapeHtmlAttr(aHref) + u"\">"_ustr);
+            AppendHtmlText(rOut, rLabel);
+            rOut.append("</a>");
+        }
+        else if (nLen == 0)
+            rOut.append("<br>");
+        else
+            AppendHtmlText(rOut, rText.copy(nStart, nEnd - nStart));
 
         if (eEsc == SvxEscapement::Subscript)
             rOut.append("</sub>");
@@ -438,6 +506,8 @@ void AppendInlineHtml(OUStringBuffer& rOut, EditEngine& rEngine, sal_Int32 nPara
         if (!aStyle.isEmpty())
             rOut.append("</span>");
     }
+    if (nLen == 0 && aBreaks.size() <= 2)
+        rOut.append("<br>");
 }
 
 OUString ParagraphCss(EditEngine& rEngine, sal_Int32 nPara, bool bList)
@@ -476,6 +546,43 @@ OUString ParagraphCss(EditEngine& rEngine, sal_Int32 nPara, bool bList)
     aStyle.append(u"margin-bottom:" + OUString::number(TwipToPt(rUL.GetLower())) + u"pt;");
     return aStyle.makeStringAndClear();
 }
+class GuideEditEngine final : public EditEngine
+{
+public:
+    explicit GuideEditEngine(SfxItemPool* pItemPool)
+        : EditEngine(pItemPool)
+    {
+    }
+
+    OUString CalcFieldValue(const SvxFieldItem& rField, sal_Int32 nPara, sal_Int32 nPos,
+                            std::optional<Color>& rpTxtColor,
+                            std::optional<Color>& rpFldColor,
+                            std::optional<FontLineStyle>& rpFldLineStyle) override
+    {
+        if (const SvxFieldData* pData = rField.GetField())
+        {
+            if (const auto* pUrl = dynamic_cast<const SvxURLField*>(pData))
+            {
+                if (IsAnchorUrl(pUrl->GetURL()) || IsImageUrl(pUrl->GetURL()))
+                {
+                    rpTxtColor.reset();
+                    rpFldColor.reset();
+                    rpFldLineStyle.reset();
+                    if (IsImageUrl(pUrl->GetURL()))
+                        return u"\u200B"_ustr;
+                    return OUString();
+                }
+                rpTxtColor = Color(0x0000AA);
+                rpFldColor.reset();
+                rpFldLineStyle = LINESTYLE_SINGLE;
+                return pUrl->GetRepresentation().isEmpty() ? pUrl->GetURL()
+                                                           : pUrl->GetRepresentation();
+            }
+        }
+        return EditEngine::CalcFieldValue(rField, nPara, nPos, rpTxtColor, rpFldColor,
+                                          rpFldLineStyle);
+    }
+};
 }
 
 GuideEditView::GuideEditView() { SetAcceptsTab(true); }
@@ -484,17 +591,20 @@ GuideEditView::~GuideEditView() = default;
 
 void GuideEditView::makeEditEngine()
 {
-    WeldEditView::makeEditEngine();
-    EditEngine* pEngine = GetEditEngine();
-    if (!pEngine)
-        return;
-    SfxItemPool* pPool = pEngine->GetItemPool();
-    if (!pPool)
-        return;
-    pPool->SetUserDefaultItem(SvxFontHeightItem(240, 100, EE_CHAR_FONTHEIGHT));
-    pPool->SetUserDefaultItem(SvxFontHeightItem(240, 100, EE_CHAR_FONTHEIGHT_CJK));
-    pPool->SetUserDefaultItem(SvxFontHeightItem(240, 100, EE_CHAR_FONTHEIGHT_CTL));
-    pPool->SetUserDefaultItem(SvxULSpaceItem(0, 120, EE_PARA_ULSPACE));
+    rtl::Reference<SfxItemPool> pItemPool = EditEngine::CreatePool();
+    vcl::Font aAppFont(Application::GetSettings().GetStyleSettings().GetAppFont());
+    for (sal_uInt16 nWhich : { sal_uInt16(EE_CHAR_FONTINFO), sal_uInt16(EE_CHAR_FONTINFO_CJK),
+                               sal_uInt16(EE_CHAR_FONTINFO_CTL) })
+        pItemPool->SetUserDefaultItem(SvxFontItem(aAppFont.GetFamilyTypeMaybeAskConfig(),
+                                                  aAppFont.GetFamilyName(), u""_ustr,
+                                                  PITCH_DONTKNOW, RTL_TEXTENCODING_DONTKNOW,
+                                                  nWhich));
+    for (sal_uInt16 nWhich : { sal_uInt16(EE_CHAR_FONTHEIGHT),
+                               sal_uInt16(EE_CHAR_FONTHEIGHT_CJK),
+                               sal_uInt16(EE_CHAR_FONTHEIGHT_CTL) })
+        pItemPool->SetUserDefaultItem(SvxFontHeightItem(240, 100, nWhich));
+    pItemPool->SetUserDefaultItem(SvxULSpaceItem(0, 120, EE_PARA_ULSPACE));
+    m_xEditEngine.reset(new GuideEditEngine(pItemPool.get()));
 }
 
 void GuideEditView::NotifyChanged()
@@ -503,83 +613,12 @@ void GuideEditView::NotifyChanged()
         m_aChangeHdl();
 }
 
-void GuideEditView::LoadRtf(const OUString& rRtf, const std::vector<ParagraphMeta>& rMeta)
+ParagraphStyle GuideEditView::StyleOfParagraph(sal_Int32 nPara) const
 {
     EditEngine* pEngine = GetEditEngine();
-    if (!pEngine)
-        return;
-    // Reading a document drops the paragraphs the view's selection still points
-    // at, and layout notifications sent in the middle of the read would query
-    // accessibility for a selection that no longer exists. Hold layout until the
-    // new text and a valid caret are in place.
-    const bool bWasUpdateLayout = pEngine->SetUpdateLayout(false);
-    pEngine->EnableUndo(false);
-    if (!rRtf.isEmpty())
-    {
-        const OString aBytes = OUStringToOString(rRtf, RTL_TEXTENCODING_UTF8);
-        SvMemoryStream aStream(const_cast<char*>(aBytes.getStr()), aBytes.getLength(),
-                               StreamMode::READ);
-        pEngine->Read(aStream, u""_ustr, EETextFormat::Rtf);
-    }
-    else
-    {
-        pEngine->SetText(OUString());
-        pEngine->SetParaAttribs(0, pEngine->GetEmptyItemSet());
-    }
-    if (EditView* pView = GetEditView())
-        pView->SetSelection(ESelection(0, 0));
-    if (!rMeta.empty())
-    {
-        const sal_Int32 nCount = pEngine->GetParagraphCount();
-        for (sal_Int32 nPara = 0;
-             nPara < nCount && nPara < static_cast<sal_Int32>(rMeta.size()); ++nPara)
-        {
-            const ParagraphMeta& rEntry = rMeta[nPara];
-            if (rEntry.eList != ListKind::None)
-                ApplyListParagraph(nPara, rEntry.eList, rEntry.nListLevel);
-            else if (GetListInfo(nPara) != ListKind::None)
-                ApplyListParagraph(nPara, ListKind::None, 0);
-            if (rEntry.eStyle != ParagraphStyle::Normal && pEngine->GetTextLen(nPara) == 0)
-                ApplyStyleToParagraph(nPara, rEntry.eStyle);
-        }
-    }
-    pEngine->ClearModifyFlag();
-    pEngine->EnableUndo(true);
-    pEngine->SetUpdateLayout(bWasUpdateLayout);
-    Invalidate();
-}
-
-OUString GuideEditView::SaveRtf() const
-{
-    EditEngine* pEngine = GetEditEngine();
-    if (!pEngine)
-        return OUString();
-    SvMemoryStream aStream;
-    pEngine->Write(aStream, EETextFormat::Rtf);
-    const std::size_t nLen = aStream.TellEnd();
-    const char* pData = static_cast<const char*>(aStream.GetData());
-    return OUString::fromUtf8(OString(pData, nLen));
-}
-
-std::vector<ParagraphMeta> GuideEditView::SaveParagraphs() const
-{
-    std::vector<ParagraphMeta> aResult;
-    EditEngine* pEngine = GetEditEngine();
-    if (!pEngine)
-        return aResult;
-    const sal_Int32 nCount = pEngine->GetParagraphCount();
-    aResult.reserve(nCount);
-    for (sal_Int32 nPara = 0; nPara < nCount; ++nPara)
-    {
-        ParagraphMeta aMeta;
-        aMeta.eStyle = ClassifyParagraph(*pEngine, nPara);
-        sal_Int16 nLevel = 0;
-        aMeta.eList = GetListInfo(nPara, &nLevel);
-        if (aMeta.eList != ListKind::None)
-            aMeta.nListLevel = nLevel;
-        aResult.push_back(aMeta);
-    }
-    return aResult;
+    if (!pEngine || nPara < 0 || nPara >= pEngine->GetParagraphCount())
+        return ParagraphStyle::Normal;
+    return ClassifyParagraph(*pEngine, nPara);
 }
 
 SfxItemSet GuideEditView::CurrentAttribs() const
@@ -1269,6 +1308,251 @@ bool GuideEditView::IsHorizontalRuleParagraph(sal_Int32 nPara) const
     return IsHorizontalRuleText(pEngine->GetText(nPara));
 }
 
+bool GuideEditView::LoadImageGraphic(const OUString& rAssetPath, Graphic& rGraphic) const
+{
+    if (!m_aAssetProvider || rAssetPath.isEmpty())
+        return false;
+    const OString aData = m_aAssetProvider(rAssetPath);
+    if (aData.isEmpty())
+        return false;
+    SvMemoryStream aStream(const_cast<char*>(aData.getStr()), aData.getLength(), StreamMode::READ);
+    GraphicFilter aFilter;
+    if (aFilter.ImportGraphic(rGraphic, u""_ustr, aStream) != ERRCODE_NONE)
+        return false;
+    return !rGraphic.IsNone();
+}
+
+Size GuideEditView::GetImageDisplaySize(const ImageRef& rImage) const
+{
+    Graphic aGraphic;
+    if (!LoadImageGraphic(rImage.aPath, aGraphic))
+        return Size();
+    const Size aNatural = aGraphic.GetSizePixel();
+    if (aNatural.Width() <= 0 || aNatural.Height() <= 0)
+        return Size();
+    if (rImage.nWidthPx > 0)
+    {
+        const sal_Int32 nWidth = rImage.nWidthPx;
+        const sal_Int32 nHeight = std::max<sal_Int32>(
+            1, (aNatural.Height() * nWidth + aNatural.Width() / 2) / aNatural.Width());
+        return Size(nWidth, nHeight);
+    }
+    return aNatural;
+}
+
+bool GuideEditView::GoToAnchor(const OUString& rAnchor)
+{
+    EditEngine* pEngine = GetEditEngine();
+    EditView* pView = GetEditView();
+    if (!pEngine || !pView || rAnchor.isEmpty())
+        return false;
+    const OUString aUrl = EncodeAnchorUrl(rAnchor);
+    const sal_Int32 nCount = pEngine->GetParagraphCount();
+    for (sal_Int32 nPara = 0; nPara < nCount; ++nPara)
+    {
+        std::vector<EECharAttrib> aAttrs;
+        pEngine->GetCharAttribs(nPara, aAttrs);
+        for (const EECharAttrib& rAttr : aAttrs)
+        {
+            if (!rAttr.pAttr || rAttr.pAttr->Which() != EE_FEATURE_FIELD)
+                continue;
+            const auto* pItem = static_cast<const SvxFieldItem*>(rAttr.pAttr);
+            const auto* pUrl = dynamic_cast<const SvxURLField*>(pItem->GetField());
+            if (pUrl && pUrl->GetURL() == aUrl)
+            {
+                pView->SetSelection(ESelection(nPara, rAttr.nStart + 1, nPara, rAttr.nStart + 1));
+                pView->ShowCursor();
+                Invalidate();
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+void GuideEditView::InsertLink(const OUString& rText, const OUString& rTarget)
+{
+    EditEngine* pEngine = GetEditEngine();
+    EditView* pView = GetEditView();
+    if (!pEngine || !pView || rTarget.isEmpty())
+        return;
+    ESelection aSel = pView->GetSelection();
+    aSel.Adjust();
+    OUString aLabel = rText;
+    if (aLabel.isEmpty())
+        aLabel = pView->GetSelected();
+    if (aLabel.isEmpty())
+        aLabel = rTarget;
+    const sal_Int32 nPara = aSel.start.nPara;
+    const sal_Int32 nPos = aSel.start.nIndex;
+    SvxFieldItem aField(SvxURLField(rTarget, aLabel, SvxURLFormat::Repr), EE_FEATURE_FIELD);
+    pEngine->QuickInsertField(aField, aSel);
+    pView->SetSelection(ESelection(nPara, nPos + 1, nPara, nPos + 1));
+    pView->ShowCursor();
+    Invalidate();
+    NotifyChanged();
+}
+
+void GuideEditView::InsertAnchor(const OUString& rName)
+{
+    EditEngine* pEngine = GetEditEngine();
+    EditView* pView = GetEditView();
+    if (!pEngine || !pView || rName.isEmpty())
+        return;
+    ESelection aSel = pView->GetSelection();
+    aSel.Adjust();
+    const sal_Int32 nPara = aSel.start.nPara;
+    const sal_Int32 nPos = aSel.start.nIndex;
+    const OUString aUrl = EncodeAnchorUrl(rName);
+    SvxFieldItem aField(SvxURLField(aUrl, OUString(), SvxURLFormat::Repr), EE_FEATURE_FIELD);
+    pEngine->QuickInsertField(aField, ESelection(nPara, nPos, nPara, nPos));
+    pView->SetSelection(ESelection(nPara, nPos + 1, nPara, nPos + 1));
+    pView->ShowCursor();
+    Invalidate();
+    NotifyChanged();
+}
+
+void GuideEditView::InsertImage(const OUString& rAssetPath, const OUString& rCaption,
+                                sal_Int32 nWidthPx)
+{
+    EditEngine* pEngine = GetEditEngine();
+    EditView* pView = GetEditView();
+    if (!pEngine || !pView || rAssetPath.isEmpty())
+        return;
+    ImageRef aImage;
+    aImage.aPath = rAssetPath;
+    aImage.aCaption = rCaption;
+    aImage.nWidthPx = std::max<sal_Int32>(0, nWidthPx);
+    ESelection aSel = pView->GetSelection();
+    aSel.Adjust();
+    sal_Int32 nPara = std::clamp<sal_Int32>(aSel.start.nPara, 0,
+                                            std::max<sal_Int32>(0, pEngine->GetParagraphCount() - 1));
+    sal_Int32 nPos = aSel.start.nIndex;
+    if (pEngine->GetTextLen(nPara) > 0)
+    {
+        pEngine->InsertParagraph(nPara + 1, OUString());
+        nPara = nPara + 1;
+        nPos = 0;
+        ApplyStyleToParagraph(nPara, ParagraphStyle::Normal);
+    }
+    else
+    {
+        aSel = ESelection(nPara, 0, nPara, pEngine->GetTextLen(nPara));
+        nPos = 0;
+    }
+    const OUString aUrl = EncodeImageUrl(aImage);
+    SvxFieldItem aField(SvxURLField(aUrl, OUString(), SvxURLFormat::Repr), EE_FEATURE_FIELD);
+    pEngine->QuickInsertField(aField, ESelection(nPara, nPos, nPara, nPos));
+    const Size aPx = GetImageDisplaySize(aImage);
+    sal_Int32 nHeightPt = 16;
+    if (aPx.Height() > 0)
+        nHeightPt = std::max<sal_Int32>(4, (aPx.Height() * 3 + 2) / 4);
+    if (!aImage.aCaption.isEmpty())
+        nHeightPt += 14;
+    SfxItemSet aChar(pEngine->GetEmptyItemSet());
+    for (sal_uInt16 nWhich : { sal_uInt16(EE_CHAR_FONTHEIGHT), sal_uInt16(EE_CHAR_FONTHEIGHT_CJK),
+                               sal_uInt16(EE_CHAR_FONTHEIGHT_CTL) })
+        aChar.Put(SvxFontHeightItem(PtToTwip(nHeightPt), 100, nWhich));
+    pEngine->QuickSetAttribs(aChar, ESelection(nPara, nPos, nPara, nPos + 1));
+    pView->SetSelection(ESelection(nPara, nPos + 1, nPara, nPos + 1));
+    pView->ShowCursor();
+    Invalidate();
+    NotifyChanged();
+}
+
+bool GuideEditView::MouseButtonDown(const MouseEvent& rMEvt)
+{
+    EditView* pView = GetEditView();
+    if (pView && rMEvt.IsLeft() && !rMEvt.IsMod2())
+    {
+        OutputDevice& rDevice = EditViewOutputDevice();
+        const Point aPos = rDevice.PixelToLogic(rMEvt.GetPosPixel());
+        sal_Int32 nPara = 0;
+        sal_Int32 nPos = 0;
+        const SvxFieldItem* pItem = pView->GetField(aPos, &nPara, &nPos);
+        if (pItem)
+        {
+            if (const auto* pUrl = dynamic_cast<const SvxURLField*>(pItem->GetField()))
+            {
+                const bool bPseudo = IsAnchorUrl(pUrl->GetURL()) || IsImageUrl(pUrl->GetURL());
+                if (!bPseudo && rMEvt.IsMod1() && m_aLinkActivateHdl)
+                {
+                    m_aLinkActivateHdl(pUrl->GetURL());
+                    return true;
+                }
+                if (bPseudo || !rMEvt.IsMod1())
+                {
+                    pView->SetSelection(ESelection(nPara, nPos, nPara, nPos + 1));
+                    pView->ShowCursor();
+                    Invalidate();
+                    NotifyChanged();
+                    return true;
+                }
+            }
+        }
+    }
+    return WeldEditView::MouseButtonDown(rMEvt);
+}
+
+void GuideEditView::PaintImages(vcl::RenderContext& rRenderContext)
+{
+    EditEngine* pEngine = GetEditEngine();
+    EditView* pView = GetEditView();
+    if (!pEngine || !pView)
+        return;
+    const sal_Int32 nCount = pEngine->GetParagraphCount();
+    for (sal_Int32 nPara = 0; nPara < nCount; ++nPara)
+    {
+        if (pEngine->GetTextLen(nPara) <= 0)
+            continue;
+        std::vector<EECharAttrib> aAttrs;
+        pEngine->GetCharAttribs(nPara, aAttrs);
+        for (const EECharAttrib& rAttr : aAttrs)
+        {
+            if (!rAttr.pAttr || rAttr.pAttr->Which() != EE_FEATURE_FIELD)
+                continue;
+            const auto* pItem = static_cast<const SvxFieldItem*>(rAttr.pAttr);
+            const auto* pUrl = dynamic_cast<const SvxURLField*>(pItem->GetField());
+            if (!pUrl || !IsImageUrl(pUrl->GetURL()))
+                continue;
+            ImageRef aImage;
+            if (!DecodeImageUrl(pUrl->GetURL(), aImage))
+                continue;
+            Graphic aGraphic;
+            if (!LoadImageGraphic(aImage.aPath, aGraphic))
+                continue;
+            const Size aPx = GetImageDisplaySize(aImage);
+            if (aPx.Width() <= 0 || aPx.Height() <= 0)
+                continue;
+            const Point aPos = pView->GetWindowPosTopLeft(nPara);
+            const Size aTwipSize = rRenderContext.PixelToLogic(aPx);
+            aGraphic.Draw(rRenderContext, aPos, aTwipSize);
+            if (!aImage.aCaption.isEmpty())
+            {
+                const StyleSettings& rStyle = Application::GetSettings().GetStyleSettings();
+                vcl::Font aFont = rStyle.GetAppFont();
+                aFont.SetFontHeight(9);
+                aFont.SetWeight(WEIGHT_NORMAL);
+                aFont.SetItalic(ITALIC_NONE);
+                rRenderContext.SetFont(aFont);
+                rRenderContext.SetTextColor(rStyle.GetFieldTextColor());
+                rRenderContext.DrawText(Point(aPos.X(), aPos.Y() + aTwipSize.Height() + 180),
+                                        aImage.aCaption);
+            }
+        }
+    }
+}
+
+void GuideEditView::InsertPlainText(const OUString& rText)
+{
+    EditView* pView = GetEditView();
+    if (!pView || rText.isEmpty())
+        return;
+    pView->InsertText(rText);
+    Invalidate();
+    NotifyChanged();
+}
+
 void GuideEditView::UndoEdit()
 {
     if (EditView* pView = GetEditView())
@@ -1447,7 +1731,7 @@ int GuideEditView::ReplaceAll(const OUString& rNeedle, const OUString& rReplacem
     return static_cast<int>(aMatches.size());
 }
 
-OUString GuideEditView::ToHtml() const
+OUString GuideEditView::ToHtml(const LinkResolver& rResolver) const
 {
     EditEngine* pEngine = GetEditEngine();
     if (!pEngine)
@@ -1518,10 +1802,42 @@ OUString GuideEditView::ToHtml() const
                 aHtml.append(u" style=\"" + EscapeHtmlAttr(aCss) + u"\""_ustr);
             aHtml.append(">");
             aLists.back().bItemOpen = true;
-            AppendInlineHtml(aHtml, *pEngine, nPara, aText);
+            AppendInlineHtml(aHtml, *pEngine, nPara, aText, rResolver);
             continue;
         }
         closeAllLists();
+
+        if (aText.getLength() == 1)
+        {
+            std::vector<EECharAttrib> aFieldAttrs;
+            pEngine->GetCharAttribs(nPara, aFieldAttrs);
+            ImageRef aImage;
+            bool bImage = false;
+            for (const EECharAttrib& rAttr : aFieldAttrs)
+            {
+                if (!rAttr.pAttr || rAttr.pAttr->Which() != EE_FEATURE_FIELD
+                    || rAttr.nStart != 0 || rAttr.nEnd != 1)
+                    continue;
+                const auto* pItem = static_cast<const SvxFieldItem*>(rAttr.pAttr);
+                const auto* pUrl = dynamic_cast<const SvxURLField*>(pItem->GetField());
+                if (pUrl && IsImageUrl(pUrl->GetURL()) && DecodeImageUrl(pUrl->GetURL(), aImage))
+                    bImage = true;
+            }
+            if (bImage && !aImage.aCaption.isEmpty())
+            {
+                aHtml.append("<figure><img src=\"");
+                aHtml.append(EscapeHtmlAttr(aImage.aPath));
+                aHtml.append("\" alt=\"");
+                aHtml.append(EscapeHtmlAttr(aImage.aCaption));
+                aHtml.append("\"");
+                if (aImage.nWidthPx > 0)
+                    aHtml.append(u" width=\"" + OUString::number(aImage.nWidthPx) + u"\""_ustr);
+                aHtml.append("><figcaption>");
+                aHtml.append(EscapeHtmlText(aImage.aCaption));
+                aHtml.append("</figcaption></figure>");
+                continue;
+            }
+        }
 
         const ParagraphStyle eStyle = ClassifyParagraph(*pEngine, nPara);
         const char* pTag = "p";
@@ -1550,7 +1866,7 @@ OUString GuideEditView::ToHtml() const
         if (!aCss.isEmpty())
             aHtml.append(u" style=\"" + EscapeHtmlAttr(aCss) + u"\""_ustr);
         aHtml.append(">");
-        AppendInlineHtml(aHtml, *pEngine, nPara, aText);
+        AppendInlineHtml(aHtml, *pEngine, nPara, aText, rResolver);
         aHtml.append(u"</"_ustr + OUString::createFromAscii(pTag) + u">"_ustr);
     }
     closeAllLists();
@@ -1582,6 +1898,7 @@ void GuideEditView::EditViewInvalidate(const tools::Rectangle& /*rRect*/)
 void GuideEditView::Paint(vcl::RenderContext& rRenderContext, const tools::Rectangle& rRect)
 {
     WeldEditView::Paint(rRenderContext, rRect);
+    PaintImages(rRenderContext);
     PaintListMarkers(rRenderContext);
 }
 

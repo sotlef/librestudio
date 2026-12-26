@@ -272,6 +272,42 @@ SfxVoidItem GuideParagraph SID_GUIDE_PARAGRAPH
     AutoUpdate = FALSE, FastCall = FALSE, ReadOnlyDoc = TRUE, Toggle = FALSE, Container = FALSE, RecordAbsolute = FALSE, RecordPerSet;
     AccelConfig = TRUE, MenuConfig = TRUE, ToolBoxConfig = TRUE, GroupId = SfxGroupId::Application;
 ]
+SfxVoidItem GuideInsertLink SID_GUIDE_INSERTLINK
+()
+[
+    AutoUpdate = FALSE, FastCall = FALSE, ReadOnlyDoc = TRUE, Toggle = FALSE, Container = FALSE, RecordAbsolute = FALSE, RecordPerSet;
+    AccelConfig = TRUE, MenuConfig = TRUE, ToolBoxConfig = FALSE, GroupId = SfxGroupId::Application;
+]
+SfxVoidItem GuideInsertImage SID_GUIDE_INSERTIMAGE
+()
+[
+    AutoUpdate = FALSE, FastCall = FALSE, ReadOnlyDoc = TRUE, Toggle = FALSE, Container = FALSE, RecordAbsolute = FALSE, RecordPerSet;
+    AccelConfig = TRUE, MenuConfig = TRUE, ToolBoxConfig = FALSE, GroupId = SfxGroupId::Application;
+]
+SfxVoidItem GuideOpenProjectFolder SID_GUIDE_OPENFOLDER
+()
+[
+    AutoUpdate = FALSE, FastCall = FALSE, ReadOnlyDoc = TRUE, Toggle = FALSE, Container = FALSE, RecordAbsolute = FALSE, RecordPerSet;
+    AccelConfig = TRUE, MenuConfig = TRUE, ToolBoxConfig = FALSE, GroupId = SfxGroupId::Application;
+]
+SfxVoidItem GuideSaveProjectAsFolder SID_GUIDE_SAVEFOLDER
+()
+[
+    AutoUpdate = FALSE, FastCall = FALSE, ReadOnlyDoc = TRUE, Toggle = FALSE, Container = FALSE, RecordAbsolute = FALSE, RecordPerSet;
+    AccelConfig = TRUE, MenuConfig = TRUE, ToolBoxConfig = FALSE, GroupId = SfxGroupId::Application;
+]
+SfxVoidItem GuideSnippets SID_GUIDE_SNIPPETS
+()
+[
+    AutoUpdate = FALSE, FastCall = FALSE, ReadOnlyDoc = TRUE, Toggle = FALSE, Container = FALSE, RecordAbsolute = FALSE, RecordPerSet;
+    AccelConfig = TRUE, MenuConfig = TRUE, ToolBoxConfig = FALSE, GroupId = SfxGroupId::Application;
+]
+SfxVoidItem GuideInsertAnchor SID_GUIDE_INSERTANCHOR
+()
+[
+    AutoUpdate = FALSE, FastCall = FALSE, ReadOnlyDoc = TRUE, Toggle = FALSE, Container = FALSE, RecordAbsolute = FALSE, RecordPerSet;
+    AccelConfig = TRUE, MenuConfig = TRUE, ToolBoxConfig = FALSE, GroupId = SfxGroupId::Application;
+]
 SfxVoidItem GuideInsertMenu SID_GUIDE_INSERTMENU
 ()
 [
@@ -338,6 +374,12 @@ shell guide_Shell
     SID_GUIDE_FINDPREVIOUS [ ExecMethod = Execute; StateMethod = GetState; ]
     SID_GUIDE_CHARACTER [ ExecMethod = Execute; StateMethod = GetState; ]
     SID_GUIDE_PARAGRAPH [ ExecMethod = Execute; StateMethod = GetState; ]
+    SID_GUIDE_INSERTLINK [ ExecMethod = Execute; StateMethod = GetState; ]
+    SID_GUIDE_INSERTANCHOR [ ExecMethod = Execute; StateMethod = GetState; ]
+    SID_GUIDE_INSERTIMAGE [ ExecMethod = Execute; StateMethod = GetState; ]
+    SID_GUIDE_OPENFOLDER [ ExecMethod = Execute; ]
+    SID_GUIDE_SAVEFOLDER [ ExecMethod = Execute; ]
+    SID_GUIDE_SNIPPETS [ ExecMethod = Execute; StateMethod = GetState; ]
     SID_GUIDE_INSERTMENU [ StateMethod = GetState; ]
     SID_GUIDE_UNDO [ ExecMethod = Execute; ]
     SID_GUIDE_REDO [ ExecMethod = Execute; ]

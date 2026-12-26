@@ -4,6 +4,9 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
+librestudio_find_package(NAME ZLIB)
+librestudio_pkgconfig(MODULES md4c)
+
 librestudio_add_sdi_target(guide_sdi
     SDI        "${CMAKE_SOURCE_DIR}/guide/sdi/guideslots.sdi"
     EXPORTS    "${CMAKE_SOURCE_DIR}/guide/sdi/guide.sdi"
@@ -17,7 +20,10 @@ add_executable(guide
     "${CMAKE_SOURCE_DIR}/guide/source/guidepanel.cxx"
     "${CMAKE_SOURCE_DIR}/guide/source/guideeditor.cxx"
     "${CMAKE_SOURCE_DIR}/guide/source/guidedialogs.cxx"
-    "${CMAKE_SOURCE_DIR}/guide/source/guideproject.cxx")
+    "${CMAKE_SOURCE_DIR}/guide/source/guideproject.cxx"
+    "${CMAKE_SOURCE_DIR}/guide/source/guidezip.cxx"
+    "${CMAKE_SOURCE_DIR}/guide/source/guidefields.cxx"
+    "${CMAKE_SOURCE_DIR}/guide/source/guidemarkdown.cxx")
 
 target_compile_definitions(guide PRIVATE VCL_INTERNALS)
 
@@ -48,7 +54,8 @@ endif()
 
 target_link_libraries(guide PRIVATE Boost::boost ICU::uc ICU::i18n
     editeng svx svxcore
-    comphelper cppu cppuhelper sal sfx fwk svl svt tk tl ucbhelper utl vcl vclmain)
+    comphelper cppu cppuhelper sal sfx fwk svl svt tk tl ucbhelper utl vcl vclmain
+    ${LIBRESTUDIO_ZLIB_TARGET} ${LIBRESTUDIO_MD4C_TARGET})
 
 librestudio_generate_unorc("${LIBRESTUDIO_PROGRAM_DIR}/guiderc")
 
@@ -64,7 +71,11 @@ set(GUIDE_UI_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/guidepanel.ui"
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/characterdialog.ui"
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/paragraphdialog.ui"
-    "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/finddialog.ui")
+    "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/finddialog.ui"
+    "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/linkdialog.ui"
+    "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/imagedialog.ui"
+    "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/snippetdialog.ui"
+    "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/anchordialog.ui")
 
 install(FILES ${GUIDE_UICONFIG_MENUBAR_FILES} DESTINATION share/config/soffice.cfg/modules/Guide/menubar)
 install(FILES ${GUIDE_UICONFIG_TOOLBAR_FILES} DESTINATION share/config/soffice.cfg/modules/Guide/toolbar)

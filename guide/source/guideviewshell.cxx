@@ -16,6 +16,7 @@
 
 #include <com/sun/star/ui/dialogs/ExecutableDialogResults.hpp>
 #include <com/sun/star/ui/dialogs/FilePicker.hpp>
+#include <com/sun/star/ui/dialogs/FolderPicker.hpp>
 #include <com/sun/star/ui/dialogs/TemplateDescription.hpp>
 #include <com/sun/star/ui/dialogs/XFilePicker3.hpp>
 #include <comphelper/processfactory.hxx>
@@ -73,6 +74,14 @@ Shell::Shell(SfxViewFrame& rFrame, SfxViewShell* /*pOldSh*/)
     mxPanel->SetMessageHandler([this](const OUString& rMessage) { SetStatusMessage(rMessage); });
     mxPanel->SetChangedHandler([this] { StateChanged(); });
     mxPanel->SetFormatChangedHandler([this] { InvalidateFormatState(); });
+    mxPanel->SetExternalLinkHandler([this](const OUString& rUrl)
+                                    {
+                                        SfxStringItem aStrItem(SID_FILE_NAME, rUrl);
+                                        SfxBoolItem aBrowseItem(SID_BROWSE, true);
+                                        GetViewFrame().GetDispatcher()->ExecuteList(
+                                            SID_OPENDOC, SfxCallMode::ASYNCHRON,
+                                            { &aStrItem, &aBrowseItem });
+                                    });
     StateChanged();
 }
 
@@ -85,6 +94,7 @@ Shell::~Shell()
         mxPanel->SetChangedHandler(nullptr);
         mxPanel->SetMessageHandler(nullptr);
         mxPanel->SetFormatChangedHandler(nullptr);
+        mxPanel->SetExternalLinkHandler(nullptr);
     }
     SetWindow(nullptr);
     mxPanel.disposeAndClear();
@@ -273,6 +283,8 @@ OUString Shell::PickSaveName(const OUString& rTitle, const OUString& rDefaultNam
         if (!aFiles.hasElements())
             return OUString();
         OUString aUrl = aFiles[0];
+        if (aUrl.endsWith(u".lsguide.lsguide"_ustr))
+            aUrl = aUrl.copy(0, aUrl.getLength() - 8);
         if (aUrl.lastIndexOf('/') > 0)
             msLastFolder = aUrl.copy(0, aUrl.lastIndexOf('/'));
         return aUrl;
@@ -300,11 +312,46 @@ OUString Shell::PickExportIndex()
         const uno::Sequence<OUString> aFiles = xPicker->getSelectedFiles();
         if (!aFiles.hasElements())
             return OUString();
-        return aFiles[0];
+        OUString aUrl = aFiles[0];
+        if (aUrl.endsWith(u".html.html"_ustr))
+            aUrl = aUrl.copy(0, aUrl.getLength() - 5);
+        return aUrl;
     }
     catch (const uno::Exception& rException)
     {
         SetStatusMessage(u"Cannot ask for a file name: "_ustr + rException.Message);
+    }
+    return OUString();
+}
+
+OUString Shell::PickFolder(const OUString& rTitle, const OUString& rStartFolder)
+{
+    try
+    {
+        auto xPicker = ui::dialogs::FolderPicker::create(comphelper::getProcessComponentContext());
+        xPicker->setTitle(rTitle);
+        xPicker->setDescription(rTitle);
+        if (!rStartFolder.isEmpty())
+        {
+            try
+            {
+                xPicker->setDisplayDirectory(rStartFolder);
+            }
+            catch (const uno::Exception&)
+            {
+            }
+        }
+        if (xPicker->execute() == ui::dialogs::ExecutableDialogResults::OK)
+        {
+            OUString aDir = xPicker->getDirectory();
+            if (!aDir.isEmpty() && !aDir.endsWith(u"/"_ustr))
+                aDir += u"/"_ustr;
+            return aDir;
+        }
+    }
+    catch (const uno::Exception& rException)
+    {
+        SetStatusMessage(u"Cannot ask for a folder: "_ustr + rException.Message);
     }
     return OUString();
 }
@@ -332,6 +379,29 @@ void Shell::Execute(SfxRequest& rReq)
             const bool bSaved = DoSaveProject(false);
             if (rReq.GetSlot() == SID_SAVEDOC)
                 rReq.SetReturnValue(SfxBoolItem(SID_SAVEDOC, bSaved));
+            break;
+        }
+        case SID_GUIDE_OPENFOLDER:
+        {
+            if (!AskSaveChanges(u"opening another project"_ustr))
+                break;
+            const OUString aDir = PickFolder(u"Open Project Folder"_ustr, msLastFolder);
+            if (!aDir.isEmpty())
+                OpenProject(aDir);
+            break;
+        }
+        case SID_GUIDE_SAVEFOLDER:
+        {
+            const OUString aDir = PickFolder(u"Save Project As Folder"_ustr, msLastFolder);
+            if (!aDir.isEmpty() && mxPanel)
+            {
+                if (mxPanel->SaveProject(aDir))
+                {
+                    msLastFolder = aDir.copy(0, aDir.lastIndexOf(u'/', aDir.getLength() - 2));
+                    SetStatusMessage(u"Project saved"_ustr);
+                    StateChanged();
+                }
+            }
             break;
         }
         case SID_GUIDE_SAVEPROJECTAS:
@@ -454,6 +524,18 @@ void Shell::Execute(SfxRequest& rReq)
         case SID_GUIDE_PARAGRAPH:
             RunParagraphDialog(GetViewFrame().GetFrameWeld(), *mxPanel);
             break;
+        case SID_GUIDE_INSERTLINK:
+            RunLinkDialog(GetViewFrame().GetFrameWeld(), *mxPanel);
+            break;
+        case SID_GUIDE_INSERTIMAGE:
+            RunImageDialog(GetViewFrame().GetFrameWeld(), *mxPanel);
+            break;
+        case SID_GUIDE_INSERTANCHOR:
+            RunAnchorDialog(GetViewFrame().GetFrameWeld(), *mxPanel);
+            break;
+        case SID_GUIDE_SNIPPETS:
+            RunSnippetsDialog(GetViewFrame().GetFrameWeld(), *mxPanel);
+            break;
         case SID_GUIDE_UNDO:
             mxPanel->UndoEdit();
             break;
@@ -572,6 +654,10 @@ void Shell::GetState(SfxItemSet& rSet)
             case SID_GUIDE_FINDPREVIOUS:
             case SID_GUIDE_CHARACTER:
             case SID_GUIDE_PARAGRAPH:
+            case SID_GUIDE_INSERTLINK:
+            case SID_GUIDE_INSERTANCHOR:
+            case SID_GUIDE_INSERTIMAGE:
+            case SID_GUIDE_SNIPPETS:
             case SID_GUIDE_INSERTMENU:
                 if (!pEditor)
                     rSet.DisableItem(nWhich);

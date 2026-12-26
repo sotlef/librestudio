@@ -25,19 +25,33 @@ namespace guide
 {
 namespace
 {
-bool WriteUtf8File(const OUString& rUrl, const OUString& rText)
+bool WriteBytesFile(const OUString& rUrl, const OString& rBytes)
 {
-    const OString aBytes = OUStringToOString(rText, RTL_TEXTENCODING_UTF8);
+    const sal_Int32 nSlash = rUrl.lastIndexOf('/');
+    if (nSlash > 0)
+        osl::Directory::createPath(rUrl.copy(0, nSlash));
     osl::File aFile(rUrl);
     if (aFile.open(osl_File_OpenFlag_Write | osl_File_OpenFlag_Create | osl_File_OpenFlag_NoExcl
                    | osl_File_OpenFlag_Trunc)
         != osl::FileBase::E_None)
         return false;
-    sal_uInt64 nWritten = 0;
-    const osl::FileBase::RC eRC = aFile.write(aBytes.getStr(), aBytes.getLength(), nWritten);
+    sal_Int32 nTotal = 0;
+    osl::FileBase::RC eRC = osl::FileBase::E_None;
+    while (nTotal < rBytes.getLength())
+    {
+        sal_uInt64 nWritten = 0;
+        eRC = aFile.write(rBytes.getStr() + nTotal, rBytes.getLength() - nTotal, nWritten);
+        if (eRC != osl::FileBase::E_None || nWritten == 0)
+            break;
+        nTotal += static_cast<sal_Int32>(nWritten);
+    }
     aFile.close();
-    return eRC == osl::FileBase::E_None
-           && nWritten == static_cast<sal_uInt64>(aBytes.getLength());
+    return eRC == osl::FileBase::E_None && nTotal == rBytes.getLength();
+}
+
+bool WriteUtf8File(const OUString& rUrl, const OUString& rText)
+{
+    return WriteBytesFile(rUrl, OUStringToOString(rText, RTL_TEXTENCODING_UTF8));
 }
 
 OUString EscapeHtmlText(const OUString& rText)
@@ -75,6 +89,20 @@ OUString SafeFileName(const OUString& rId)
     return aOut.makeStringAndClear();
 }
 
+OUString ResolveExportLink(const OUString& rUrl)
+{
+    if (!rUrl.startsWith(u"topic:"))
+        return rUrl;
+    const OUString aRest = rUrl.copy(6);
+    const sal_Int32 nHash = aRest.indexOf(u'#');
+    const OUString aId = nHash >= 0 ? aRest.copy(0, nHash) : aRest;
+    const OUString aAnchor = nHash >= 0 ? aRest.copy(nHash + 1) : OUString();
+    OUString aResult = SafeFileName(aId) + u".html"_ustr;
+    if (!aAnchor.isEmpty())
+        aResult += u"#"_ustr + aAnchor;
+    return aResult;
+}
+
 OUString PageFor(const OUString& rTitle, const OUString& rToc, const OUString& rBody)
 {
     return u"<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">"_ustr
@@ -108,6 +136,13 @@ GuidePanel::GuidePanel(vcl::Window* pParent)
                                  else
                                      Say(u"No matches found"_ustr);
                              });
+    m_xEditor->SetAssetProvider([this](const OUString& rPath) -> OString
+                                {
+                                    const OString* pData = m_aProject.FindAsset(rPath);
+                                    return pData ? *pData : OString();
+                                });
+    m_xEditor->SetLinkActivateHdl([this](const OUString& rTarget)
+                                  { ActivateLink(rTarget); });
 
     if (m_xTree)
     {
@@ -190,10 +225,7 @@ void GuidePanel::CommitCurrentTopic()
     if (m_sCurrentId.isEmpty() || !m_xEditor)
         return;
     if (GuideTopic* pTopic = m_aProject.Find(m_sCurrentId))
-    {
-        pTopic->aContent = m_xEditor->SaveRtf();
-        pTopic->aParagraphs = m_xEditor->SaveParagraphs();
-    }
+        pTopic->aContent = m_xEditor->SaveMarkdown();
 }
 
 void GuidePanel::RebuildTree()
@@ -246,7 +278,7 @@ void GuidePanel::ShowTopic(const OUString& rId)
     if (m_xTitle)
         m_xTitle->set_text(pTopic->aTitle);
     if (m_xEditor)
-        m_xEditor->LoadRtf(pTopic->aContent, pTopic->aParagraphs);
+        m_xEditor->LoadMarkdown(pTopic->aContent);
     if (m_xTree)
         if (auto it = m_aIters.find(rId); it != m_aIters.end())
             m_xTree->select(*it->second);
@@ -339,9 +371,167 @@ void GuidePanel::DeleteTopic()
         if (m_xTitle)
             m_xTitle->set_text(OUString());
         if (m_xEditor)
-            m_xEditor->LoadRtf(OUString());
+            m_xEditor->LoadMarkdown(OUString());
         NotifyFormatChanged();
     }
+    MarkModified();
+    NotifyChanged();
+}
+
+void GuidePanel::ActivateLink(const OUString& rTarget)
+{
+    if (rTarget.isEmpty())
+        return;
+    if (rTarget.startsWith(u"#"))
+    {
+        if (!m_xEditor || !m_xEditor->GoToAnchor(rTarget.copy(1)))
+            Say(u"Anchor not found"_ustr);
+        return;
+    }
+    if (rTarget.startsWith(u"topic:"))
+    {
+        OUString aRest = rTarget.copy(6);
+        const sal_Int32 nHash = aRest.indexOf(u'#');
+        const OUString aId = nHash >= 0 ? aRest.copy(0, nHash) : aRest;
+        const OUString aAnchor = nHash >= 0 ? aRest.copy(nHash + 1) : OUString();
+        if (aId.isEmpty())
+        {
+            if (!m_xEditor || !m_xEditor->GoToAnchor(aAnchor))
+                Say(u"Anchor not found"_ustr);
+            return;
+        }
+        if (!m_aProject.Find(aId))
+        {
+            Say(u"Topic not found"_ustr);
+            return;
+        }
+        if (aId != m_sCurrentId)
+        {
+            CommitCurrentTopic();
+            ShowTopic(aId);
+        }
+        if (!aAnchor.isEmpty())
+        {
+            if (!m_xEditor || !m_xEditor->GoToAnchor(aAnchor))
+                Say(u"Anchor not found"_ustr);
+        }
+        FocusEditor();
+        return;
+    }
+    if (m_aExternalLinkHdl)
+        m_aExternalLinkHdl(rTarget);
+}
+
+void GuidePanel::InsertLink(const OUString& rText, const OUString& rTarget)
+{
+    if (m_xEditor)
+    {
+        m_xEditor->InsertLink(rText, rTarget);
+        MarkModified();
+        NotifyFormatChanged();
+    }
+    FocusEditor();
+}
+
+void GuidePanel::InsertAnchor(const OUString& rName)
+{
+    if (m_xEditor)
+    {
+        m_xEditor->InsertAnchor(rName);
+        MarkModified();
+        NotifyFormatChanged();
+    }
+    FocusEditor();
+}
+
+bool GuidePanel::InsertImageFile(const OUString& rFileUrl, const OUString& rCaption,
+                                 sal_Int32 nWidthPx, OUString& rError)
+{
+    OUString aUrl = rFileUrl;
+    if (!aUrl.startsWith(u"file:"))
+    {
+        OUString aConverted;
+        if (osl::FileBase::getFileURLFromSystemPath(aUrl, aConverted) == osl::FileBase::E_None)
+            aUrl = aConverted;
+    }
+    OString aData;
+    {
+        osl::File aFile(aUrl);
+        if (aFile.open(osl_File_OpenFlag_Read) != osl::FileBase::E_None)
+        {
+            rError = u"Cannot read the image file"_ustr;
+            return false;
+        }
+        OStringBuffer aBuf;
+        char aChunk[16384];
+        sal_uInt64 nRead = 0;
+        osl::FileBase::RC eRC;
+        while ((eRC = aFile.read(aChunk, sizeof aChunk, nRead)) == osl::FileBase::E_None
+               && nRead)
+            aBuf.append(aChunk, static_cast<sal_Int32>(nRead));
+        aFile.close();
+        if (eRC != osl::FileBase::E_None)
+        {
+            rError = u"Cannot read the image file"_ustr;
+            return false;
+        }
+        aData = aBuf.makeStringAndClear();
+    }
+    if (aData.isEmpty())
+    {
+        rError = u"The image file is empty"_ustr;
+        return false;
+    }
+    const OUString aAssetPath = m_aProject.AddAsset(aData, aUrl);
+    if (m_xEditor)
+    {
+        m_xEditor->InsertImage(aAssetPath, rCaption, nWidthPx);
+        MarkModified();
+        NotifyFormatChanged();
+    }
+    FocusEditor();
+    return true;
+}
+
+std::vector<std::pair<OUString, OUString>> GuidePanel::TopicChoices() const
+{
+    std::vector<std::pair<OUString, OUString>> aResult;
+    for (const GuideTopic& rTopic : m_aProject.Topics())
+        aResult.emplace_back(rTopic.aId, rTopic.aTitle);
+    return aResult;
+}
+
+std::vector<std::pair<OUString, OUString>> GuidePanel::SnippetChoices() const
+{
+    std::vector<std::pair<OUString, OUString>> aResult;
+    for (const GuideSnippet& rSnippet : m_aProject.Snippets())
+        aResult.emplace_back(rSnippet.aId, rSnippet.aTitle);
+    return aResult;
+}
+
+void GuidePanel::SaveSnippet(const OUString& rTitle, const OUString& rContent)
+{
+    m_aProject.AddSnippet(rTitle, rContent);
+    MarkModified();
+    NotifyChanged();
+}
+
+void GuidePanel::InsertSnippet(const OUString& rId)
+{
+    if (!m_xEditor)
+        return;
+    const GuideSnippet* pSnippet = m_aProject.FindSnippet(rId);
+    if (!pSnippet)
+        return;
+    m_xEditor->InsertPlainText(pSnippet->aContent);
+    MarkModified();
+    NotifyFormatChanged();
+    FocusEditor();
+}
+
+void GuidePanel::DeleteSnippet(const OUString& rId)
+{
+    m_aProject.RemoveSnippet(rId);
     MarkModified();
     NotifyChanged();
 }
@@ -523,6 +713,8 @@ bool GuidePanel::ExportHtml(const OUString& rIndexUrl, OUString& rError)
           "pre{margin:0;font-family:'Liberation Mono','DejaVu Sans Mono',monospace;"
           "font-size:11pt;background:#f6f8fa;padding:8pt 12pt;white-space:pre-wrap;}"
           "hr{border:none;border-top:1px solid #bbb;margin:12pt 0;}"
+          "figure{margin:8pt 0;}"
+          "figcaption{font-size:9pt;color:#555;margin-top:2pt;}"
           "ul,ol{margin-top:0;margin-bottom:0;padding-left:24pt;}"
           "li{margin:0;}"_ustr;
     if (!WriteUtf8File(aDir + u"/style.css"_ustr, aStyle))
@@ -541,8 +733,8 @@ bool GuidePanel::ExportHtml(const OUString& rIndexUrl, OUString& rError)
             bOk = false;
             break;
         }
-        m_xEditor->LoadRtf(rTopic.aContent, rTopic.aParagraphs);
-        const OUString aBody = m_xEditor->ToHtml();
+        m_xEditor->LoadMarkdown(rTopic.aContent);
+        const OUString aBody = m_xEditor->ToHtml(&ResolveExportLink);
         const OUString aUrl = aDir + u"/"_ustr + SafeFileName(rTopic.aId) + u".html"_ustr;
         if (!WriteUtf8File(aUrl, PageFor(rTopic.aTitle, aToc, aBody)))
         {
@@ -552,7 +744,7 @@ bool GuidePanel::ExportHtml(const OUString& rIndexUrl, OUString& rError)
     }
     if (m_xEditor && !aSavedId.isEmpty())
         if (const GuideTopic* pTopic = m_aProject.Find(aSavedId))
-            m_xEditor->LoadRtf(pTopic->aContent, pTopic->aParagraphs);
+            m_xEditor->LoadMarkdown(pTopic->aContent);
     m_bSyncing = false;
     NotifyFormatChanged();
 
@@ -560,6 +752,14 @@ bool GuidePanel::ExportHtml(const OUString& rIndexUrl, OUString& rError)
     {
         rError = u"Cannot write the HTML output"_ustr;
         return false;
+    }
+    for (const auto& [rName, rData] : m_aProject.Assets())
+    {
+        if (!WriteBytesFile(aDir + u"/"_ustr + rName, rData))
+        {
+            rError = u"Cannot write the HTML output"_ustr;
+            return false;
+        }
     }
     OUString aIndexBody = u"<h1>"_ustr + EscapeHtmlText(m_aProject.DisplayName())
                           + u"</h1>"_ustr + u"<p>Published by LibreStudio Guide.</p>"_ustr;

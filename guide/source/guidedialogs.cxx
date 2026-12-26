@@ -12,6 +12,11 @@
 #include "guideeditor.hxx"
 #include "guidepanel.hxx"
 
+#include <com/sun/star/ui/dialogs/ExecutableDialogResults.hpp>
+#include <com/sun/star/ui/dialogs/FilePicker.hpp>
+#include <com/sun/star/ui/dialogs/TemplateDescription.hpp>
+#include <com/sun/star/ui/dialogs/XFilePicker3.hpp>
+#include <comphelper/processfactory.hxx>
 #include <rtl/ustrbuf.hxx>
 #include <vcl/ColorDialog.hxx>
 #include <vcl/svapp.hxx>
@@ -21,8 +26,10 @@
 #include <vcl/weld/CheckButton.hxx>
 #include <vcl/weld/ComboBox.hxx>
 #include <vcl/weld/Dialog.hxx>
+#include <vcl/weld/Entry.hxx>
 #include <vcl/weld/Label.hxx>
 #include <vcl/weld/SpinButton.hxx>
+#include <vcl/weld/TreeView.hxx>
 #include <vcl/weld/Window.hxx>
 
 #include <algorithm>
@@ -424,6 +431,246 @@ IMPL_LINK_NOARG(FindDialog, ReplaceActivateHdl, weld::ComboBox&, bool)
     ReplaceOne();
     return true;
 }
+
+class LinkDialog
+{
+public:
+    LinkDialog(weld::Window* pParent, GuidePanel& rPanel)
+        : m_xBuilder(Application::CreateBuilder(pParent, u"guide/ui/linkdialog.ui"_ustr))
+        , m_xDialog(m_xBuilder->weld_dialog(u"LinkDialog"_ustr))
+        , m_xText(m_xBuilder->weld_entry(u"linktext"_ustr))
+        , m_xTarget(m_xBuilder->weld_entry(u"linktarget"_ustr))
+        , m_xTopics(m_xBuilder->weld_combo_box(u"topictarget"_ustr))
+        , m_xStatus(m_xBuilder->weld_label(u"status"_ustr))
+    {
+        m_xTopics->append_text(u"(choose a topic)"_ustr);
+        mAIds.emplace_back();
+        for (const auto& [rId, rTitle] : rPanel.TopicChoices())
+        {
+            m_xTopics->append_text(rTitle);
+            mAIds.push_back(rId);
+        }
+        m_xTopics->set_active(0);
+        const OUString aSelected = rPanel.SelectedText();
+        if (!aSelected.isEmpty() && aSelected.indexOf(u'\n') < 0
+            && aSelected.indexOf(u'\r') < 0)
+        {
+            m_xText->set_text(aSelected);
+            m_xTarget->grab_focus();
+        }
+        else
+        {
+            m_xText->grab_focus();
+        }
+        m_xTopics->connect_changed(LINK(this, LinkDialog, TopicChangedHdl));
+    }
+
+    int Run() { return m_xDialog->run(); }
+    OUString GetText() const { return m_xText->get_text().trim(); }
+    OUString GetTarget() const { return m_xTarget->get_text().trim(); }
+
+private:
+    DECL_LINK(TopicChangedHdl, weld::ComboBox&, void);
+
+    std::unique_ptr<weld::Builder> m_xBuilder;
+    std::unique_ptr<weld::Dialog> m_xDialog;
+    std::unique_ptr<weld::Entry> m_xText;
+    std::unique_ptr<weld::Entry> m_xTarget;
+    std::unique_ptr<weld::ComboBox> m_xTopics;
+    std::unique_ptr<weld::Label> m_xStatus;
+    std::vector<OUString> mAIds;
+};
+
+IMPL_LINK_NOARG(LinkDialog, TopicChangedHdl, weld::ComboBox&, void)
+{
+    const int nActive = m_xTopics->get_active();
+    if (nActive > 0 && nActive < static_cast<int>(mAIds.size()) && !mAIds[nActive].isEmpty())
+        m_xTarget->set_text(u"topic:"_ustr + mAIds[nActive]);
+}
+
+class AnchorDialog
+{
+public:
+    AnchorDialog(weld::Window* pParent, GuidePanel& rPanel)
+        : m_xBuilder(Application::CreateBuilder(pParent, u"guide/ui/anchordialog.ui"_ustr))
+        , m_xDialog(m_xBuilder->weld_dialog(u"AnchorDialog"_ustr))
+        , m_xName(m_xBuilder->weld_entry(u"anchorname"_ustr))
+        , m_rPanel(rPanel)
+    {
+        m_xName->grab_focus();
+    }
+
+    int Run() { return m_xDialog->run(); }
+    OUString GetName() const { return m_xName->get_text().trim(); }
+
+private:
+    std::unique_ptr<weld::Builder> m_xBuilder;
+    std::unique_ptr<weld::Dialog> m_xDialog;
+    std::unique_ptr<weld::Entry> m_xName;
+    GuidePanel& m_rPanel;
+};
+
+class SnippetDialog
+{
+public:
+    SnippetDialog(weld::Window* pParent, GuidePanel& rPanel)
+        : m_xBuilder(Application::CreateBuilder(pParent, u"guide/ui/snippetdialog.ui"_ustr))
+        , m_xDialog(m_xBuilder->weld_dialog(u"SnippetDialog"_ustr))
+        , m_xTree(m_xBuilder->weld_tree_view(u"snippetlist"_ustr))
+        , m_xTitle(m_xBuilder->weld_entry(u"snippettitle"_ustr))
+        , m_xSave(m_xBuilder->weld_button(u"saveselection"_ustr))
+        , m_xInsert(m_xBuilder->weld_button(u"insert"_ustr))
+        , m_xDelete(m_xBuilder->weld_button(u"delete"_ustr))
+        , m_xStatus(m_xBuilder->weld_label(u"status"_ustr))
+        , m_rPanel(rPanel)
+    {
+        m_xTree->set_column_fixed_widths({ 400 });
+        m_xSave->connect_clicked(LINK(this, SnippetDialog, ButtonHdl));
+        m_xInsert->connect_clicked(LINK(this, SnippetDialog, ButtonHdl));
+        m_xDelete->connect_clicked(LINK(this, SnippetDialog, ButtonHdl));
+        Refresh();
+    }
+
+    int Run() { return m_xDialog->run(); }
+    OUString SelectedId() const { return m_xTree ? m_xTree->get_selected_id() : OUString(); }
+
+private:
+    void Refresh()
+    {
+        m_xTree->freeze();
+        m_xTree->clear();
+        m_xFirstIter.reset();
+        for (const auto& [rId, rTitle] : m_rPanel.SnippetChoices())
+        {
+            auto xIter = m_xTree->make_iterator();
+            m_xTree->insert(nullptr, -1, &rTitle, &rId, nullptr, nullptr, false, xIter.get());
+            if (!m_xFirstIter)
+                m_xFirstIter = std::move(xIter);
+        }
+        m_xTree->thaw();
+        if (m_xFirstIter)
+            m_xTree->select(*m_xFirstIter);
+    }
+
+    DECL_LINK(ButtonHdl, weld::Button&, void);
+
+    std::unique_ptr<weld::Builder> m_xBuilder;
+    std::unique_ptr<weld::Dialog> m_xDialog;
+    std::unique_ptr<weld::TreeView> m_xTree;
+    std::unique_ptr<weld::Entry> m_xTitle;
+    std::unique_ptr<weld::Button> m_xSave;
+    std::unique_ptr<weld::Button> m_xInsert;
+    std::unique_ptr<weld::Button> m_xDelete;
+    std::unique_ptr<weld::Label> m_xStatus;
+    std::unique_ptr<weld::TreeIter> m_xFirstIter;
+    GuidePanel& m_rPanel;
+};
+
+IMPL_LINK(SnippetDialog, ButtonHdl, weld::Button&, rButton, void)
+{
+    if (&rButton == m_xInsert.get())
+    {
+        const OUString aId = SelectedId();
+        if (aId.isEmpty())
+        {
+            m_xStatus->set_label(u"Choose a snippet first."_ustr);
+            return;
+        }
+        m_xDialog->response(RET_OK);
+        return;
+    }
+    if (&rButton == m_xDelete.get())
+    {
+        const OUString aId = SelectedId();
+        if (aId.isEmpty())
+        {
+            m_xStatus->set_label(u"Choose a snippet first."_ustr);
+            return;
+        }
+        m_rPanel.DeleteSnippet(aId);
+        Refresh();
+        m_xStatus->set_label(u"Snippet deleted."_ustr);
+        return;
+    }
+    const OUString aContent = m_rPanel.SelectedText();
+    if (aContent.isEmpty())
+    {
+        m_xStatus->set_label(u"Select the text in the document first."_ustr);
+        return;
+    }
+    OUString aTitle = m_xTitle->get_text().trim();
+    if (aTitle.isEmpty())
+    {
+        const OUString aTrimmed = aContent.trim();
+        const sal_Int32 nLine = aTrimmed.indexOf(u'\n');
+        aTitle = nLine >= 0 ? aTrimmed.copy(0, nLine).trim() : aTrimmed;
+        if (aTitle.getLength() > 40)
+            aTitle = aTitle.copy(0, 40).trim();
+        if (aTitle.isEmpty())
+            aTitle = u"Snippet"_ustr;
+    }
+    m_rPanel.SaveSnippet(aTitle, aContent);
+    m_xTitle->set_text(OUString());
+    Refresh();
+    m_xStatus->set_label(u"Snippet saved."_ustr);
+}
+
+class ImageDialog
+{
+public:
+    ImageDialog(weld::Window* pParent)
+        : m_xBuilder(Application::CreateBuilder(pParent, u"guide/ui/imagedialog.ui"_ustr))
+        , m_xDialog(m_xBuilder->weld_dialog(u"ImageDialog"_ustr))
+        , m_xFile(m_xBuilder->weld_entry(u"imagefile"_ustr))
+        , m_xBrowse(m_xBuilder->weld_button(u"browse"_ustr))
+        , m_xCaption(m_xBuilder->weld_entry(u"imagecaption"_ustr))
+        , m_xWidth(m_xBuilder->weld_spin_button(u"imagewidth"_ustr))
+    {
+        m_xWidth->set_digits(0);
+        m_xWidth->set_range(0, 4096);
+        m_xWidth->set_value(0);
+        m_xBrowse->connect_clicked(LINK(this, ImageDialog, BrowseHdl));
+        m_xFile->grab_focus();
+    }
+
+    int Run() { return m_xDialog->run(); }
+    OUString GetFile() const { return m_xFile->get_text().trim(); }
+    OUString GetCaption() const { return m_xCaption->get_text().trim(); }
+    sal_Int32 GetWidth() const { return static_cast<sal_Int32>(m_xWidth->get_value()); }
+
+private:
+    DECL_LINK(BrowseHdl, weld::Button&, void);
+
+    std::unique_ptr<weld::Builder> m_xBuilder;
+    std::unique_ptr<weld::Dialog> m_xDialog;
+    std::unique_ptr<weld::Entry> m_xFile;
+    std::unique_ptr<weld::Button> m_xBrowse;
+    std::unique_ptr<weld::Entry> m_xCaption;
+    std::unique_ptr<weld::SpinButton> m_xWidth;
+};
+
+IMPL_LINK_NOARG(ImageDialog, BrowseHdl, weld::Button&, void)
+{
+    try
+    {
+        auto xPicker = com::sun::star::ui::dialogs::FilePicker::createWithMode(
+            comphelper::getProcessComponentContext(),
+            com::sun::star::ui::dialogs::TemplateDescription::FILEOPEN_SIMPLE);
+        xPicker->setTitle(u"Choose Image"_ustr);
+        xPicker->appendFilter(u"Images"_ustr,
+                              u"*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.svg;*.webp"_ustr);
+        xPicker->appendFilter(u"All files"_ustr, u"*"_ustr);
+        if (xPicker->execute() == com::sun::star::ui::dialogs::ExecutableDialogResults::OK)
+        {
+            const auto aFiles = xPicker->getSelectedFiles();
+            if (aFiles.hasElements())
+                m_xFile->set_text(aFiles[0]);
+        }
+    }
+    catch (const com::sun::star::uno::Exception&)
+    {
+    }
+}
 }
 
 void RunCharacterDialog(weld::Window* pParent, GuidePanel& rPanel)
@@ -459,6 +706,79 @@ void RunFindDialog(weld::Window* pParent, GuidePanel& rPanel, bool bReplace)
     {
         FindDialog aDialog(pParent, rPanel, bReplace);
         aDialog.Run();
+    }
+    rPanel.FocusEditor();
+}
+
+void RunLinkDialog(weld::Window* pParent, GuidePanel& rPanel)
+{
+    OUString aText;
+    OUString aTarget;
+    bool bAccepted = false;
+    {
+        LinkDialog aDialog(pParent, rPanel);
+        if (aDialog.Run() == RET_OK)
+        {
+            bAccepted = true;
+            aText = aDialog.GetText();
+            aTarget = aDialog.GetTarget();
+        }
+    }
+    if (bAccepted)
+    {
+        if (!aTarget.isEmpty())
+            rPanel.InsertLink(aText, aTarget);
+        else
+            rPanel.ShowMessage(u"Link target is empty"_ustr);
+    }
+    rPanel.FocusEditor();
+}
+
+void RunAnchorDialog(weld::Window* pParent, GuidePanel& rPanel)
+{
+    OUString aName;
+    {
+        AnchorDialog aDialog(pParent, rPanel);
+        if (aDialog.Run() == RET_OK)
+            aName = aDialog.GetName();
+    }
+    if (!aName.isEmpty())
+        rPanel.InsertAnchor(aName);
+    rPanel.FocusEditor();
+}
+
+void RunSnippetsDialog(weld::Window* pParent, GuidePanel& rPanel)
+{
+    OUString aId;
+    {
+        SnippetDialog aDialog(pParent, rPanel);
+        if (aDialog.Run() == RET_OK)
+            aId = aDialog.SelectedId();
+    }
+    if (!aId.isEmpty())
+        rPanel.InsertSnippet(aId);
+    rPanel.FocusEditor();
+}
+
+void RunImageDialog(weld::Window* pParent, GuidePanel& rPanel)
+{
+    OUString aFile;
+    OUString aCaption;
+    sal_Int32 nWidth = 0;
+    {
+        ImageDialog aDialog(pParent);
+        if (aDialog.Run() == RET_OK)
+        {
+            aFile = aDialog.GetFile();
+            aCaption = aDialog.GetCaption();
+            nWidth = aDialog.GetWidth();
+        }
+    }
+    if (!aFile.isEmpty())
+    {
+        OUString aError;
+        if (!rPanel.InsertImageFile(aFile, aCaption, nWidth, aError))
+            rPanel.ShowMessage(aError);
     }
     rPanel.FocusEditor();
 }
