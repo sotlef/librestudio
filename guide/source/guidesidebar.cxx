@@ -45,6 +45,18 @@ namespace guide
 {
 namespace
 {
+const OUString& FolderIcon()
+{
+    static const OUString aIcon(u"cmd/32/open.png"_ustr);
+    return aIcon;
+}
+
+const OUString& ArticleIcon()
+{
+    static const OUString aIcon(u"cmd/32/showsinglepage.png"_ustr);
+    return aIcon;
+}
+
 class GuideTopicsPanel final : public PanelLayout, public TopicListListener
 {
 public:
@@ -103,7 +115,12 @@ private:
             std::set<OUString> aKnown;
             for (const GuideTopic& rTopic : rTopics)
                 aKnown.insert(rTopic.aId);
+            std::set<OUString> aParents;
+            for (const GuideTopic& rTopic : rTopics)
+                if (aKnown.count(rTopic.aParent))
+                    aParents.insert(rTopic.aParent);
             std::set<OUString> aAdded;
+            std::vector<OUString> aExpandOrder;
 
             std::function<void(const OUString&, const weld::TreeIter*)> addLevel
                 = [&](const OUString& rParent, const weld::TreeIter* pParent)
@@ -119,17 +136,24 @@ private:
                     std::unique_ptr<weld::TreeIter> xIter = m_xTree->make_iterator();
                     m_xTree->insert(pParent, -1, &rTopic.aTitle, &rTopic.aId, nullptr, nullptr,
                                     false, xIter.get());
+                    m_xTree->set_image(*xIter, aParents.count(rTopic.aId) ? FolderIcon()
+                                                                         : ArticleIcon());
+                    m_xTree->set_text_emphasis(*xIter, false, 0);
                     m_aIters[rTopic.aId] = std::move(xIter);
+                    aExpandOrder.push_back(rTopic.aId);
                     aAdded.insert(rTopic.aId);
                     addLevel(rTopic.aId, m_aIters[rTopic.aId].get());
                 }
             };
             addLevel(OUString(), nullptr);
-        }
 
-        m_xTree->thaw();
-        for (const auto& [rId, pIter] : m_aIters)
-            m_xTree->expand_row(*pIter);
+            m_xTree->thaw();
+            for (const OUString& rId : aExpandOrder)
+                m_xTree->expand_row(*m_aIters[rId]);
+        }
+        else
+            m_xTree->thaw();
+
         if (pPanel)
             SelectCurrent(pPanel->CurrentTopicId());
         m_bSyncing = false;
