@@ -47,6 +47,7 @@ struct GuideProjectSettings
     OUString aLanguage = u"en"_ustr;
     OUString aStartTopic;
     OUString aTemplate = u"classic"_ustr;
+    OUString aCustomCss;
 };
 
 struct GuideSnippet
@@ -96,6 +97,7 @@ public:
     const std::map<OUString, OString>& Assets() const { return maAssets; }
     const OString* FindAsset(const OUString& rPath) const;
     OUString AddAsset(const OString& rData, const OUString& rSuggestedName);
+    bool ReadCustomCss(OString& rData) const;
 
     std::vector<GuideSnippet>& Snippets() { return maSnippets; }
     const std::vector<GuideSnippet>& Snippets() const { return maSnippets; }

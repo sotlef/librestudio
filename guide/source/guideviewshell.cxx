@@ -445,11 +445,19 @@ void Shell::Execute(SfxRequest& rReq)
         }
         case SID_GUIDE_EXPORTHTML:
         {
+            HtmlExportOptions aOptions;
+            if (!RunExportDialog(GetViewFrame().GetFrameWeld(), *mxPanel, aOptions))
+                break;
+            if (aOptions.aIncluded.empty())
+            {
+                SetStatusMessage(u"No topics are selected for export"_ustr);
+                break;
+            }
             const OUString aUrl = PickExportIndex();
             if (!aUrl.isEmpty())
             {
                 OUString aError;
-                if (mxPanel->ExportHtml(aUrl, aError))
+                if (mxPanel->ExportHtml(aUrl, aOptions, aError))
                     SetStatusMessage(u"HTML exported"_ustr);
                 else
                     SetStatusMessage(aError);

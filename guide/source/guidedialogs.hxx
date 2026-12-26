@@ -17,6 +17,7 @@ class Window;
 namespace guide
 {
 class GuidePanel;
+struct HtmlExportOptions;
 
 void RunCharacterDialog(weld::Window* pParent, GuidePanel& rPanel);
 void RunParagraphDialog(weld::Window* pParent, GuidePanel& rPanel);
@@ -28,6 +29,7 @@ void RunAnchorDialog(weld::Window* pParent, GuidePanel& rPanel);
 void RunTopicPropertiesDialog(weld::Window* pParent, GuidePanel& rPanel);
 void RunProjectSettingsDialog(weld::Window* pParent, GuidePanel& rPanel);
 void RunQuickOpenDialog(weld::Window* pParent, GuidePanel& rPanel);
+bool RunExportDialog(weld::Window* pParent, GuidePanel& rPanel, HtmlExportOptions& rOptions);
 }
 
 /* vim:set shiftwidth=4 softtabstop=4 expandtab: */

@@ -47,6 +47,12 @@ struct TopicProperties
     bool bExcluded = false;
 };
 
+struct HtmlExportOptions
+{
+    OUString aBuildMode = u"multi"_ustr;
+    std::vector<OUString> aIncluded;
+};
+
 class GuidePanel final : public InterimItemWindow
 {
 public:
@@ -79,7 +85,7 @@ public:
     const OUString& ProjectUrl() const { return m_aProject.Url(); }
     OUString ProjectName() const { return m_aProject.ProjectTitle(); }
     const GuideProjectSettings& ProjectSettings() const { return m_aProject.Settings(); }
-    void ApplyProjectSettings(const GuideProjectSettings& rSettings);
+    bool ApplyProjectSettings(const GuideProjectSettings& rSettings, OUString& rError);
     bool IsModified() const { return m_aProject.IsModified(); }
     bool HasTopics() const { return !m_aProject.Topics().empty(); }
     bool HasCurrentTopic() const { return !m_sCurrentId.isEmpty(); }
@@ -143,7 +149,7 @@ public:
     OUString SelectedText() const;
     GuideEditView& Editor();
 
-    bool ExportHtml(const OUString& rIndexUrl, OUString& rError);
+    bool ExportHtml(const OUString& rIndexUrl, const HtmlExportOptions& rOptions, OUString& rError);
     void FocusEditor();
     void ShowMessage(const OUString& rMessage) const { Say(rMessage); }
 

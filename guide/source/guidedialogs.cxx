@@ -36,6 +36,7 @@
 #include <algorithm>
 #include <memory>
 #include <optional>
+#include <set>
 
 namespace guide
 {
@@ -850,8 +851,12 @@ public:
         , m_xLanguage(m_xBuilder->weld_entry(u"project_language"_ustr))
         , m_xStartTopic(m_xBuilder->weld_combo_box(u"project_start_topic"_ustr))
         , m_xTemplate(m_xBuilder->weld_combo_box(u"project_template"_ustr))
+        , m_xCustomCss(m_xBuilder->weld_entry(u"project_custom_css"_ustr))
+        , m_xBrowseCss(m_xBuilder->weld_button(u"project_custom_css_browse"_ustr))
     {
         const GuideProjectSettings& rSettings = rPanel.ProjectSettings();
+        m_xCustomCss->set_placeholder_text(u"assets/style.css"_ustr);
+        m_xBrowseCss->connect_clicked(LINK(this, ProjectSettingsDialog, BrowseCssHdl));
         m_xTitle->set_text(rSettings.aTitle);
         m_xTitle->set_placeholder_text(rPanel.ProjectName());
         m_xVersion->set_text(rSettings.aVersion);
@@ -869,6 +874,7 @@ public:
         m_xTemplate->append(u"dark"_ustr, u"Dark"_ustr);
         const int nTemplate = m_xTemplate->find_id(rSettings.aTemplate);
         m_xTemplate->set_active(nTemplate >= 0 ? nTemplate : 0);
+        m_xCustomCss->set_text(rSettings.aCustomCss);
         m_xTitle->grab_focus();
     }
 
@@ -885,10 +891,13 @@ public:
         aSettings.aTemplate = m_xTemplate->get_active_id();
         if (aSettings.aTemplate.isEmpty())
             aSettings.aTemplate = u"classic"_ustr;
+        aSettings.aCustomCss = m_xCustomCss->get_text().trim();
         return aSettings;
     }
 
 private:
+    DECL_LINK(BrowseCssHdl, weld::Button&, void);
+
     std::unique_ptr<weld::Builder> m_xBuilder;
     std::unique_ptr<weld::Dialog> m_xDialog;
     std::unique_ptr<weld::Entry> m_xTitle;
@@ -897,6 +906,98 @@ private:
     std::unique_ptr<weld::Entry> m_xLanguage;
     std::unique_ptr<weld::ComboBox> m_xStartTopic;
     std::unique_ptr<weld::ComboBox> m_xTemplate;
+    std::unique_ptr<weld::Entry> m_xCustomCss;
+    std::unique_ptr<weld::Button> m_xBrowseCss;
+};
+
+IMPL_LINK_NOARG(ProjectSettingsDialog, BrowseCssHdl, weld::Button&, void)
+{
+    try
+    {
+        auto xPicker = com::sun::star::ui::dialogs::FilePicker::createWithMode(
+            comphelper::getProcessComponentContext(),
+            com::sun::star::ui::dialogs::TemplateDescription::FILEOPEN_SIMPLE);
+        xPicker->setTitle(u"Choose CSS File"_ustr);
+        xPicker->appendFilter(u"CSS files"_ustr, u"*.css"_ustr);
+        xPicker->appendFilter(u"All files"_ustr, u"*"_ustr);
+        if (xPicker->execute() == com::sun::star::ui::dialogs::ExecutableDialogResults::OK)
+        {
+            const auto aFiles = xPicker->getSelectedFiles();
+            if (aFiles.hasElements())
+                m_xCustomCss->set_text(aFiles[0]);
+        }
+    }
+    catch (const com::sun::star::uno::Exception&)
+    {
+    }
+}
+
+class ExportDialog
+{
+public:
+    ExportDialog(weld::Window* pParent, GuidePanel& rPanel)
+        : m_xBuilder(Application::CreateBuilder(pParent, u"guide/ui/exportdialog.ui"_ustr))
+        , m_xDialog(m_xBuilder->weld_dialog(u"ExportDialog"_ustr))
+        , m_xMode(m_xBuilder->weld_combo_box(u"export_mode"_ustr))
+        , m_xTopics(m_xBuilder->weld_tree_view(u"export_topics"_ustr))
+    {
+        m_xMode->append(u"multi"_ustr, u"Multi-page site"_ustr);
+        m_xMode->append(u"single"_ustr, u"Single page"_ustr);
+        m_xMode->set_active(0);
+        m_xTopics->enable_toggle_buttons();
+        for (const auto& [rId, rPath] : rPanel.TopicPathChoices())
+        {
+            const GuideTopic* pTopic = rPanel.FindTopic(rId);
+            if (!pTopic)
+                continue;
+            bool bInclude = true;
+            const GuideTopic* pCurrent = pTopic;
+            std::set<OUString> aSeen;
+            while (pCurrent && aSeen.insert(pCurrent->aId).second)
+            {
+                if (pCurrent->bExcluded)
+                {
+                    bInclude = false;
+                    break;
+                }
+                if (pCurrent->aParent.isEmpty())
+                    break;
+                pCurrent = rPanel.FindTopic(pCurrent->aParent);
+            }
+            std::unique_ptr<weld::TreeIter> xIter = m_xTopics->make_iterator();
+            const OUString aLabel = rPath;
+            m_xTopics->insert(nullptr, -1, &aLabel, &rId, nullptr, nullptr, false, xIter.get());
+            m_xTopics->set_toggle(*xIter, bInclude ? TRISTATE_TRUE : TRISTATE_FALSE, -1);
+        }
+    }
+
+    int Run() { return m_xDialog->run(); }
+
+    HtmlExportOptions GetOptions()
+    {
+        HtmlExportOptions aOptions;
+        aOptions.aBuildMode = m_xMode->get_active_id();
+        if (aOptions.aBuildMode.isEmpty())
+            aOptions.aBuildMode = u"multi"_ustr;
+        m_xTopics->all_foreach(
+            [&](weld::TreeIter& rIter)
+            {
+                if (m_xTopics->get_toggle(rIter, -1) != TRISTATE_FALSE)
+                {
+                    const OUString aId = m_xTopics->get_id(rIter);
+                    if (!aId.isEmpty())
+                        aOptions.aIncluded.push_back(aId);
+                }
+                return false;
+            });
+        return aOptions;
+    }
+
+private:
+    std::unique_ptr<weld::Builder> m_xBuilder;
+    std::unique_ptr<weld::Dialog> m_xDialog;
+    std::unique_ptr<weld::ComboBox> m_xMode;
+    std::unique_ptr<weld::TreeView> m_xTopics;
 };
 
 class QuickOpenDialog
@@ -1015,7 +1116,11 @@ void RunProjectSettingsDialog(weld::Window* pParent, GuidePanel& rPanel)
 {
     ProjectSettingsDialog aDialog(pParent, rPanel);
     if (aDialog.Run() == RET_OK)
-        rPanel.ApplyProjectSettings(aDialog.GetSettings());
+    {
+        OUString aError;
+        if (!rPanel.ApplyProjectSettings(aDialog.GetSettings(), aError))
+            rPanel.ShowMessage(aError);
+    }
 }
 
 void RunQuickOpenDialog(weld::Window* pParent, GuidePanel& rPanel)
@@ -1031,6 +1136,15 @@ void RunQuickOpenDialog(weld::Window* pParent, GuidePanel& rPanel)
         rPanel.SelectTopic(aId);
         rPanel.FocusEditor();
     }
+}
+
+bool RunExportDialog(weld::Window* pParent, GuidePanel& rPanel, HtmlExportOptions& rOptions)
+{
+    ExportDialog aDialog(pParent, rPanel);
+    if (aDialog.Run() != RET_OK)
+        return false;
+    rOptions = aDialog.GetOptions();
+    return true;
 }
 }
 

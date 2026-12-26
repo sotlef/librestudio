@@ -585,6 +585,66 @@ public:
 };
 }
 
+OUString RawParagraphText(const EditEngine& rEngine, sal_Int32 nPara)
+{
+    const OUString aExpanded = rEngine.GetText(nPara);
+    const sal_Int32 nRawLen = rEngine.GetTextLen(nPara);
+    std::vector<EECharAttrib> aAttrs;
+    rEngine.GetCharAttribs(nPara, aAttrs);
+    struct FieldSpan
+    {
+        sal_Int32 nPos;
+        sal_Int32 nDisplayLen;
+    };
+    std::vector<FieldSpan> aFields;
+    for (const EECharAttrib& rAttr : aAttrs)
+    {
+        if (!rAttr.pAttr || rAttr.pAttr->Which() != EE_FEATURE_FIELD
+            || rAttr.nEnd != rAttr.nStart + 1)
+            continue;
+        const auto* pItem = static_cast<const SvxFieldItem*>(rAttr.pAttr);
+        const auto* pUrl = dynamic_cast<const SvxURLField*>(pItem->GetField());
+        if (!pUrl)
+            continue;
+        sal_Int32 nDisplayLen = 1;
+        if (IsAnchorUrl(pUrl->GetURL()))
+            nDisplayLen = 0;
+        else if (IsImageUrl(pUrl->GetURL()))
+            nDisplayLen = 1;
+        else
+        {
+            const OUString& rRepr = pUrl->GetRepresentation();
+            nDisplayLen = rRepr.isEmpty() ? pUrl->GetURL().getLength() : rRepr.getLength();
+        }
+        aFields.push_back({ rAttr.nStart, nDisplayLen });
+    }
+    std::sort(aFields.begin(), aFields.end(),
+              [](const FieldSpan& rA, const FieldSpan& rB) { return rA.nPos < rB.nPos; });
+    OUStringBuffer aOut;
+    sal_Int32 nRaw = 0;
+    sal_Int32 nExpanded = 0;
+    const sal_Int32 nExpandedLen = aExpanded.getLength();
+    for (const FieldSpan& rField : aFields)
+    {
+        if (rField.nPos < nRaw || rField.nPos >= nRawLen)
+            continue;
+        const sal_Int32 nPlain = rField.nPos - nRaw;
+        if (nPlain > 0 && nExpanded < nExpandedLen)
+        {
+            const sal_Int32 nTake = std::min(nPlain, nExpandedLen - nExpanded);
+            aOut.append(aExpanded.subView(nExpanded, nTake));
+            nExpanded += nTake;
+        }
+        aOut.append(u'\x0001');
+        nExpanded += rField.nDisplayLen;
+        nRaw = rField.nPos + 1;
+    }
+    if (nRaw < nRawLen && nExpanded < nExpandedLen)
+        aOut.append(aExpanded.subView(nExpanded,
+                                      std::min(nRawLen - nRaw, nExpandedLen - nExpanded)));
+    return aOut.makeStringAndClear();
+}
+
 GuideEditView::GuideEditView() { SetAcceptsTab(true); }
 
 GuideEditView::~GuideEditView() = default;
@@ -1794,7 +1854,7 @@ OUString GuideEditView::ToHtml(const LinkResolver& rResolver) const
     const sal_Int32 nCount = pEngine->GetParagraphCount();
     for (sal_Int32 nPara = 0; nPara < nCount; ++nPara)
     {
-        const OUString aText = pEngine->GetText(nPara);
+        const OUString aText = RawParagraphText(*pEngine, nPara);
         if (IsHorizontalRuleText(aText))
         {
             closeAllLists();

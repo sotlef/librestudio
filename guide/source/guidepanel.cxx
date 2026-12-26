@@ -91,22 +91,233 @@ OUString SafeFileName(const OUString& rId)
     return aOut.makeStringAndClear();
 }
 
-OUString ResolveExportLink(const OUString& rUrl)
+OUString HtmlToPlainText(const OUString& rHtml)
 {
-    if (!rUrl.startsWith(u"topic:"))
-        return rUrl;
-    const OUString aRest = rUrl.copy(6);
-    const sal_Int32 nHash = aRest.indexOf(u'#');
-    const OUString aId = nHash >= 0 ? aRest.copy(0, nHash) : aRest;
-    const OUString aAnchor = nHash >= 0 ? aRest.copy(nHash + 1) : OUString();
-    OUString aResult = SafeFileName(aId) + u".html"_ustr;
-    if (!aAnchor.isEmpty())
-        aResult += u"#"_ustr + aAnchor;
+    OUStringBuffer aOut;
+    bool bInTag = false;
+    bool bTagNameEnded = false;
+    bool bSpace = true;
+    OUString aTagName;
+    auto appendChar = [&](sal_Unicode c)
+    {
+        if (c == u' ' || c == u'\t' || c == u'\n' || c == u'\r')
+        {
+            if (!bSpace)
+            {
+                aOut.append(u' ');
+                bSpace = true;
+            }
+        }
+        else
+        {
+            aOut.append(c);
+            bSpace = false;
+        }
+    };
+    for (sal_Int32 i = 0; i < rHtml.getLength(); ++i)
+    {
+        const sal_Unicode c = rHtml[i];
+        if (bInTag)
+        {
+            if (c == u'>')
+            {
+                bInTag = false;
+                OUString aName = aTagName;
+                while (aName.startsWith(u"/"_ustr))
+                    aName = aName.copy(1);
+                if (aName == u"p" || aName == u"div" || aName == u"br" || aName == u"li"
+                    || aName == u"h1" || aName == u"h2" || aName == u"h3" || aName == u"h4"
+                    || aName == u"h5" || aName == u"h6" || aName == u"tr" || aName == u"pre"
+                    || aName == u"blockquote" || aName == u"figure" || aName == u"figcaption"
+                    || aName == u"section" || aName == u"hr" || aName == u"ul" || aName == u"ol")
+                    appendChar(u' ');
+            }
+            else if (!bTagNameEnded
+                     && ((c >= u'a' && c <= u'z') || (c >= u'A' && c <= u'Z')
+                         || (c >= u'0' && c <= u'9') || (c == u'/' && aTagName.isEmpty())))
+                aTagName += OUStringChar(c);
+            else
+                bTagNameEnded = true;
+            continue;
+        }
+        if (c == u'<')
+        {
+            bInTag = true;
+            bTagNameEnded = false;
+            aTagName.clear();
+            continue;
+        }
+        if (c == u'&')
+        {
+            const sal_Int32 nSemi = rHtml.indexOf(u';', i + 1);
+            if (nSemi > i && nSemi - i <= 10)
+            {
+                const OUString aEntity = rHtml.copy(i + 1, nSemi - i - 1);
+                sal_Unicode cDecoded = 0;
+                if (aEntity == u"amp")
+                    cDecoded = u'&';
+                else if (aEntity == u"lt")
+                    cDecoded = u'<';
+                else if (aEntity == u"gt")
+                    cDecoded = u'>';
+                else if (aEntity == u"quot")
+                    cDecoded = u'"';
+                else if (aEntity == u"apos" || aEntity == u"#39")
+                    cDecoded = u'\'';
+                else if (aEntity == u"nbsp")
+                    cDecoded = u' ';
+                if (cDecoded)
+                {
+                    appendChar(cDecoded);
+                    i = nSemi;
+                    continue;
+                }
+            }
+        }
+        appendChar(c);
+    }
+    OUString aResult = aOut.makeStringAndClear();
+    while (aResult.endsWith(u" "_ustr))
+        aResult = aResult.copy(0, aResult.getLength() - 1);
     return aResult;
 }
 
+std::vector<OUString> SplitKeywords(const OUString& rKeywords)
+{
+    std::vector<OUString> aResult;
+    sal_Int32 nStart = 0;
+    for (sal_Int32 i = 0; i <= rKeywords.getLength(); ++i)
+    {
+        const bool bEnd = i == rKeywords.getLength();
+        const sal_Unicode c = bEnd ? 0 : rKeywords[i];
+        if (bEnd || c == u',' || c == u';')
+        {
+            OUString aPart = rKeywords.copy(nStart, i - nStart).trim();
+            if (!aPart.isEmpty())
+                aResult.push_back(aPart);
+            nStart = i + 1;
+        }
+    }
+    return aResult;
+}
+
+OUString EscapeJsString(const OUString& rText)
+{
+    OUStringBuffer aOut(u"\"");
+    for (sal_Int32 i = 0; i < rText.getLength(); ++i)
+    {
+        const sal_Unicode c = rText[i];
+        switch (c)
+        {
+            case u'\\': aOut.append(u"\\\\"); break;
+            case u'"': aOut.append(u"\\\""); break;
+            case u'\n': aOut.append(u"\\n"); break;
+            case u'\r': aOut.append(u"\\r"); break;
+            case u'\t': aOut.append(u"\\t"); break;
+            case u'<': aOut.append(u"\\u003c"); break;
+            case u'>': aOut.append(u"\\u003e"); break;
+            default: aOut.append(c); break;
+        }
+    }
+    aOut.append(u'"');
+    return aOut.makeStringAndClear();
+}
+
+const char* const pSearchScript = R"JS((function() {
+    var input = document.getElementById('guide-search');
+    var list = document.getElementById('guide-search-results');
+    if (!input || !list)
+        return;
+    var index = window.GUIDE_SEARCH_INDEX || [];
+    function clearList() {
+        while (list.firstChild)
+            list.removeChild(list.firstChild);
+    }
+    function run() {
+        var query = input.value.replace(/^\s+|\s+$/g, '').toLowerCase();
+        clearList();
+        if (!query)
+            return;
+        var terms = query.split(/\s+/);
+        var count = 0;
+        for (var i = 0; i < index.length && count < 50; ++i) {
+            var entry = index[i];
+            var haystack = (entry.t + ' ' + entry.k + ' ' + entry.x).toLowerCase();
+            var matches = true;
+            for (var j = 0; j < terms.length; ++j) {
+                if (haystack.indexOf(terms[j]) < 0) {
+                    matches = false;
+                    break;
+                }
+            }
+            if (!matches)
+                continue;
+            var item = document.createElement('li');
+            var link = document.createElement('a');
+            link.href = entry.u;
+            link.textContent = entry.t;
+            item.appendChild(link);
+            var pos = entry.x.toLowerCase().indexOf(terms[0]);
+            if (pos >= 0) {
+                var start = pos > 40 ? pos - 40 : 0;
+                var end = start + 120;
+                var text = entry.x.substring(start, end);
+                if (start > 0)
+                    text = '\u2026' + text;
+                if (end < entry.x.length)
+                    text += '\u2026';
+                var summary = document.createElement('span');
+                summary.className = 'summary';
+                summary.textContent = text;
+                item.appendChild(summary);
+            }
+            list.appendChild(item);
+            ++count;
+        }
+        if (!count) {
+            var empty = document.createElement('li');
+            empty.className = 'none';
+            empty.textContent = 'No results';
+            list.appendChild(empty);
+        }
+    }
+    input.addEventListener('input', run);
+    if (input.form)
+        input.form.addEventListener('submit', function(event) {
+            event.preventDefault();
+            run();
+        });
+})();
+)JS";
+
+OUString CommonStyle()
+{
+    return u"nav.toc h2 a{color:inherit;text-decoration:none;}"
+           ".nav-links{margin:12px 0 0;}"
+           "li > ul:empty{display:none;}"
+           ".search{margin:8px 0;}"
+           ".search input{width:100%;box-sizing:border-box;padding:4px 6px;border:1px solid #bbb;"
+           "border-radius:3px;background:#fff;color:#222;font:inherit;}"
+           ".search ul{list-style:none;padding:0;margin:4px 0 0;}"
+           ".search li{margin:4px 0;}"
+           ".search a{text-decoration:none;}"
+           ".search .summary{display:block;font-size:9pt;color:#777;}"
+           ".search .none{font-size:9pt;color:#888;}"
+           ".breadcrumbs{font-size:9pt;margin-bottom:12px;color:#777;}"
+           ".breadcrumbs a{color:inherit;}"
+           ".pager{display:flex;justify-content:space-between;gap:12px;margin-top:24px;"
+           "padding-top:12px;border-top:1px solid #bbb;}"
+           ".pager a{text-decoration:none;color:inherit;font-weight:bold;}"
+           ".subject-index{list-style:none;padding-left:0;}"
+           ".subject-index li{margin:4px 0;}"
+           ".subject-index .term{font-weight:bold;}"
+           "section.page{margin-bottom:32px;padding-bottom:16px;border-bottom:1px solid #ddd;}"
+           "section.page:last-child{border-bottom:none;}"_ustr;
+}
+
 OUString PageFor(const OUString& rTitle, const OUString& rProjectTitle, const OUString& rToc,
-                 const OUString& rBody, const GuideProjectSettings& rSettings)
+                 const OUString& rBody, const GuideProjectSettings& rSettings,
+                 const OUString& rHomeHref, const OUString& rTermsHref)
 {
     const OUString aLang = rSettings.aLanguage.isEmpty() ? u"en"_ustr : rSettings.aLanguage;
     OUString aMeta;
@@ -133,9 +344,16 @@ OUString PageFor(const OUString& rTitle, const OUString& rProjectTitle, const OU
            + u"<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"_ustr
            + aMeta + u"<title>"_ustr + EscapeHtmlText(rTitle)
            + u"</title><link rel=\"stylesheet\" href=\"style.css\"></head><body>"_ustr
-           + u"<nav class=\"toc\"><h2>"_ustr + EscapeHtmlText(rProjectTitle) + u"</h2>"_ustr
-           + rToc + aFooter + u"</nav><main class=\"content\">"_ustr + rBody
-           + u"</main></body></html>\n"_ustr;
+           + u"<nav class=\"toc\"><h2><a href=\""_ustr + EscapeHtmlText(rHomeHref) + u"\">"_ustr
+           + EscapeHtmlText(rProjectTitle)
+           + u"</a></h2><div class=\"search\"><input type=\"search\" id=\"guide-search\" "
+             "placeholder=\"Search\" aria-label=\"Search\" autocomplete=\"off\">"
+             "<ul id=\"guide-search-results\"></ul></div>"_ustr
+           + rToc + u"<p class=\"nav-links\"><a href=\""_ustr + EscapeHtmlText(rTermsHref)
+           + u"\">Subject Index</a></p>"_ustr + aFooter + u"</nav><main class=\"content\">"_ustr
+           + rBody
+           + u"</main><script src=\"search-index.js\"></script><script src=\"search.js\">"
+             "</script></body></html>\n"_ustr;
 }
 
 OUString StyleForTemplate(const OUString& rTemplate)
@@ -161,7 +379,7 @@ OUString StyleForTemplate(const OUString& rTemplate)
                "figure{margin:8pt 0;}"
                "figcaption{font-size:9pt;color:#555;margin-top:2pt;}"
                "ul,ol{margin-top:0;margin-bottom:0;padding-left:24pt;}"
-               "li{margin:0;}"_ustr;
+               "li{margin:0;}"_ustr + CommonStyle();
     if (rTemplate == u"dark"_ustr)
         return u"body{margin:0;font-family:sans-serif;display:flex;min-height:100vh;color:#ddd;"
                "background:#121212;}"
@@ -183,7 +401,7 @@ OUString StyleForTemplate(const OUString& rTemplate)
                "figure{margin:8pt 0;}"
                "figcaption{font-size:9pt;color:#aaa;margin-top:2pt;}"
                "ul,ol{margin-top:0;margin-bottom:0;padding-left:24pt;}"
-               "li{margin:0;}"_ustr;
+               "li{margin:0;}"_ustr + CommonStyle();
     return u"body{margin:0;font-family:sans-serif;display:flex;min-height:100vh;color:#222;}"
            "nav.toc{width:240px;padding:16px;background:#f4f4f4;border-right:1px solid #ddd;}"
            "nav.toc ul{list-style:none;padding-left:16px;}"
@@ -201,7 +419,7 @@ OUString StyleForTemplate(const OUString& rTemplate)
            "figure{margin:8pt 0;}"
            "figcaption{font-size:9pt;color:#555;margin-top:2pt;}"
            "ul,ol{margin-top:0;margin-bottom:0;padding-left:24pt;}"
-           "li{margin:0;}"_ustr;
+           "li{margin:0;}"_ustr + CommonStyle();
 }
 }
 
@@ -418,20 +636,59 @@ const GuideTopic* GuidePanel::CurrentTopic() const
     return m_aProject.Find(m_sCurrentId);
 }
 
-void GuidePanel::ApplyProjectSettings(const GuideProjectSettings& rSettings)
+bool GuidePanel::ApplyProjectSettings(const GuideProjectSettings& rSettings, OUString& rError)
 {
     GuideProjectSettings aSettings = rSettings;
     aSettings.aTitle = aSettings.aTitle.trim();
     aSettings.aVersion = aSettings.aVersion.trim();
     aSettings.aAuthor = aSettings.aAuthor.trim();
     aSettings.aLanguage = aSettings.aLanguage.trim();
+    aSettings.aCustomCss = aSettings.aCustomCss.trim();
     if (aSettings.aTemplate.isEmpty())
         aSettings.aTemplate = u"classic"_ustr;
     if (!aSettings.aStartTopic.isEmpty() && !m_aProject.Find(aSettings.aStartTopic))
         aSettings.aStartTopic.clear();
+    if (!aSettings.aCustomCss.isEmpty() && !m_aProject.FindAsset(aSettings.aCustomCss))
+    {
+        OUString aUrl = aSettings.aCustomCss;
+        if (!aUrl.startsWith(u"file:"))
+        {
+            OUString aConverted;
+            if (aUrl.startsWith(u"/")
+                && osl::FileBase::getFileURLFromSystemPath(aUrl, aConverted) == osl::FileBase::E_None)
+                aUrl = aConverted;
+            else
+            {
+                rError = u"Custom CSS file not found in the project"_ustr;
+                return false;
+            }
+        }
+        osl::File aFile(aUrl);
+        OString aData;
+        if (aFile.open(osl_File_OpenFlag_Read) == osl::FileBase::E_None)
+        {
+            OStringBuffer aBuf;
+            char aChunk[16384];
+            sal_uInt64 nRead = 0;
+            osl::FileBase::RC eRC;
+            while ((eRC = aFile.read(aChunk, sizeof aChunk, nRead)) == osl::FileBase::E_None
+                   && nRead)
+                aBuf.append(aChunk, static_cast<sal_Int32>(nRead));
+            aFile.close();
+            if (eRC == osl::FileBase::E_None)
+                aData = aBuf.makeStringAndClear();
+        }
+        if (aData.isEmpty())
+        {
+            rError = u"Cannot read the custom CSS file"_ustr;
+            return false;
+        }
+        aSettings.aCustomCss = m_aProject.AddAsset(aData, aUrl);
+    }
     m_aProject.Settings() = std::move(aSettings);
     MarkModified();
     NotifyChanged();
+    return true;
 }
 
 bool GuidePanel::ApplyTopicProperties(const OUString& rOldId, const TopicProperties& rProps,
@@ -987,11 +1244,24 @@ IMPL_LINK_NOARG(GuidePanel, EditorScrollHdl, weld::ScrolledWindow&, void)
     pView->Invalidate();
 }
 
-bool GuidePanel::ExportHtml(const OUString& rIndexUrl, OUString& rError)
+bool GuidePanel::ExportHtml(const OUString& rIndexUrl, const HtmlExportOptions& rOptions,
+                            OUString& rError)
 {
     if (m_aProject.Topics().empty())
     {
         rError = u"The project has no topics"_ustr;
+        return false;
+    }
+    if (!m_xEditor)
+    {
+        rError = u"Cannot write the HTML output"_ustr;
+        return false;
+    }
+    const bool bSingle = rOptions.aBuildMode == u"single"_ustr;
+    const std::set<OUString> aSelected(rOptions.aIncluded.begin(), rOptions.aIncluded.end());
+    if (aSelected.empty())
+    {
+        rError = u"No topics are selected for export"_ustr;
         return false;
     }
     CommitCurrentTopic();
@@ -999,6 +1269,15 @@ bool GuidePanel::ExportHtml(const OUString& rIndexUrl, OUString& rError)
     const OUString aDir = nSlash > 0 ? rIndexUrl.copy(0, nSlash) : OUString();
     if (!aDir.isEmpty())
         osl::Directory::createPath(aDir);
+
+    const GuideProjectSettings& rSettings = m_aProject.Settings();
+    const OUString aProjectTitle = m_aProject.ProjectTitle();
+    OString aStyle = OUStringToOString(StyleForTemplate(rSettings.aTemplate), RTL_TEXTENCODING_UTF8);
+    if (!rSettings.aCustomCss.isEmpty() && !m_aProject.ReadCustomCss(aStyle))
+    {
+        rError = u"Cannot read the custom CSS file"_ustr;
+        return false;
+    }
 
     std::set<OUString> aKnown;
     for (const GuideTopic& rTopic : m_aProject.Topics())
@@ -1013,75 +1292,195 @@ bool GuidePanel::ExportHtml(const OUString& rIndexUrl, OUString& rError)
             const OUString aParent = aKnown.count(rTopic.aParent) ? rTopic.aParent : OUString();
             if (aParent != rParent || !aVisited.insert(rTopic.aId).second)
                 continue;
-            if (rTopic.bExcluded)
-                continue;
-            aBuildOrder.push_back(&rTopic);
+            if (aSelected.count(rTopic.aId))
+                aBuildOrder.push_back(&rTopic);
             collect(rTopic.aId);
         }
     };
     collect(OUString());
     if (aBuildOrder.empty())
     {
-        rError = u"All topics are excluded from the build"_ustr;
+        rError = u"No topics are selected for export"_ustr;
         return false;
     }
+
     std::set<OUString> aIncluded;
     for (const GuideTopic* pTopic : aBuildOrder)
         aIncluded.insert(pTopic->aId);
 
+    auto effectiveParent = [&](const GuideTopic& rTopic) -> OUString
+    {
+        OUString aParent = rTopic.aParent;
+        std::set<OUString> aSeen;
+        while (!aParent.isEmpty() && aSeen.insert(aParent).second)
+        {
+            if (aIncluded.count(aParent))
+                return aParent;
+            const GuideTopic* pParent = m_aProject.Find(aParent);
+            if (!pParent)
+                break;
+            aParent = pParent->aParent;
+        }
+        return OUString();
+    };
+
+    auto topicHref = [&](const OUString& rId) -> OUString
+    {
+        if (bSingle)
+            return u"#topic-"_ustr + SafeFileName(rId);
+        return SafeFileName(rId) + u".html"_ustr;
+    };
+
+    auto resolveLink = [&](const OUString& rUrl) -> OUString
+    {
+        if (!rUrl.startsWith(u"topic:"))
+            return rUrl;
+        const OUString aRest = rUrl.copy(6);
+        const sal_Int32 nHash = aRest.indexOf(u'#');
+        const OUString aId = nHash >= 0 ? aRest.copy(0, nHash) : aRest;
+        const OUString aAnchor = nHash >= 0 ? aRest.copy(nHash + 1) : OUString();
+        if (bSingle)
+            return aAnchor.isEmpty() ? topicHref(aId) : u"#"_ustr + aAnchor;
+        OUString aResult = topicHref(aId);
+        if (!aAnchor.isEmpty())
+            aResult += u"#"_ustr + aAnchor;
+        return aResult;
+    };
+
     std::function<void(const OUString&, OUString&)> tocLevel
         = [&](const OUString& rParent, OUString& rOut)
     {
-        rOut += u"<ul>"_ustr;
-        for (const GuideTopic& rTopic : m_aProject.Topics())
+        OUString aItems;
+        for (const GuideTopic* pTopic : aBuildOrder)
         {
-            const OUString aParent = aKnown.count(rTopic.aParent) ? rTopic.aParent : OUString();
-            if (aParent != rParent || !aIncluded.count(rTopic.aId))
+            if (effectiveParent(*pTopic) != rParent)
                 continue;
-            rOut += u"<li><a href=\""_ustr + SafeFileName(rTopic.aId) + u".html\">"_ustr
-                    + EscapeHtmlText(rTopic.aTitle) + u"</a>"_ustr;
-            tocLevel(rTopic.aId, rOut);
-            rOut += u"</li>"_ustr;
+            aItems += u"<li><a href=\""_ustr + topicHref(pTopic->aId) + u"\">"_ustr
+                      + EscapeHtmlText(pTopic->aTitle) + u"</a>"_ustr;
+            tocLevel(pTopic->aId, aItems);
+            aItems += u"</li>"_ustr;
         }
-        rOut += u"</ul>"_ustr;
+        if (!aItems.isEmpty())
+            rOut += u"<ul>"_ustr + aItems + u"</ul>"_ustr;
     };
     OUString aToc;
     tocLevel(OUString(), aToc);
 
-    const GuideProjectSettings& rSettings = m_aProject.Settings();
-    const OUString aProjectTitle = m_aProject.ProjectTitle();
-    if (!WriteUtf8File(aDir + u"/style.css"_ustr, StyleForTemplate(rSettings.aTemplate)))
+    auto breadcrumbFor = [&](const GuideTopic& rTopic) -> OUString
     {
-        rError = u"Cannot write the HTML output"_ustr;
-        return false;
+        OUString aHtml = u"<nav class=\"breadcrumbs\"><a href=\""_ustr
+                         + (bSingle ? u"#top"_ustr : u"index.html"_ustr) + u"\">"_ustr
+                         + EscapeHtmlText(aProjectTitle) + u"</a>"_ustr;
+        std::vector<const GuideTopic*> aTrail;
+        OUString aParentId = rTopic.aParent;
+        std::set<OUString> aSeen;
+        while (!aParentId.isEmpty() && aSeen.insert(aParentId).second)
+        {
+            const GuideTopic* pParent = m_aProject.Find(aParentId);
+            if (!pParent)
+                break;
+            if (aIncluded.count(pParent->aId))
+                aTrail.push_back(pParent);
+            aParentId = pParent->aParent;
+        }
+        for (auto it = aTrail.rbegin(); it != aTrail.rend(); ++it)
+            aHtml += u" / <a href=\""_ustr + topicHref((*it)->aId) + u"\">"_ustr
+                     + EscapeHtmlText((*it)->aTitle) + u"</a>"_ustr;
+        aHtml += u" / <span>"_ustr + EscapeHtmlText(rTopic.aTitle) + u"</span></nav>"_ustr;
+        return aHtml;
+    };
+
+    auto pagerFor = [&](size_t nIndex) -> OUString
+    {
+        OUString aHtml = u"<nav class=\"pager\">"_ustr;
+        if (nIndex > 0)
+        {
+            const GuideTopic* pPrev = aBuildOrder[nIndex - 1];
+            aHtml += u"<a class=\"prev\" href=\""_ustr + topicHref(pPrev->aId) + u"\">&larr; "_ustr
+                     + EscapeHtmlText(pPrev->aTitle) + u"</a>"_ustr;
+        }
+        else
+            aHtml += u"<span></span>"_ustr;
+        if (nIndex + 1 < aBuildOrder.size())
+        {
+            const GuideTopic* pNext = aBuildOrder[nIndex + 1];
+            aHtml += u"<a class=\"next\" href=\""_ustr + topicHref(pNext->aId) + u"\">"_ustr
+                     + EscapeHtmlText(pNext->aTitle) + u" &rarr;</a>"_ustr;
+        }
+        aHtml += u"</nav>"_ustr;
+        return aHtml;
+    };
+
+    std::map<OUString, OUString> aBodies;
+    {
+        const OUString aSavedId = m_sCurrentId;
+        m_bSyncing = true;
+        for (const GuideTopic* pTopic : aBuildOrder)
+        {
+            m_xEditor->LoadMarkdown(pTopic->aContent);
+            aBodies[pTopic->aId] = m_xEditor->ToHtml(resolveLink);
+        }
+        if (!aSavedId.isEmpty())
+            if (const GuideTopic* pTopic = m_aProject.Find(aSavedId))
+                m_xEditor->LoadMarkdown(pTopic->aContent);
+        m_bSyncing = false;
+        NotifyFormatChanged();
     }
 
-    const OUString aSavedId = m_sCurrentId;
-    m_bSyncing = true;
-    bool bOk = true;
+    std::map<OUString, std::pair<OUString, std::vector<const GuideTopic*>>> aIndex;
     for (const GuideTopic* pTopic : aBuildOrder)
     {
-        if (!m_xEditor)
+        for (const OUString& rKeyword : SplitKeywords(pTopic->aKeywords))
         {
-            bOk = false;
-            break;
-        }
-        m_xEditor->LoadMarkdown(pTopic->aContent);
-        const OUString aBody = m_xEditor->ToHtml(&ResolveExportLink);
-        const OUString aUrl = aDir + u"/"_ustr + SafeFileName(pTopic->aId) + u".html"_ustr;
-        if (!WriteUtf8File(aUrl, PageFor(pTopic->aTitle, aProjectTitle, aToc, aBody, rSettings)))
-        {
-            bOk = false;
-            break;
+            auto& rEntry = aIndex[rKeyword.toAsciiLowerCase()];
+            if (rEntry.first.isEmpty())
+                rEntry.first = rKeyword;
+            if (rEntry.second.empty() || rEntry.second.back() != pTopic)
+                rEntry.second.push_back(pTopic);
         }
     }
-    if (m_xEditor && !aSavedId.isEmpty())
-        if (const GuideTopic* pTopic = m_aProject.Find(aSavedId))
-            m_xEditor->LoadMarkdown(pTopic->aContent);
-    m_bSyncing = false;
-    NotifyFormatChanged();
+    OUString aSubjectBody;
+    if (aIndex.empty())
+        aSubjectBody = u"<h1>Subject Index</h1><p>No keywords defined.</p>"_ustr;
+    else
+    {
+        aSubjectBody = u"<h1>Subject Index</h1><ul class=\"subject-index\">"_ustr;
+        for (const auto& rItem : aIndex)
+        {
+            const auto& rEntry = rItem.second;
+            aSubjectBody += u"<li><span class=\"term\">"_ustr + EscapeHtmlText(rEntry.first)
+                            + u"</span> &mdash; "_ustr;
+            bool bFirst = true;
+            for (const GuideTopic* pTopic : rEntry.second)
+            {
+                if (!bFirst)
+                    aSubjectBody += u", "_ustr;
+                bFirst = false;
+                aSubjectBody += u"<a href=\""_ustr + topicHref(pTopic->aId) + u"\">"_ustr
+                                + EscapeHtmlText(pTopic->aTitle) + u"</a>"_ustr;
+            }
+            aSubjectBody += u"</li>"_ustr;
+        }
+        aSubjectBody += u"</ul>"_ustr;
+    }
 
-    if (!bOk)
+    OUString aSearchIndex = u"window.GUIDE_SEARCH_INDEX = [\n"_ustr;
+    for (size_t i = 0; i < aBuildOrder.size(); ++i)
+    {
+        const GuideTopic* pTopic = aBuildOrder[i];
+        if (i > 0)
+            aSearchIndex += u",\n"_ustr;
+        aSearchIndex += u"{\"u\":"_ustr + EscapeJsString(topicHref(pTopic->aId))
+                        + u",\"t\":"_ustr + EscapeJsString(pTopic->aTitle)
+                        + u",\"k\":"_ustr + EscapeJsString(pTopic->aKeywords)
+                        + u",\"x\":"_ustr + EscapeJsString(HtmlToPlainText(aBodies[pTopic->aId]))
+                        + u"}"_ustr;
+    }
+    aSearchIndex += u"\n];\n"_ustr;
+
+    if (!WriteBytesFile(aDir + u"/style.css"_ustr, aStyle)
+        || !WriteUtf8File(aDir + u"/search-index.js"_ustr, aSearchIndex)
+        || !WriteUtf8File(aDir + u"/search.js"_ustr, OUString::createFromAscii(pSearchScript)))
     {
         rError = u"Cannot write the HTML output"_ustr;
         return false;
@@ -1094,15 +1493,62 @@ bool GuidePanel::ExportHtml(const OUString& rIndexUrl, OUString& rError)
             return false;
         }
     }
+
     OUString aStartId = rSettings.aStartTopic;
     if (aStartId.isEmpty() || !aIncluded.count(aStartId))
         aStartId = aBuildOrder.front()->aId;
+
+    if (bSingle)
+    {
+        OUString aBody = u"<h1 id=\"top\">"_ustr + EscapeHtmlText(aProjectTitle) + u"</h1>"_ustr;
+        for (const GuideTopic* pTopic : aBuildOrder)
+        {
+            aBody += u"<section class=\"page\" id=\"topic-"_ustr + SafeFileName(pTopic->aId)
+                     + u"\">"_ustr + breadcrumbFor(*pTopic) + aBodies[pTopic->aId]
+                     + u"</section>"_ustr;
+        }
+        aBody += u"<section class=\"page\" id=\"subject-index\">"_ustr + aSubjectBody
+                 + u"</section>"_ustr;
+        if (!WriteUtf8File(rIndexUrl,
+                           PageFor(aProjectTitle, aProjectTitle, aToc, aBody, rSettings,
+                                   u"#top"_ustr, u"#subject-index"_ustr)))
+        {
+            rError = u"Cannot write the HTML index"_ustr;
+            return false;
+        }
+        return true;
+    }
+
+    for (size_t i = 0; i < aBuildOrder.size(); ++i)
+    {
+        const GuideTopic* pTopic = aBuildOrder[i];
+        const OUString aBody = breadcrumbFor(*pTopic) + aBodies[pTopic->aId] + pagerFor(i);
+        const OUString aUrl = aDir + u"/"_ustr + SafeFileName(pTopic->aId) + u".html"_ustr;
+        if (!WriteUtf8File(aUrl, PageFor(pTopic->aTitle, aProjectTitle, aToc, aBody, rSettings,
+                                         u"index.html"_ustr, u"terms.html"_ustr)))
+        {
+            rError = u"Cannot write the HTML output"_ustr;
+            return false;
+        }
+    }
+    const OUString aTermsBody
+        = u"<nav class=\"breadcrumbs\"><a href=\"index.html\">"_ustr
+          + EscapeHtmlText(aProjectTitle) + u"</a> / <span>Subject Index</span></nav>"_ustr
+          + aSubjectBody;
+    if (!WriteUtf8File(aDir + u"/terms.html"_ustr,
+                       PageFor(u"Subject Index"_ustr, aProjectTitle, aToc, aTermsBody, rSettings,
+                               u"index.html"_ustr, u"terms.html"_ustr)))
+    {
+        rError = u"Cannot write the HTML output"_ustr;
+        return false;
+    }
     OUString aIndexBody = u"<h1>"_ustr + EscapeHtmlText(aProjectTitle) + u"</h1>"_ustr;
     if (const GuideTopic* pStart = m_aProject.Find(aStartId))
-        aIndexBody += u"<p><a href=\""_ustr + SafeFileName(pStart->aId) + u".html\">"_ustr
+        aIndexBody += u"<p><a href=\""_ustr + topicHref(pStart->aId) + u"\">"_ustr
                       + u"Start reading: "_ustr + EscapeHtmlText(pStart->aTitle) + u"</a></p>"_ustr;
     aIndexBody += u"<p>Published by LibreStudio Guide.</p>"_ustr;
-    if (!WriteUtf8File(rIndexUrl, PageFor(aProjectTitle, aProjectTitle, aToc, aIndexBody, rSettings)))
+    if (!WriteUtf8File(rIndexUrl, PageFor(aProjectTitle, aProjectTitle, aToc, aIndexBody, rSettings,
+                                          u"index.html"_ustr, u"terms.html"_ustr)))
     {
         rError = u"Cannot write the HTML index"_ustr;
         return false;

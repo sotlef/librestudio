@@ -296,6 +296,7 @@ bool ParseManifest(const OString& rBytes, std::vector<GuideTopic>& rTopics,
             aSettings.aTemplate = GetText(*aProject, "template", aSettings.aTemplate);
             if (aSettings.aTemplate.isEmpty())
                 aSettings.aTemplate = u"classic"_ustr;
+            aSettings.aCustomCss = GetText(*aProject, "customCss", OUString());
         }
         if (!aSettings.aStartTopic.isEmpty()
             && std::none_of(aTopics.begin(), aTopics.end(),
@@ -329,6 +330,7 @@ OString BuildManifest(const std::vector<GuideTopic>& rTopics,
     aProject.put("language", Utf8(rSettings.aLanguage));
     aProject.put("startTopic", Utf8(rSettings.aStartTopic));
     aProject.put("template", Utf8(rSettings.aTemplate));
+    aProject.put("customCss", Utf8(rSettings.aCustomCss));
     aTree.add_child("project", aProject);
     pt::ptree aTopics;
     for (const GuideTopic& rTopic : rTopics)
@@ -1080,6 +1082,26 @@ OUString GuideProject::AddAsset(const OString& rData, const OUString& rSuggested
     const OUString aKey = u"assets/"_ustr + aName;
     maAssets[aKey] = rData;
     return aKey;
+}
+
+bool GuideProject::ReadCustomCss(OString& rData) const
+{
+    if (maSettings.aCustomCss.isEmpty())
+        return false;
+    if (const OString* pData = FindAsset(maSettings.aCustomCss))
+    {
+        rData = *pData;
+        return true;
+    }
+    if (!msUrl.isEmpty() && IsFolderUrl(msUrl))
+    {
+        OUString aRelative = maSettings.aCustomCss;
+        while (aRelative.startsWith(u"/"))
+            aRelative = aRelative.copy(1);
+        if (!aRelative.isEmpty() && aRelative.indexOf(u"..") < 0)
+            return ReadFile(NormalizeUrl(msUrl) + u"/" + aRelative, rData);
+    }
+    return false;
 }
 GuideSnippet* GuideProject::FindSnippet(const OUString& rId)
 {

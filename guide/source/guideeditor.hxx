@@ -21,9 +21,12 @@
 #include <vector>
 
 class Graphic;
+class EditEngine;
 
 namespace guide
 {
+OUString RawParagraphText(const EditEngine& rEngine, sal_Int32 nPara);
+
 struct CharacterFormat
 {
     OUString sFontFamily;

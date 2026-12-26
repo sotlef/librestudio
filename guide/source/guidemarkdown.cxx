@@ -2122,7 +2122,7 @@ OUString WrapFormatted(const OUString& rText, const CharState& rActual, const Ch
 std::vector<OutToken> BuildInlineTokens(const EditEngine& rEngine, sal_Int32 nPara)
 {
     std::vector<OutToken> aTokens;
-    const OUString aText = rEngine.GetText(nPara);
+    const OUString aText = RawParagraphText(rEngine, nPara);
     const sal_Int32 nLen = aText.getLength();
     std::vector<EECharAttrib> aAttrs;
     rEngine.GetCharAttribs(nPara, aAttrs);
@@ -2407,7 +2407,7 @@ OUString GuideEditView::SaveMarkdown() const
         const ParagraphFormat aFormat = ReadParagraphFormat(*pEngine, 0);
         if (eStyle != ParagraphStyle::Normal || eList != ListKind::None
             || !IsDefaultParagraphFormat(aFormat, eStyle)
-            || !pEngine->GetText(0).isEmpty())
+            || !RawParagraphText(*pEngine, 0).isEmpty())
             bSingleEmpty = false;
     }
     if (bSingleEmpty)
@@ -2419,7 +2419,7 @@ OUString GuideEditView::SaveMarkdown() const
         const ParagraphStyle eStyle = StyleOfParagraph(nPara);
         sal_Int16 nLevel = 0;
         ListKind eList = GetListInfo(nPara, &nLevel);
-        const OUString aText = pEngine->GetText(nPara);
+        const OUString aText = RawParagraphText(*pEngine, nPara);
         if (eList == ListKind::None && eStyle == ParagraphStyle::Normal
             && IsHorizontalRuleText(aText))
         {
