@@ -35,6 +35,7 @@
 #include <rtl/ref.hxx>
 #include <rtl/ustrbuf.hxx>
 #include <tools/stream.hxx>
+#include <vcl/commandevent.hxx>
 #include <vcl/event.hxx>
 #include <vcl/ptrstyle.hxx>
 #include <vcl/keycod.hxx>
@@ -1606,6 +1607,69 @@ bool GuideEditView::MouseButtonDown(const MouseEvent& rMEvt)
         }
     }
     return WeldEditView::MouseButtonDown(rMEvt);
+}
+
+bool GuideEditView::Command(const CommandEvent& rCEvt)
+{
+    if (rCEvt.GetCommand() != CommandEventId::ContextMenu)
+        return WeldEditView::Command(rCEvt);
+    EditView* pView = GetEditView();
+    if (!pView || !m_aContextMenuHdl)
+        return false;
+    OutputDevice& rDevice = EditViewOutputDevice();
+    const tools::Rectangle aVis = pView->GetVisArea();
+    const tools::Rectangle aOut = pView->GetOutputArea();
+    tools::Rectangle aPopup;
+    if (rCEvt.IsMouseEvent())
+    {
+        const Point aPixel = rCEvt.GetMousePosPixel();
+        aPopup = tools::Rectangle(aPixel, Size(1, 1));
+        const Point aViewPos = rDevice.PixelToLogic(aPixel);
+        const Point aDocPos(aViewPos.X() + aVis.Left() - aOut.Left(),
+                            aViewPos.Y() + aVis.Top() - aOut.Top());
+        const EPaM aPaM = pView->getEditEngine().FindDocPosition(aDocPos);
+        if (aPaM != EPaM::NotFound())
+        {
+            ESelection aSel = pView->GetSelection();
+            aSel.Adjust();
+            bool bInsideSelection = false;
+            if (aSel.HasRange())
+            {
+                const bool bAfterStart
+                    = aPaM.nPara > aSel.start.nPara
+                      || (aPaM.nPara == aSel.start.nPara && aPaM.nIndex >= aSel.start.nIndex);
+                const bool bBeforeEnd
+                    = aPaM.nPara < aSel.end.nPara
+                      || (aPaM.nPara == aSel.end.nPara && aPaM.nIndex <= aSel.end.nIndex);
+                bInsideSelection = bAfterStart && bBeforeEnd;
+            }
+            if (!bInsideSelection)
+            {
+                pView->SetSelection(ESelection(aPaM));
+                pView->ShowCursor();
+                Invalidate();
+            }
+        }
+    }
+    else
+    {
+        ESelection aSel = pView->GetSelection();
+        aSel.Adjust();
+        const tools::Rectangle aCursorDoc = pView->getEditEngine().GetCharacterBounds(aSel.end);
+        if (!aCursorDoc.IsEmpty())
+        {
+            const Point aViewPos(aCursorDoc.Left() + aVis.Left() - aOut.Left(),
+                                 aCursorDoc.Top() + aVis.Top() - aOut.Top());
+            aPopup = rDevice.LogicToPixel(tools::Rectangle(aViewPos, aCursorDoc.GetSize()));
+        }
+        else
+        {
+            const Size aSize = GetOutputSizePixel();
+            aPopup = tools::Rectangle(Point(aSize.Width() / 2, aSize.Height() / 2), Size(1, 1));
+        }
+    }
+    m_aContextMenuHdl(aPopup);
+    return true;
 }
 
 OUString GuideEditView::RequestHelp(tools::Rectangle& rHelpArea)

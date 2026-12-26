@@ -32,6 +32,7 @@
 #include <sfx2/sidebar/PanelLayout.hxx>
 #include <sfx2/sidebar/SidebarPanelBase.hxx>
 #include <tools/gen.hxx>
+#include <vcl/commandevent.hxx>
 #include <vcl/transfer.hxx>
 #include <vcl/weld/Builder.hxx>
 #include <vcl/weld/Entry.hxx>
@@ -74,6 +75,7 @@ public:
         m_xFilter->connect_changed(LINK(this, GuideTopicsPanel, FilterChangedHdl));
         m_xFilter->connect_activate(LINK(this, GuideTopicsPanel, FilterActivateHdl));
         m_xTree->connect_selection_changed(LINK(this, GuideTopicsPanel, SelectionChangedHdl));
+        m_xTree->connect_command(LINK(this, GuideTopicsPanel, CommandHdl));
         m_xTree->connect_drag_begin(LINK(this, GuideTopicsPanel, DragBeginHdl));
         m_xTree->set_column_fixed_widths({ 230 });
         m_xDragHelper.set(new TransferDataContainer);
@@ -98,7 +100,23 @@ public:
     void CurrentTopicChanged(const OUString& rId) override
     {
         SelectCurrent(rId);
-        if (auto it = m_aIters.find(rId); it != m_aIters.end())
+        if (m_bSelectingFromTree)
+            return;
+        auto it = m_aIters.find(rId);
+        if (it == m_aIters.end())
+            return;
+        bool bVisible = false;
+        m_xTree->visible_foreach(
+            [&](weld::TreeIter& rVisible)
+            {
+                if (m_xTree->get_id(rVisible) == rId)
+                {
+                    bVisible = true;
+                    return true;
+                }
+                return false;
+            });
+        if (!bVisible)
             m_xTree->scroll_to_row(*it->second);
     }
 
@@ -282,6 +300,7 @@ private:
     DECL_LINK(FilterActivateHdl, weld::Entry&, bool);
     DECL_LINK(DragBeginHdl, bool&, bool);
     DECL_LINK(SelectionChangedHdl, weld::ItemView&, void);
+    DECL_LINK(CommandHdl, const CommandEvent&, bool);
 
     std::unique_ptr<weld::Entry> m_xFilter;
     std::unique_ptr<weld::TreeView> m_xTree;
@@ -289,6 +308,7 @@ private:
     rtl::Reference<TransferDataContainer> m_xDragHelper;
     std::unique_ptr<TopicsDropTarget> m_xDropTarget;
     bool m_bSyncing = false;
+    bool m_bSelectingFromTree = false;
     OUString m_sFilter;
 };
 
@@ -324,7 +344,35 @@ IMPL_LINK_NOARG(GuideTopicsPanel, SelectionChangedHdl, weld::ItemView&, void)
     if (aId.isEmpty())
         return;
     if (GuidePanel* pPanel = GetGuidePanel())
+    {
+        m_bSelectingFromTree = true;
         pPanel->SelectTopic(aId);
+        m_bSelectingFromTree = false;
+    }
+}
+
+IMPL_LINK(GuideTopicsPanel, CommandHdl, const CommandEvent&, rEvent, bool)
+{
+    if (rEvent.GetCommand() != CommandEventId::ContextMenu)
+        return false;
+    std::unique_ptr<weld::TreeIter> xRow = rEvent.IsMouseEvent()
+                                               ? m_xTree->get_dest_row_at_pos(
+                                                     rEvent.GetMousePosPixel(), false, false)
+                                               : m_xTree->get_cursor();
+    if (!xRow)
+        return false;
+    const OUString aId = m_xTree->get_id(*xRow);
+    if (aId.isEmpty())
+        return false;
+    m_xTree->select(*xRow);
+    const tools::Rectangle aArea = rEvent.IsMouseEvent()
+                                       ? tools::Rectangle(rEvent.GetMousePosPixel(), Size(1, 1))
+                                       : m_xTree->get_row_area(*xRow);
+    Shell* pShell = Shell::Current();
+    if (!pShell)
+        return false;
+    pShell->ShowTopicContextMenu(*m_xTree, aArea, aId);
+    return true;
 }
 
 class TopicsDropTarget final : public DropTargetHelper

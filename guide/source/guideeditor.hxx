@@ -47,6 +47,10 @@ public:
     {
         m_aLinkTooltipHdl = std::move(aHdl);
     }
+    void SetContextMenuHdl(std::function<void(const tools::Rectangle&)> aHdl)
+    {
+        m_aContextMenuHdl = std::move(aHdl);
+    }
     void SetScrollChangeHdl(std::function<void()> aHdl)
     {
         m_aScrollChangeHdl = std::move(aHdl);
@@ -117,6 +121,7 @@ public:
     bool MouseMove(const MouseEvent& rMEvt) override;
     bool MouseButtonDown(const MouseEvent& rMEvt) override;
     bool MouseButtonUp(const MouseEvent& rMEvt) override;
+    bool Command(const CommandEvent& rCEvt) override;
     OUString RequestHelp(tools::Rectangle& rHelpArea) override;
 
 protected:
@@ -149,6 +154,7 @@ private:
     std::function<OString(const OUString&)> m_aAssetProvider;
     std::function<void(const OUString&)> m_aLinkActivateHdl;
     std::function<OUString(const OUString&)> m_aLinkTooltipHdl;
+    std::function<void(const tools::Rectangle&)> m_aContextMenuHdl;
     std::function<void()> m_aScrollChangeHdl;
 };
 }

@@ -11,6 +11,7 @@
 
 #include "guidecontent.hxx"
 #include "guideeditor.hxx"
+#include "guideviewshell.hxx"
 
 #include <com/sun/star/guide/GuideTopicTemplate.hpp>
 #include <com/sun/star/guide/XGuideContent.hpp>
@@ -38,6 +39,7 @@
 #include <rtl/ustrbuf.hxx>
 #include <sal/log.hxx>
 #include <vcl/svapp.hxx>
+#include <vcl/weld/DrawingArea.hxx>
 #include <vcl/weld/ScrolledWindow.hxx>
 #include <vcl/weld/Widget.hxx>
 
@@ -132,6 +134,14 @@ GuidePanel::GuidePanel(vcl::Window* pParent)
                                   { ActivateLink(rTarget); });
     m_xEditor->SetLinkTooltipHdl([this](const OUString& rTarget)
                                  { return LinkTooltip(rTarget); });
+    m_xEditor->SetContextMenuHdl([this](const tools::Rectangle& rArea)
+                                 {
+                                     Shell* pShell = Shell::Current();
+                                     weld::DrawingArea* pArea
+                                         = m_xEditor ? m_xEditor->GetDrawingArea() : nullptr;
+                                     if (pShell && pArea)
+                                         pShell->ShowEditorContextMenu(*pArea, rArea);
+                                 });
     m_xEditor->SetScrollChangeHdl([this] { UpdateEditorScrollBar(); });
     if (m_xEditorScroll)
         m_xEditorScroll->connect_vadjustment_value_changed(
@@ -172,6 +182,7 @@ void GuidePanel::dispose()
         m_xEditor->SetFindKeyHdl(nullptr);
         m_xEditor->SetScrollChangeHdl(nullptr);
         m_xEditor->SetLinkTooltipHdl(nullptr);
+        m_xEditor->SetContextMenuHdl(nullptr);
     }
     m_xEditorScroll.reset();
     m_xEditWeld.reset();

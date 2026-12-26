@@ -37,6 +37,9 @@
 #include <svl/whiter.hxx>
 #include <vcl/EnumContext.hxx>
 #include <vcl/svapp.hxx>
+#include <vcl/weld/Builder.hxx>
+#include <vcl/weld/Menu.hxx>
+#include <vcl/weld/Widget.hxx>
 #include <vcl/syswin.hxx>
 #include <vcl/vclenum.hxx>
 #include <vcl/weld/MessageDialog.hxx>
@@ -736,6 +739,176 @@ void Shell::Execute(SfxRequest& rReq)
             break;
         default:
             break;
+    }
+}
+
+void Shell::ShowEditorContextMenu(weld::Widget& rParent, const tools::Rectangle& rArea)
+{
+    if (!mxPanel)
+        return;
+    GuideEditView& rEditor = mxPanel->Editor();
+    std::unique_ptr<weld::Builder> xBuilder(
+        Application::CreateBuilder(&rParent, u"guide/ui/menus.ui"_ustr));
+    std::unique_ptr<weld::Menu> xMenu = xBuilder->weld_menu(u"editmenu"_ustr);
+    if (!xMenu)
+        return;
+
+    xMenu->set_active(u"edit_bold"_ustr, rEditor.IsBold());
+    xMenu->set_active(u"edit_italic"_ustr, rEditor.IsItalic());
+    xMenu->set_active(u"edit_underline"_ustr, rEditor.IsUnderline());
+    xMenu->set_active(u"edit_strikethrough"_ustr, rEditor.IsStrikeout());
+    xMenu->set_active(u"edit_superscript"_ustr, rEditor.IsSuperscript());
+    xMenu->set_active(u"edit_subscript"_ustr, rEditor.IsSubscript());
+
+    const ParagraphStyle eStyle = rEditor.CurrentParagraphStyle();
+    xMenu->set_active(u"edit_normal"_ustr, eStyle == ParagraphStyle::Normal);
+    xMenu->set_active(u"edit_heading1"_ustr, eStyle == ParagraphStyle::Heading1);
+    xMenu->set_active(u"edit_heading2"_ustr, eStyle == ParagraphStyle::Heading2);
+    xMenu->set_active(u"edit_heading3"_ustr, eStyle == ParagraphStyle::Heading3);
+    xMenu->set_active(u"edit_quote"_ustr, eStyle == ParagraphStyle::Quote);
+    xMenu->set_active(u"edit_code"_ustr, eStyle == ParagraphStyle::Code);
+
+    const int nAlign = rEditor.CurrentAlignment();
+    xMenu->set_active(u"edit_alignleft"_ustr, nAlign == 0);
+    xMenu->set_active(u"edit_aligncenter"_ustr, nAlign == 1);
+    xMenu->set_active(u"edit_alignright"_ustr, nAlign == 2);
+    xMenu->set_active(u"edit_alignjustify"_ustr, nAlign == 3);
+
+    const ListKind eList = rEditor.CurrentListKind();
+    xMenu->set_active(u"edit_bulletlist"_ustr, eList == ListKind::Bullet);
+    xMenu->set_active(u"edit_numberedlist"_ustr, eList == ListKind::Numbered);
+
+    const bool bHasSelection = !mxPanel->SelectedText().isEmpty();
+    xMenu->set_sensitive(u"edit_cut"_ustr, bHasSelection);
+    xMenu->set_sensitive(u"edit_copy"_ustr, bHasSelection);
+
+    const OUString aCommand = xMenu->popup_at_rect(&rParent, rArea);
+    if (aCommand == "edit_undo")
+        mxPanel->UndoEdit();
+    else if (aCommand == "edit_redo")
+        mxPanel->RedoEdit();
+    else if (aCommand == "edit_cut")
+        mxPanel->CutSelection();
+    else if (aCommand == "edit_copy")
+        mxPanel->CopySelection();
+    else if (aCommand == "edit_paste")
+        mxPanel->PasteSelection();
+    else if (aCommand == "edit_selectall")
+        mxPanel->SelectAllText();
+    else if (aCommand == "edit_bold")
+        mxPanel->ToggleBold();
+    else if (aCommand == "edit_italic")
+        mxPanel->ToggleItalic();
+    else if (aCommand == "edit_underline")
+        mxPanel->ToggleUnderline();
+    else if (aCommand == "edit_strikethrough")
+        mxPanel->ToggleStrikeout();
+    else if (aCommand == "edit_superscript")
+        mxPanel->ToggleSuperscript();
+    else if (aCommand == "edit_subscript")
+        mxPanel->ToggleSubscript();
+    else if (aCommand == "edit_normal")
+        mxPanel->ApplyParagraphStyle(ParagraphStyle::Normal);
+    else if (aCommand == "edit_heading1")
+        mxPanel->ApplyParagraphStyle(ParagraphStyle::Heading1);
+    else if (aCommand == "edit_heading2")
+        mxPanel->ApplyParagraphStyle(ParagraphStyle::Heading2);
+    else if (aCommand == "edit_heading3")
+        mxPanel->ApplyParagraphStyle(ParagraphStyle::Heading3);
+    else if (aCommand == "edit_quote")
+        mxPanel->ApplyParagraphStyle(ParagraphStyle::Quote);
+    else if (aCommand == "edit_code")
+        mxPanel->ApplyParagraphStyle(ParagraphStyle::Code);
+    else if (aCommand == "edit_alignleft")
+        mxPanel->ApplyAlignment(0);
+    else if (aCommand == "edit_aligncenter")
+        mxPanel->ApplyAlignment(1);
+    else if (aCommand == "edit_alignright")
+        mxPanel->ApplyAlignment(2);
+    else if (aCommand == "edit_alignjustify")
+        mxPanel->ApplyAlignment(3);
+    else if (aCommand == "edit_increaseindent")
+        mxPanel->ChangeIndent(1);
+    else if (aCommand == "edit_decreaseindent")
+        mxPanel->ChangeIndent(-1);
+    else if (aCommand == "edit_bulletlist")
+        mxPanel->ToggleBulletList();
+    else if (aCommand == "edit_numberedlist")
+        mxPanel->ToggleNumberedList();
+    else if (aCommand == "edit_insertlink")
+        RunLinkDialog(GetViewFrame().GetFrameWeld(), *mxPanel);
+    else if (aCommand == "edit_insertanchor")
+        RunAnchorDialog(GetViewFrame().GetFrameWeld(), *mxPanel);
+    else if (aCommand == "edit_insertimage")
+        RunImageDialog(GetViewFrame().GetFrameWeld(), *mxPanel);
+    else if (aCommand == "edit_snippets")
+        RunSnippetsDialog(GetViewFrame().GetFrameWeld(), *mxPanel);
+    else if (aCommand == "edit_horizontalrule")
+        mxPanel->InsertHorizontalRule();
+    else if (aCommand == "edit_character")
+        RunCharacterDialog(GetViewFrame().GetFrameWeld(), *mxPanel);
+    else if (aCommand == "edit_paragraph")
+        RunParagraphDialog(GetViewFrame().GetFrameWeld(), *mxPanel);
+}
+
+void Shell::ShowTopicContextMenu(weld::Widget& rParent, const tools::Rectangle& rArea,
+                                 const OUString& rTopicId)
+{
+    if (!mxPanel)
+        return;
+    if (!rTopicId.isEmpty() && mxPanel->CurrentTopicId() != rTopicId)
+        mxPanel->SelectTopic(rTopicId);
+    std::unique_ptr<weld::Builder> xBuilder(
+        Application::CreateBuilder(&rParent, u"guide/ui/menus.ui"_ustr));
+    std::unique_ptr<weld::Menu> xMenu = xBuilder->weld_menu(u"topicmenu"_ustr);
+    if (!xMenu)
+        return;
+    const OUString aCommand = xMenu->popup_at_rect(&rParent, rArea);
+    if (aCommand == "topic_new")
+    {
+        mxPanel->AddTopic(false);
+        SetStatusMessage(u"Topic added"_ustr);
+    }
+    else if (aCommand == "topic_newsub")
+    {
+        mxPanel->AddTopic(true);
+        SetStatusMessage(u"Subtopic added"_ustr);
+    }
+    else if (aCommand == "topic_newtemplate")
+        RunNewTopicTemplateDialog(GetViewFrame().GetFrameWeld(), *mxPanel);
+    else if (aCommand == "topic_rename")
+        mxPanel->RequestRenameTopic();
+    else if (aCommand == "topic_properties")
+        RunTopicPropertiesDialog(GetViewFrame().GetFrameWeld(), *mxPanel);
+    else if (aCommand == "topic_moveup")
+    {
+        if (mxPanel->MoveTopicUp())
+            SetStatusMessage(u"Topic moved up"_ustr);
+    }
+    else if (aCommand == "topic_movedown")
+    {
+        if (mxPanel->MoveTopicDown())
+            SetStatusMessage(u"Topic moved down"_ustr);
+    }
+    else if (aCommand == "topic_promote")
+    {
+        if (mxPanel->PromoteTopic())
+            SetStatusMessage(u"Topic promoted"_ustr);
+    }
+    else if (aCommand == "topic_demote")
+    {
+        if (mxPanel->DemoteTopic())
+            SetStatusMessage(u"Topic demoted"_ustr);
+    }
+    else if (aCommand == "topic_duplicate")
+    {
+        if (mxPanel->DuplicateTopic())
+            SetStatusMessage(u"Topic duplicated"_ustr);
+    }
+    else if (aCommand == "topic_delete")
+    {
+        mxPanel->DeleteTopic();
+        SetStatusMessage(u"Topic deleted"_ustr);
     }
 }
 

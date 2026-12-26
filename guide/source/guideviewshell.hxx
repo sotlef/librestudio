@@ -11,6 +11,7 @@
 
 #include <sfx2/viewfac.hxx>
 #include <sfx2/viewsh.hxx>
+#include <tools/gen.hxx>
 #include <vcl/vclptr.hxx>
 
 #include <ifaceids.hxx>
@@ -20,6 +21,11 @@
 
 class SfxItemSet;
 class SfxRequest;
+
+namespace weld
+{
+class Widget;
+}
 
 namespace guide
 {
@@ -43,6 +49,9 @@ public:
 
     bool OpenProject(const OUString& rUrl);
     void NewProject();
+    void ShowEditorContextMenu(weld::Widget& rParent, const tools::Rectangle& rArea);
+    void ShowTopicContextMenu(weld::Widget& rParent, const tools::Rectangle& rArea,
+                              const OUString& rTopicId);
 
 private:
     static void InitInterface_Impl();
