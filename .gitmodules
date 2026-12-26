@@ -5,7 +5,7 @@
     shallow = true
 [submodule "helpcontent2"]
 	path = helpcontent2
-	url = ../help
+	url = https://github.com/LibreOffice/help.git
 	branch = .
     shallow = true
 [submodule "translations"]
