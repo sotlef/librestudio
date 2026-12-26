@@ -421,6 +421,9 @@ struct LoData
     std::set<OUString> aUsedIds;
     std::set<std::string> aSelectedKeys;
     std::vector<std::string> aNewDocRefs;
+    std::map<std::string, XmlDocPtr> aDomCache;
+    std::map<std::string, std::map<std::string, xmlNode*>> aAnchorIndex;
+    std::set<std::string> aIndexBuilt;
 };
 
 std::filesystem::path FindSourceRoot(const std::filesystem::path& rDescriptorDir)
@@ -829,6 +832,7 @@ struct ConvertContext
     LoData* pData = nullptr;
     std::string aDocKey;
     std::string aApplication;
+    std::set<std::string> aActiveEmbeds;
 };
 
 std::string GetOrAddAsset(LoData& rData, const std::string& rSrc,
@@ -945,6 +949,69 @@ OUString EmbedLabel(const LoData& rData, const std::string& rTargetKey,
     if (!rAnchor.empty())
         return FromUtf8(rAnchor);
     return FromUtf8(rHref);
+}
+
+xmlDoc* GetCachedDoc(LoData& rData, const std::string& rKey)
+{
+    auto it = rData.aDomCache.find(rKey);
+    if (it != rData.aDomCache.end())
+        return it->second.get();
+    auto itDoc = rData.aDocs.find(rKey);
+    if (itDoc == rData.aDocs.end())
+        return nullptr;
+    XmlDocPtr pDoc = LoadXml(itDoc->second.aPath);
+    if (!pDoc)
+        return nullptr;
+    xmlDoc* pRaw = pDoc.get();
+    rData.aDomCache.emplace(rKey, std::move(pDoc));
+    return pRaw;
+}
+
+void IndexAnchorNodes(xmlNode* pNode, std::map<std::string, xmlNode*>& rIndex)
+{
+    if (!pNode)
+        return;
+    if (pNode->type == XML_ELEMENT_NODE)
+    {
+        const std::string aName = NodeName(pNode);
+        if (aName == "section" || aName == "paragraph" || aName == "variable")
+        {
+            const std::string aId = GetAttr(pNode, "id");
+            if (!aId.empty())
+            {
+                const std::string aKey = aName + "#" + aId;
+                if (!rIndex.count(aKey))
+                    rIndex[aKey] = pNode;
+            }
+        }
+    }
+    for (xmlNode* pChild = pNode->children; pChild; pChild = pChild->next)
+        IndexAnchorNodes(pChild, rIndex);
+}
+
+xmlNode* FindAnchoredNode(LoData& rData, const std::string& rKey, const std::string& rAnchor,
+                          bool bBlockOrder)
+{
+    xmlDoc* pDoc = GetCachedDoc(rData, rKey);
+    if (!pDoc)
+        return nullptr;
+    auto& rIndex = rData.aAnchorIndex[rKey];
+    if (!rData.aIndexBuilt.count(rKey))
+    {
+        rData.aIndexBuilt.insert(rKey);
+        IndexAnchorNodes(xmlDocGetRootElement(pDoc), rIndex);
+    }
+    const char* const pBlockOrder[] = { "section", "paragraph", "variable" };
+    const char* const pInlineOrder[] = { "variable", "paragraph", "section" };
+    const char* const* ppOrder = bBlockOrder ? pBlockOrder : pInlineOrder;
+    for (int i = 0; i < 3; ++i)
+    {
+        const std::string aSearch = std::string(ppOrder[i]) + "#" + rAnchor;
+        auto it = rIndex.find(aSearch);
+        if (it != rIndex.end())
+            return it->second;
+    }
+    return nullptr;
 }
 
 struct InlineEmitter
@@ -1215,6 +1282,21 @@ void ProcessInlineNode(xmlNode* pNode, InlineEmitter& rOut, const CharState& rSt
         OUString aTarget;
         bool bExternal = false;
         ResolveHref(*rCtx.pData, rCtx.aDocKey, aHref, aTargetKey, aAnchor, aTarget, bExternal);
+        if (!aTargetKey.empty() && !aAnchor.empty() && rCtx.aActiveEmbeds.size() < 16)
+        {
+            const std::string aGuard = aTargetKey + "#" + aAnchor;
+            if (!rCtx.aActiveEmbeds.count(aGuard))
+            {
+                if (xmlNode* pTarget = FindAnchoredNode(*rCtx.pData, aTargetKey, aAnchor, false))
+                {
+                    ConvertContext aTargetCtx = rCtx;
+                    aTargetCtx.aDocKey = aTargetKey;
+                    aTargetCtx.aActiveEmbeds.insert(aGuard);
+                    ProcessInlineNode(pTarget, rOut, rState, aTargetCtx);
+                    return;
+                }
+            }
+        }
         if (aTarget.isEmpty())
             return;
         OUString aLabel = EmbedLabel(*rCtx.pData, aTargetKey, aAnchor, aHref);
@@ -1299,6 +1381,7 @@ struct BlockContext
 {
     ListKind eList = ListKind::None;
     int nLevel = 0;
+    int nEmbedDepth = 0;
     bool bForceQuote = false;
 };
 
@@ -1314,13 +1397,20 @@ bool IsBlockElementName(const std::string& rName)
            || rName == "image" || rName == "switch" || rName == "case" || rName == "default";
 }
 
-ParagraphStyle HeadingStyle(const std::string& rTag)
+ParagraphStyle HeadingStyleForLevel(int nLevel, int nEmbedDepth)
 {
-    if (rTag == "h1")
+    const int nEffective = std::clamp(nLevel + (nEmbedDepth > 0 ? 1 : 0), 1, 3);
+    if (nEffective <= 1)
         return ParagraphStyle::Heading1;
-    if (rTag == "h2")
+    if (nEffective == 2)
         return ParagraphStyle::Heading2;
     return ParagraphStyle::Heading3;
+}
+
+ParagraphStyle HeadingStyle(const std::string& rTag, int nEmbedDepth)
+{
+    const int nLevel = rTag == "h1" ? 1 : rTag == "h2" ? 2 : 3;
+    return HeadingStyleForLevel(nLevel, nEmbedDepth);
 }
 
 void ProcessBlockChildren(xmlNode* pNode, const BlockContext& rCtx, ConvertContext& rC,
@@ -1424,6 +1514,43 @@ void ProcessListItem(xmlNode* pNode, const BlockContext& rCtx, ConvertContext& r
     flushPending();
 }
 
+bool TryExpandBlockEmbed(const std::string& rTargetKey, const std::string& rAnchor,
+                         const BlockContext& rCtx, ConvertContext& rC,
+                         std::vector<GuideBlock>& rOut)
+{
+    if (rTargetKey.empty() || rAnchor.empty() || rC.aActiveEmbeds.size() >= 16)
+        return false;
+    const std::string aGuard = rTargetKey + "#" + rAnchor;
+    if (rC.aActiveEmbeds.count(aGuard))
+        return false;
+    xmlNode* pTarget = FindAnchoredNode(*rC.pData, rTargetKey, rAnchor, true);
+    if (!pTarget)
+        return false;
+    ConvertContext aTargetCtx = rC;
+    aTargetCtx.aDocKey = rTargetKey;
+    aTargetCtx.aActiveEmbeds.insert(aGuard);
+    BlockContext aEmbeddedCtx = rCtx;
+    aEmbeddedCtx.nEmbedDepth = rCtx.nEmbedDepth + 1;
+    const std::string aName = NodeName(pTarget);
+    if (aName == "variable")
+    {
+        InlineEmitter aEmitter;
+        ProcessInlineNode(pTarget, aEmitter,
+                          nat::content::DefaultCharState(OUString(), ParagraphStyle::Normal),
+                          aTargetCtx);
+        EmitBlock(aTargetCtx, rOut, ParagraphStyle::Normal, rCtx.eList, rCtx.nLevel, aEmitter,
+                  std::string());
+        return true;
+    }
+    if (aName == "section" || aName == "paragraph" || aName == "description" || aName == "note"
+        || aName == "tip" || aName == "warning" || aName == "table" || aName == "list")
+    {
+        ProcessBlockNode(pTarget, aEmbeddedCtx, aTargetCtx, rOut);
+        return true;
+    }
+    return false;
+}
+
 void ProcessBlockNode(xmlNode* pNode, const BlockContext& rCtx, ConvertContext& rC,
                       std::vector<GuideBlock>& rOut)
 {
@@ -1469,7 +1596,7 @@ void ProcessBlockNode(xmlNode* pNode, const BlockContext& rCtx, ConvertContext& 
     if (aName == "h1" || aName == "h2" || aName == "h3" || aName == "h4" || aName == "h5"
         || aName == "h6")
     {
-        const ParagraphStyle eStyle = HeadingStyle(aName);
+        const ParagraphStyle eStyle = HeadingStyle(aName, rCtx.nEmbedDepth);
         InlineEmitter aEmitter;
         ProcessInlineChildren(pNode, aEmitter,
                               nat::content::DefaultCharState(OUString(), eStyle), rC);
@@ -1488,10 +1615,8 @@ void ProcessBlockNode(xmlNode* pNode, const BlockContext& rCtx, ConvertContext& 
             const std::string aRole = GetAttr(pNode, "role");
             if (aRole == "heading")
             {
-                const int nLevel = std::atoi(GetAttr(pNode, "level").c_str());
-                eStyle = nLevel <= 1 ? ParagraphStyle::Heading1
-                         : nLevel == 2 ? ParagraphStyle::Heading2
-                                       : ParagraphStyle::Heading3;
+                const int nLevel = std::max(1, std::atoi(GetAttr(pNode, "level").c_str()));
+                eStyle = HeadingStyleForLevel(nLevel, rCtx.nEmbedDepth);
             }
             else if (aRole == "code")
                 eStyle = ParagraphStyle::Code;
@@ -1540,8 +1665,19 @@ void ProcessBlockNode(xmlNode* pNode, const BlockContext& rCtx, ConvertContext& 
     }
     if (aName == "embed" || aName == "embedvar")
     {
+        const std::string aHref = GetAttr(pNode, "href");
+        std::string aTargetKey;
+        std::string aAnchor;
+        OUString aTarget;
+        bool bExternal = false;
+        ResolveHref(*rC.pData, rC.aDocKey, aHref, aTargetKey, aAnchor, aTarget, bExternal);
+        if (!aTargetKey.empty() && TryExpandBlockEmbed(aTargetKey, aAnchor, rCtx, rC, rOut))
+            return;
+        if (aTarget.isEmpty())
+            return;
         InlineEmitter aEmitter;
-        ProcessInlineNode(pNode, aEmitter, CharState(), rC);
+        aEmitter.AddLink(EmbedLabel(*rC.pData, aTargetKey, aAnchor, aHref), aTarget,
+                         nat::content::DefaultCharState(OUString(), ParagraphStyle::Normal));
         EmitBlock(rC, rOut, ParagraphStyle::Normal, rCtx.eList, rCtx.nLevel, aEmitter, aId);
         return;
     }
@@ -1577,10 +1713,19 @@ void ProcessBlockNode(xmlNode* pNode, const BlockContext& rCtx, ConvertContext& 
 std::vector<GuideBlock> ConvertXhpToBlocks(LoData& rData, const LoDoc& rDoc)
 {
     std::vector<GuideBlock> aBlocks;
-    XmlDocPtr pDoc = LoadXml(rDoc.aPath);
-    if (!pDoc)
+    XmlDocPtr pDoc;
+    xmlDoc* pRawDoc = nullptr;
+    auto itCache = rData.aDomCache.find(rDoc.aKey);
+    if (itCache != rData.aDomCache.end())
+        pRawDoc = itCache->second.get();
+    else
+    {
+        pDoc = LoadXml(rDoc.aPath);
+        pRawDoc = pDoc.get();
+    }
+    if (!pRawDoc)
         return aBlocks;
-    xmlNode* pRoot = xmlDocGetRootElement(pDoc.get());
+    xmlNode* pRoot = xmlDocGetRootElement(pRawDoc);
     if (!pRoot)
         return aBlocks;
     xmlNode* pBody = FindChildElement(pRoot, "body");

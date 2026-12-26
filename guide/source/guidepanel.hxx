@@ -197,6 +197,7 @@ private:
     OUString AddAssetData(const OString& rData, const OUString& rSuggestedName);
     void CommitCurrentTopic();
     void ActivateLink(const OUString& rTarget);
+    OUString LinkTooltip(const OUString& rTarget) const;
     void ShowTopic(const OUString& rId);
     void NotifyTopicListChanged();
     void NotifyCurrentTopicChanged();

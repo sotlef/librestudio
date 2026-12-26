@@ -130,6 +130,8 @@ GuidePanel::GuidePanel(vcl::Window* pParent)
                                 });
     m_xEditor->SetLinkActivateHdl([this](const OUString& rTarget)
                                   { ActivateLink(rTarget); });
+    m_xEditor->SetLinkTooltipHdl([this](const OUString& rTarget)
+                                 { return LinkTooltip(rTarget); });
     m_xEditor->SetScrollChangeHdl([this] { UpdateEditorScrollBar(); });
     if (m_xEditorScroll)
         m_xEditorScroll->connect_vadjustment_value_changed(
@@ -169,6 +171,7 @@ void GuidePanel::dispose()
         m_xEditor->SetChangeHdl(nullptr);
         m_xEditor->SetFindKeyHdl(nullptr);
         m_xEditor->SetScrollChangeHdl(nullptr);
+        m_xEditor->SetLinkTooltipHdl(nullptr);
     }
     m_xEditorScroll.reset();
     m_xEditWeld.reset();
@@ -458,7 +461,12 @@ bool GuidePanel::OpenProject(const OUString& rUrl)
     EnsureCache();
     NotifyTopicListChanged();
     if (HasTopics())
-        ShowTopic(m_aUiTopics.front().aId);
+    {
+        OUString aStartId = m_aUiSettings.aStartTopic;
+        if (aStartId.isEmpty() || !FindTopic(aStartId))
+            aStartId = m_aUiTopics.front().aId;
+        ShowTopic(aStartId);
+    }
     else
         NotifyCurrentTopicChanged();
     NotifyChanged();
@@ -909,6 +917,44 @@ void GuidePanel::DeleteTopic()
     }
     MarkModified();
     NotifyChanged();
+}
+
+OUString GuidePanel::LinkTooltip(const OUString& rTarget) const
+{
+    if (rTarget.isEmpty())
+        return OUString();
+    if (rTarget.startsWith(u"topic:"))
+    {
+        if (!m_xProject.is())
+            return rTarget;
+        OUString aRest = rTarget.copy(6);
+        const sal_Int32 nHash = aRest.indexOf(u'#');
+        const OUString aId = nHash >= 0 ? aRest.copy(0, nHash) : aRest;
+        const OUString aAnchor = nHash >= 0 ? aRest.copy(nHash + 1) : OUString();
+        const auto xTopic = m_xProject->getTopic(aId);
+        if (!xTopic.is())
+            return rTarget;
+        OUString aText = u"Topic: "_ustr + xTopic->getTitle();
+        if (!aAnchor.isEmpty())
+            aText += u" — section: "_ustr + aAnchor;
+        return aText;
+    }
+    if (rTarget.startsWith(u"#"))
+    {
+        const OUString aAnchor = rTarget.copy(1);
+        OUString aTitle;
+        if (!m_sCurrentId.isEmpty() && m_xProject.is())
+        {
+            const auto xTopic = m_xProject->getTopic(m_sCurrentId);
+            if (xTopic.is())
+                aTitle = xTopic->getTitle();
+        }
+        OUString aText = aTitle.isEmpty() ? u"Topic"_ustr : u"Topic: "_ustr + aTitle;
+        if (!aAnchor.isEmpty())
+            aText += u" — section: "_ustr + aAnchor;
+        return aText;
+    }
+    return rTarget;
 }
 
 void GuidePanel::ActivateLink(const OUString& rTarget)

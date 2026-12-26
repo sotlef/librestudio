@@ -43,6 +43,10 @@ public:
     {
         m_aLinkActivateHdl = std::move(aHdl);
     }
+    void SetLinkTooltipHdl(std::function<OUString(const OUString&)> aHdl)
+    {
+        m_aLinkTooltipHdl = std::move(aHdl);
+    }
     void SetScrollChangeHdl(std::function<void()> aHdl)
     {
         m_aScrollChangeHdl = std::move(aHdl);
@@ -113,6 +117,7 @@ public:
     bool MouseMove(const MouseEvent& rMEvt) override;
     bool MouseButtonDown(const MouseEvent& rMEvt) override;
     bool MouseButtonUp(const MouseEvent& rMEvt) override;
+    OUString RequestHelp(tools::Rectangle& rHelpArea) override;
 
 protected:
     void EditViewSelectionChange() override;
@@ -143,6 +148,7 @@ private:
     std::function<void(bool)> m_aFindKeyHdl;
     std::function<OString(const OUString&)> m_aAssetProvider;
     std::function<void(const OUString&)> m_aLinkActivateHdl;
+    std::function<OUString(const OUString&)> m_aLinkTooltipHdl;
     std::function<void()> m_aScrollChangeHdl;
 };
 }

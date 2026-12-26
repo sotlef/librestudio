@@ -11,6 +11,7 @@
 #include "guidefields.hxx"
 
 #include <com/sun/star/util/SearchAlgorithms2.hpp>
+#include <editeng/EPaM.hxx>
 #include <editeng/adjustitem.hxx>
 #include <editeng/colritem.hxx>
 #include <editeng/crossedoutitem.hxx>
@@ -1605,6 +1606,47 @@ bool GuideEditView::MouseButtonDown(const MouseEvent& rMEvt)
         }
     }
     return WeldEditView::MouseButtonDown(rMEvt);
+}
+
+OUString GuideEditView::RequestHelp(tools::Rectangle& rHelpArea)
+{
+    EditView* pView = GetEditView();
+    if (!pView)
+        return {};
+    OutputDevice& rDevice = EditViewOutputDevice();
+    const Point aMousePixel = rHelpArea.TopLeft();
+    const Point aPos = rDevice.PixelToLogic(aMousePixel);
+    sal_Int32 nPara = 0;
+    sal_Int32 nPos = 0;
+    const SvxFieldItem* pItem = pView->GetField(aPos, &nPara, &nPos);
+    if (!pItem)
+        return {};
+    const auto* pUrl = dynamic_cast<const SvxURLField*>(pItem->GetField());
+    if (!pUrl)
+        return {};
+    const OUString aUrl = pUrl->GetURL();
+    if (IsAnchorUrl(aUrl) || IsImageUrl(aUrl))
+        return {};
+    OUString aText = m_aLinkTooltipHdl ? m_aLinkTooltipHdl(aUrl) : aUrl;
+    if (aText.isEmpty())
+        return {};
+    const tools::Rectangle aFieldDoc
+        = pView->getEditEngine().GetCharacterBounds(EPaM(nPara, nPos));
+    if (!aFieldDoc.IsEmpty())
+    {
+        const tools::Rectangle aOut = pView->GetOutputArea();
+        const tools::Rectangle aVis = pView->GetVisArea();
+        const Point aViewPos(aFieldDoc.Left() + aOut.Left() - aVis.Left(),
+                             aFieldDoc.Top() + aOut.Top() - aVis.Top());
+        rHelpArea = rDevice.LogicToPixel(tools::Rectangle(aViewPos, aFieldDoc.GetSize()));
+        rHelpArea.expand(1);
+    }
+    else
+        rHelpArea = tools::Rectangle(Point(aMousePixel.X() - 1, aMousePixel.Y() - 1), Size(3, 3));
+    if (rHelpArea.Left() >= aMousePixel.X() || rHelpArea.Top() >= aMousePixel.Y()
+        || rHelpArea.Right() <= aMousePixel.X() || rHelpArea.Bottom() <= aMousePixel.Y())
+        rHelpArea = tools::Rectangle(Point(aMousePixel.X() - 1, aMousePixel.Y() - 1), Size(3, 3));
+    return aText;
 }
 
 bool GuideEditView::MouseButtonUp(const MouseEvent& rMEvt)
