@@ -22,6 +22,8 @@ add_executable(guide
     "${CMAKE_SOURCE_DIR}/guide/source/guidedialogs.cxx"
     "${CMAKE_SOURCE_DIR}/guide/source/guideproject.cxx"
     "${CMAKE_SOURCE_DIR}/guide/source/guideexport.cxx"
+    "${CMAKE_SOURCE_DIR}/guide/source/guidetemplate.cxx"
+    "${CMAKE_SOURCE_DIR}/guide/source/guideimport.cxx"
     "${CMAKE_SOURCE_DIR}/guide/source/guidezip.cxx"
     "${CMAKE_SOURCE_DIR}/guide/source/guidefields.cxx"
     "${CMAKE_SOURCE_DIR}/guide/source/guidemarkdown.cxx"
@@ -83,7 +85,9 @@ set(GUIDE_UI_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/topicpropertiesdialog.ui"
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/projectsettingsdialog.ui"
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/quickopendialog.ui"
-    "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/exportdialog.ui")
+    "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/exportdialog.ui"
+    "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/topictemplatedialog.ui"
+    "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/importdialog.ui")
 
 install(FILES ${GUIDE_UICONFIG_MENUBAR_FILES} DESTINATION share/config/soffice.cfg/modules/Guide/menubar)
 install(FILES ${GUIDE_UICONFIG_TOOLBAR_FILES} DESTINATION share/config/soffice.cfg/modules/Guide/toolbar)

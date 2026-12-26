@@ -10,6 +10,7 @@
 #include "guideexport.hxx"
 
 #include "guidezip.hxx"
+#include "guidetemplate.hxx"
 
 #include <com/sun/star/beans/PropertyState.hpp>
 #include <com/sun/star/beans/PropertyValue.hpp>
@@ -1063,8 +1064,9 @@ OUString BuildDocumentHtml(const ExportContext& rContext, bool bToc)
     return aHtml;
 }
 
-bool LoadHtmlWithWriter(const OUString& rHtmlUrl, const OUString& rTitle, const OUString& rAuthor,
-                        uno::Reference<lang::XComponent>& rDoc, OUString& rError)
+bool LoadDocumentWithWriter(const OUString& rUrl, const OUString& rLoadFilter,
+                            const OUString& rTitle, const OUString& rAuthor,
+                            uno::Reference<lang::XComponent>& rDoc, OUString& rError)
 {
     try
     {
@@ -1076,13 +1078,28 @@ bool LoadHtmlWithWriter(const OUString& rHtmlUrl, const OUString& rTitle, const 
             rError = u"Cannot start the document converter"_ustr;
             return false;
         }
-        const OUString aFilter = u"HTML (StarWriter)"_ustr;
-        const auto aLoadArgs
-            = MakeArgs({ { "Hidden", uno::Any(true) },
-                         { "MacroExecutionMode", uno::Any(sal_Int32(0)) },
-                         { "FilterName", uno::Any(aFilter) } });
+        std::vector<beans::PropertyValue> aArgs;
+        {
+            beans::PropertyValue aProp;
+            aProp.Name = "Hidden";
+            aProp.Handle = 0;
+            aProp.Value <<= true;
+            aProp.State = beans::PropertyState_DIRECT_VALUE;
+            aArgs.push_back(aProp);
+            aProp.Name = "MacroExecutionMode";
+            aProp.Value <<= sal_Int32(0);
+            aArgs.push_back(aProp);
+            if (!rLoadFilter.isEmpty())
+            {
+                aProp.Name = "FilterName";
+                aProp.Value <<= rLoadFilter;
+                aArgs.push_back(aProp);
+            }
+        }
+        const uno::Sequence<beans::PropertyValue> aLoadArgs(aArgs.data(),
+                                                            static_cast<sal_Int32>(aArgs.size()));
         rDoc = uno::Reference<lang::XComponent>(
-            xDesktop->loadComponentFromURL(rHtmlUrl, u"_blank"_ustr, 0, aLoadArgs),
+            xDesktop->loadComponentFromURL(rUrl, u"_blank"_ustr, 0, aLoadArgs),
             uno::UNO_QUERY);
         if (!rDoc.is())
         {
@@ -1110,10 +1127,17 @@ bool LoadHtmlWithWriter(const OUString& rHtmlUrl, const OUString& rTitle, const 
     }
     catch (const uno::Exception& rException)
     {
-        SAL_WARN("guide", "Writer HTML import failed: " << rException.Message);
+        SAL_WARN("guide", "Writer document import failed: " << rException.Message);
         rError = u"Cannot load the Writer document"_ustr;
         return false;
     }
+}
+
+bool LoadHtmlWithWriter(const OUString& rHtmlUrl, const OUString& rTitle, const OUString& rAuthor,
+                        uno::Reference<lang::XComponent>& rDoc, OUString& rError)
+{
+    return LoadDocumentWithWriter(rHtmlUrl, u"HTML (StarWriter)"_ustr, rTitle, rAuthor, rDoc,
+                                  rError);
 }
 
 bool StoreWithWriter(const ExportContext& rContext, const OUString& rHtmlUrl,
@@ -1451,7 +1475,8 @@ bool ExportMarkdownFile(const ExportContext& rContext, const OUString& rFileUrl,
 
     for (const GuideTopic* pTopic : rContext.rOrder)
     {
-        OUString aBody = RewriteMarkdownTopicLinks(pTopic->aContent);
+        OUString aBody = RewriteMarkdownTopicLinks(
+            ExpandTemplateText(pTopic->aContent, rProject, *pTopic));
         aBody = StripMatchingTitle(aBody, pTopic->aTitle);
         aBody = ShiftMarkdownHeadings(aBody, 2).trim();
         aMd += u"\n<a id=\""_ustr + topicAnchor(pTopic->aId) + u"\"></a>\n\n"_ustr;
@@ -1767,6 +1792,45 @@ bool ExportQtHelpFile(const ExportContext& rContext, const OUString& rFileUrl, O
         return false;
     }
     return true;
+}
+
+bool ConvertWithWriter(const OUString& rInUrl, const OUString& rOutUrl,
+                       const OUString& rStoreFilter, OUString& rError)
+{
+    uno::Reference<lang::XComponent> xDoc;
+    if (!LoadDocumentWithWriter(rInUrl, OUString(), OUString(), OUString(), xDoc, rError))
+        return false;
+    try
+    {
+        const sal_Int32 nSlash = rOutUrl.lastIndexOf('/');
+        if (nSlash > 0)
+            osl::Directory::createPath(rOutUrl.copy(0, nSlash));
+        uno::Reference<frame::XStorable> xStorable(xDoc, uno::UNO_QUERY);
+        if (!xStorable.is())
+        {
+            xDoc->dispose();
+            rError = u"Cannot store the document"_ustr;
+            return false;
+        }
+        const auto aStoreArgs = MakeArgs({ { "FilterName", uno::Any(rStoreFilter) },
+                                           { "Overwrite", uno::Any(true) } });
+        xStorable->storeToURL(rOutUrl, aStoreArgs);
+        xDoc->dispose();
+        return true;
+    }
+    catch (const uno::Exception& rException)
+    {
+        SAL_WARN("guide", "Writer document conversion failed: " << rException.Message);
+        try
+        {
+            xDoc->dispose();
+        }
+        catch (const uno::Exception&)
+        {
+        }
+        rError = u"Cannot store the document"_ustr;
+        return false;
+    }
 }
 
 bool PrintDocument(const ExportContext& rContext, OUString& rError)

@@ -604,6 +604,12 @@ void Shell::Execute(SfxRequest& rReq)
         case SID_GUIDE_PROJECTSETTINGS:
             RunProjectSettingsDialog(GetViewFrame().GetFrameWeld(), *mxPanel);
             break;
+        case SID_GUIDE_IMPORT:
+            RunImportDialog(GetViewFrame().GetFrameWeld(), *mxPanel);
+            break;
+        case SID_GUIDE_NEWFROMTEMPLATE:
+            RunNewTopicTemplateDialog(GetViewFrame().GetFrameWeld(), *mxPanel);
+            break;
         case SID_GUIDE_QUICKOPEN:
             RunQuickOpenDialog(GetViewFrame().GetFrameWeld(), *mxPanel);
             break;

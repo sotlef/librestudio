@@ -12,6 +12,7 @@
 
 #include <osl/detail/file.h>
 #include <osl/file.hxx>
+#include <rtl/bootstrap.hxx>
 #include <rtl/strbuf.hxx>
 #include <rtl/uri.hxx>
 #include <rtl/ustrbuf.hxx>
@@ -23,6 +24,7 @@
 #include <algorithm>
 #include <set>
 #include <cstring>
+#include <ctime>
 #include <sstream>
 
 namespace guide
@@ -500,6 +502,138 @@ OUString ReplaceTopicLinks(const OUString& rText, const OUString& rOldId, const 
 }
 }
 
+namespace
+{
+bool CopyProjectTree(const OUString& rSrc, const OUString& rDst)
+{
+    if (osl::Directory::createPath(rDst) != osl::FileBase::E_None)
+        return false;
+    osl::Directory aDir(rSrc);
+    if (aDir.open() != osl::FileBase::E_None)
+        return false;
+    bool bOk = true;
+    osl::DirectoryItem aItem;
+    while (aDir.getNextItem(aItem) == osl::FileBase::E_None)
+    {
+        osl::FileStatus aStatus(osl_FileStatus_Mask_FileName | osl_FileStatus_Mask_FileURL
+                                | osl_FileStatus_Mask_Type);
+        if (aItem.getFileStatus(aStatus) != osl::FileBase::E_None)
+            continue;
+        const OUString aChildSrc = aStatus.getFileURL();
+        const OUString aChildDst = rDst + u"/"_ustr + aStatus.getFileName();
+        if (aStatus.getFileType() == osl::FileStatus::Directory)
+        {
+            if (!CopyProjectTree(aChildSrc, aChildDst))
+                bOk = false;
+        }
+        else
+        {
+            OString aBytes;
+            if (!ReadFile(aChildSrc, aBytes) || !WriteFile(aChildDst, aBytes))
+                bOk = false;
+        }
+    }
+    aDir.close();
+    return bOk;
+}
+
+void BackupProjectBeforeSave(const OUString& rUrl)
+{
+    if (rUrl.isEmpty() || !PathExists(rUrl))
+        return;
+    GuideProject aProbe;
+    OUString aProbeError;
+    if (!aProbe.Load(rUrl, aProbeError))
+        return;
+    OUString aProfile;
+    if (!rtl::Bootstrap::get(u"UserInstallation"_ustr, aProfile) || aProfile.isEmpty())
+        return;
+    while (aProfile.getLength() > 1 && aProfile.endsWith(u"/"_ustr))
+        aProfile = aProfile.copy(0, aProfile.getLength() - 1);
+    const OUString aBackupDir = aProfile + u"/guide/backups"_ustr;
+    if (!PathExists(aBackupDir)
+        && osl::Directory::createPath(aBackupDir) != osl::FileBase::E_None)
+        return;
+    OUString aBase = rUrl;
+    while (aBase.getLength() > 1 && aBase.endsWith(u"/"_ustr))
+        aBase = aBase.copy(0, aBase.getLength() - 1);
+    const sal_Int32 nSlash = aBase.lastIndexOf(u'/');
+    if (nSlash >= 0)
+        aBase = aBase.copy(nSlash + 1);
+    aBase = rtl::Uri::decode(aBase, rtl_UriDecodeWithCharset, RTL_TEXTENCODING_UTF8);
+    OUStringBuffer aNameBuf;
+    for (sal_Int32 i = 0; i < aBase.getLength(); ++i)
+    {
+        const sal_Unicode c = aBase[i];
+        if ((c >= u'a' && c <= u'z') || (c >= u'A' && c <= u'Z') || (c >= u'0' && c <= u'9')
+            || c == u'-' || c == u'_' || c == u'.')
+            aNameBuf.append(c);
+        else
+            aNameBuf.append(u'_');
+    }
+    OUString aName = aNameBuf.makeStringAndClear();
+    if (aName.isEmpty())
+        aName = u"project"_ustr;
+    const std::time_t nNow = std::time(nullptr);
+    std::tm aTm{};
+#ifdef _WIN32
+    localtime_s(&aTm, &nNow);
+#else
+    localtime_r(&nNow, &aTm);
+#endif
+    char aTimeBuf[32];
+    std::strftime(aTimeBuf, sizeof(aTimeBuf), "%Y%m%d-%H%M%S", &aTm);
+    const OUString aStamp = OUString::createFromAscii(aTimeBuf);
+    OUString aBackupUrl;
+    for (sal_Int32 nCounter = 1; nCounter < 1000; ++nCounter)
+    {
+        OUString aFileName = aName + u"-"_ustr + aStamp;
+        if (nCounter > 1)
+            aFileName += u"-"_ustr + OUString::number(nCounter);
+        aFileName += u".lsguide"_ustr;
+        const OUString aCandidate = aBackupDir + u"/"_ustr + aFileName;
+        if (!PathExists(aCandidate))
+        {
+            aBackupUrl = aCandidate;
+            break;
+        }
+    }
+    if (aBackupUrl.isEmpty())
+        return;
+    if (aProbe.IsFolderUrl(rUrl))
+        CopyProjectTree(rUrl, aBackupUrl);
+    else
+    {
+        OString aBytes;
+        if (ReadFile(rUrl, aBytes))
+            WriteFile(aBackupUrl, aBytes);
+    }
+    std::vector<OUString> aExisting;
+    osl::Directory aDir(aBackupDir);
+    if (aDir.open() == osl::FileBase::E_None)
+    {
+        osl::DirectoryItem aItem;
+        while (aDir.getNextItem(aItem) == osl::FileBase::E_None)
+        {
+            osl::FileStatus aStatus(osl_FileStatus_Mask_FileName | osl_FileStatus_Mask_FileURL);
+            if (aItem.getFileStatus(aStatus) != osl::FileBase::E_None)
+                continue;
+            const OUString aFileName = aStatus.getFileName();
+            const OUString aPrefix = aName + u"-"_ustr;
+            if (aFileName.startsWith(aPrefix) && aFileName.endsWith(u".lsguide"_ustr))
+                aExisting.push_back(aFileName);
+        }
+        aDir.close();
+    }
+    std::sort(aExisting.begin(), aExisting.end());
+    while (aExisting.size() > 5)
+    {
+        RemoveRecursive(aBackupDir + u"/"_ustr + aExisting.front());
+        aExisting.erase(aExisting.begin());
+    }
+}
+}
+
 GuideProject::GuideProject() { Reset(); }
 
 void GuideProject::Reset()
@@ -624,6 +758,7 @@ bool GuideProject::Save(const OUString& rUrl, OUString& rError)
     const OUString aUrl = NormalizeUrl(rUrl);
     try
     {
+        BackupProjectBeforeSave(aUrl);
         const OString aManifest = BuildManifest(maTopics, maSnippets, maSettings);
         if (bFolder)
         {
@@ -799,6 +934,12 @@ const GuideTopic* GuideProject::Find(const OUString& rId) const
         if (rTopic.aId == rId)
             return &rTopic;
     return nullptr;
+}
+
+void GuideProject::ClearTopics()
+{
+    maTopics.clear();
+    mnNextId = 1;
 }
 
 void GuideProject::RemoveWithChildren(const OUString& rId)

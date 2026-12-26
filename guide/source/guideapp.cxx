@@ -8,6 +8,7 @@
  */
 
 #include <cstdio>
+#include <filesystem>
 #include <cstdlib>
 #include <exception>
 #include <stdexcept>
@@ -39,6 +40,7 @@
 #include <officecfg/Office/Common.hxx>
 #include <officecfg/Setup.hxx>
 #include <osl/file.hxx>
+#include <osl/process.h>
 #include <rtl/process.h>
 #include <sal/log.hxx>
 #include <sfx2/app.hxx>
@@ -148,6 +150,227 @@ OUString FirstCommandLineFile()
     return OUString();
 }
 
+using guide::ExportFormat;
+using guide::ExportOptions;
+
+struct BuildCommand
+{
+    bool bBuild = false;
+    bool bHelp = false;
+    OUString aProject;
+    OUString aFormat = u"html"_ustr;
+    OUString aOutput;
+};
+
+void PrintUsage()
+{
+    std::printf(
+        "Usage:\n"
+        "  guide [project.lsguide]\n"
+        "  guide --build <project> [--format <format>] [--output <path>]\n"
+        "\n"
+        "Formats: html, html-single, pdf, odt, docx, epub, markdown, qch\n"
+        "On a machine without a display run --build under xvfb-run.\n");
+}
+
+bool TakeCommandArg(sal_uInt32 nIndex, sal_uInt32 nCount, OUString& rValue)
+{
+    if (nIndex + 1 >= nCount)
+        return false;
+    rtl_uString* pArg = nullptr;
+    if (rtl_getAppCommandArg(nIndex + 1, &pArg) != osl_Process_E_None || !pArg)
+        return false;
+    rValue = OUString(pArg);
+    return true;
+}
+
+bool ParseCommandLine(BuildCommand& rCommand)
+{
+    const sal_uInt32 nCount = rtl_getAppCommandArgCount();
+    for (sal_uInt32 i = 0; i < nCount; ++i)
+    {
+        rtl_uString* pArg = nullptr;
+        if (rtl_getAppCommandArg(i, &pArg) != osl_Process_E_None || !pArg)
+            continue;
+        const OUString aArg(pArg);
+        if (aArg == u"--build" || aArg == u"-b")
+        {
+            rCommand.bBuild = true;
+            if (!TakeCommandArg(i, nCount, rCommand.aProject))
+                return false;
+            ++i;
+        }
+        else if (aArg == u"--format" || aArg == u"-f")
+        {
+            if (!TakeCommandArg(i, nCount, rCommand.aFormat))
+                return false;
+            ++i;
+        }
+        else if (aArg == u"--output" || aArg == u"--out" || aArg == u"-o")
+        {
+            if (!TakeCommandArg(i, nCount, rCommand.aOutput))
+                return false;
+            ++i;
+        }
+        else if (aArg == u"--help" || aArg == u"-h")
+            rCommand.bHelp = true;
+    }
+    return true;
+}
+
+bool ParseExportFormatName(const OUString& rName, ExportFormat& rFormat)
+{
+    const OUString aName = rName.toAsciiLowerCase();
+    if (aName == u"html" || aName == u"html-multi" || aName == u"site")
+        rFormat = ExportFormat::HtmlMulti;
+    else if (aName == u"html-single" || aName == u"single")
+        rFormat = ExportFormat::HtmlSingle;
+    else if (aName == u"pdf")
+        rFormat = ExportFormat::Pdf;
+    else if (aName == u"odt")
+        rFormat = ExportFormat::Odt;
+    else if (aName == u"docx")
+        rFormat = ExportFormat::Docx;
+    else if (aName == u"epub")
+        rFormat = ExportFormat::Epub;
+    else if (aName == u"markdown" || aName == u"md")
+        rFormat = ExportFormat::Markdown;
+    else if (aName == u"qch" || aName == u"qt-help")
+        rFormat = ExportFormat::QtHelp;
+    else
+        return false;
+    return true;
+}
+
+OUString DefaultExportName(ExportFormat eFormat)
+{
+    switch (eFormat)
+    {
+        case ExportFormat::HtmlMulti:
+        case ExportFormat::HtmlSingle:
+            return u"index.html"_ustr;
+        case ExportFormat::Pdf:
+            return u"guide.pdf"_ustr;
+        case ExportFormat::Odt:
+            return u"guide.odt"_ustr;
+        case ExportFormat::Docx:
+            return u"guide.docx"_ustr;
+        case ExportFormat::Epub:
+            return u"guide.epub"_ustr;
+        case ExportFormat::Markdown:
+            return u"guide.md"_ustr;
+        case ExportFormat::QtHelp:
+            return u"guide.qch"_ustr;
+    }
+    return u"guide.out"_ustr;
+}
+
+bool SystemPathToUrl(const OUString& rPath, bool bDirectoryAllowed, ExportFormat eFormat,
+                     OUString& rUrl)
+{
+    if (rPath.startsWith(u"file:"))
+    {
+        rUrl = rPath;
+        return true;
+    }
+    const OString aUtf8 = OUStringToOString(rPath, RTL_TEXTENCODING_UTF8);
+    std::error_code aError;
+    std::filesystem::path aPath(std::string(aUtf8.getStr(), aUtf8.getLength()));
+    if (aPath.is_relative())
+        aPath = std::filesystem::current_path(aError) / aPath;
+    const bool bTrailingSlash = rPath.endsWith(u"/"_ustr);
+    if (bDirectoryAllowed
+        && (bTrailingSlash || (std::filesystem::is_directory(aPath, aError) && !aError)))
+        aPath /= std::filesystem::path(OUStringToOString(DefaultExportName(eFormat),
+                                                         RTL_TEXTENCODING_UTF8)
+                                           .getStr());
+    aPath = aPath.lexically_normal();
+    const std::string aSystemPath = aPath.string();
+    const OUString aFullPath
+        = OStringToOUString(OString(aSystemPath.data(), static_cast<sal_Int32>(aSystemPath.size())),
+                            RTL_TEXTENCODING_UTF8);
+    if (osl::FileBase::getFileURLFromSystemPath(aFullPath, rUrl) != osl::FileBase::E_None)
+    {
+        rUrl = aFullPath;
+        return false;
+    }
+    return true;
+}
+
+int RunHeadlessBuild(const BuildCommand& rCommand)
+{
+    ExportFormat eFormat = ExportFormat::HtmlMulti;
+    if (!ParseExportFormatName(rCommand.aFormat, eFormat))
+    {
+        std::fprintf(stderr, "Unknown format: %s\n",
+                     OUStringToOString(rCommand.aFormat, RTL_TEXTENCODING_UTF8).getStr());
+        return 2;
+    }
+    OUString aProjectUrl;
+    if (!SystemPathToUrl(rCommand.aProject, false, eFormat, aProjectUrl))
+    {
+        std::fprintf(stderr, "Cannot resolve the project path\n");
+        return 2;
+    }
+    OUString aOutputUrl;
+    if (rCommand.aOutput.isEmpty())
+    {
+        const ExportFormat eOutputFormat = eFormat;
+        if (!SystemPathToUrl(DefaultExportName(eOutputFormat), false, eOutputFormat, aOutputUrl))
+        {
+            std::fprintf(stderr, "Cannot resolve the output path\n");
+            return 2;
+        }
+    }
+    else if (!SystemPathToUrl(rCommand.aOutput, true, eFormat, aOutputUrl))
+    {
+        std::fprintf(stderr, "Cannot resolve the output path\n");
+        return 2;
+    }
+    VclPtr<WorkWindow> xWindow = VclPtr<WorkWindow>::Create(
+        nullptr, WB_APP | WB_STDWORK | WB_SIZEABLE | WB_CLOSEABLE | WB_CLIPCHILDREN);
+    VclPtr<guide::GuidePanel> xPanel = VclPtr<guide::GuidePanel>::Create(xWindow.get());
+    OUString aMessage;
+    xPanel->SetMessageHandler([&aMessage](const OUString& rMessage) { aMessage = rMessage; });
+    bool bOk = xPanel->OpenProject(aProjectUrl);
+    OUString aError = bOk ? OUString() : aMessage;
+    if (bOk)
+    {
+        ExportOptions aOptions;
+        aOptions.eFormat = eFormat;
+        aOptions.aIncluded = xPanel->DefaultExportTopics();
+        bOk = xPanel->ExportProject(aOutputUrl, aOptions, aError);
+    }
+    if (!bOk)
+    {
+        if (aError.isEmpty())
+            aError = u"Export failed"_ustr;
+        std::fprintf(stderr, "%s\n",
+                     OUStringToOString(aError, RTL_TEXTENCODING_UTF8).getStr());
+    }
+    xPanel.disposeAndClear();
+    xWindow.disposeAndClear();
+    try
+    {
+        const uno::Reference<frame::XDesktop2> xDesktop(
+            frame::Desktop::create(comphelper::getProcessComponentContext()));
+        if (xDesktop.is())
+            xDesktop->terminate();
+    }
+    catch (const uno::Exception&)
+    {
+    }
+    if (!bOk)
+        return 1;
+    OUString aSystemOutput;
+    if (osl::FileBase::getSystemPathFromFileURL(aOutputUrl, aSystemOutput)
+        != osl::FileBase::E_None)
+        aSystemOutput = aOutputUrl;
+    std::printf("Exported %s\n",
+                OUStringToOString(aSystemOutput, RTL_TEXTENCODING_UTF8).getStr());
+    return 0;
+}
+
 class MainWindowGeometryListener final : public cppu::WeakImplHelper<css::lang::XEventListener>
 {
 public:
@@ -197,6 +420,18 @@ void GuideApplication::Init()
 
 int GuideApplication::Main()
 {
+    BuildCommand aBuildCommand;
+    if (!ParseCommandLine(aBuildCommand))
+    {
+        std::fprintf(stderr, "Invalid command line\n");
+        PrintUsage();
+        return EXIT_FAILURE;
+    }
+    if (aBuildCommand.bHelp)
+    {
+        PrintUsage();
+        return EXIT_SUCCESS;
+    }
     VclPtr<WorkWindow> xMainWindow;
     try
     {
@@ -206,6 +441,16 @@ int GuideApplication::Main()
             officecfg::Office::Common::Misc::ShowTipOfTheDay::set(false, xBatch);
             officecfg::Setup::Product::WhatsNew::set(false, xBatch);
             xBatch->commit();
+        }
+        if (aBuildCommand.bBuild)
+        {
+            if (aBuildCommand.aProject.isEmpty())
+            {
+                std::fprintf(stderr, "Missing project for --build\n");
+                PrintUsage();
+                return EXIT_FAILURE;
+            }
+            return RunHeadlessBuild(aBuildCommand);
         }
 
         guide::DocShell::RegisterInterface();

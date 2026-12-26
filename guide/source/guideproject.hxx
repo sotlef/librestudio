@@ -82,6 +82,7 @@ public:
     GuideTopic* Find(const OUString& rId);
     const GuideTopic* Find(const OUString& rId) const;
     void RemoveWithChildren(const OUString& rId);
+    void ClearTopics();
     OUString NewId();
     bool RenameTopicId(const OUString& rOldId, const OUString& rNewId, OUString& rError);
     bool MoveTopicUp(const OUString& rId);

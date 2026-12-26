@@ -10,6 +10,7 @@
 #include "guidepanel.hxx"
 
 #include "guideeditor.hxx"
+#include "guidetemplate.hxx"
 
 #include <osl/detail/file.h>
 #include <osl/file.hxx>
@@ -65,12 +66,16 @@ GuidePanel::GuidePanel(vcl::Window* pParent)
     if (!m_aProject.Topics().empty())
         ShowTopic(m_aProject.Topics().front().aId);
     UpdateEditorScrollBar();
+    m_aAutosaveTimer.SetInvokeHandler(LINK(this, GuidePanel, AutosaveHdl));
+    m_aAutosaveTimer.SetTimeout(30000);
+    m_aAutosaveTimer.Start();
 }
 
 GuidePanel::~GuidePanel() { disposeOnce(); }
 
 void GuidePanel::dispose()
 {
+    m_aAutosaveTimer.Stop();
     if (m_xEditor)
     {
         m_xEditor->SetChangeHdl(nullptr);
@@ -477,6 +482,84 @@ void GuidePanel::AddTopic(bool bChild)
     FocusEditor();
 }
 
+void GuidePanel::AddTopicFromTemplate(const OUString& rTitle, const OUString& rContent,
+                                      bool bChild)
+{
+    CommitCurrentTopic();
+    GuideTopic aTopic;
+    aTopic.aId = m_aProject.NewId();
+    aTopic.aTitle = rTitle.trim().isEmpty()
+                        ? u"Topic "_ustr + OUString::number(m_aProject.Topics().size() + 1)
+                        : rTitle.trim();
+    aTopic.aParent = bChild ? m_sCurrentId : OUString();
+    aTopic.aContent = rContent;
+    m_aProject.Topics().push_back(std::move(aTopic));
+    const OUString aId = m_aProject.Topics().back().aId;
+    NotifyTopicListChanged();
+    ShowTopic(aId);
+    MarkModified();
+    NotifyChanged();
+    FocusEditor();
+}
+
+OUString GuidePanel::PreviewTemplateText(const OUString& rTitle, const OUString& rContent) const
+{
+    GuideTopic aTopic;
+    aTopic.aId = u"preview"_ustr;
+    aTopic.aTitle = rTitle.trim().isEmpty() ? u"Topic"_ustr : rTitle.trim();
+    return ExpandTemplateText(rContent, m_aProject, aTopic);
+}
+
+bool GuidePanel::ImportTopics(const std::vector<ImportedTopic>& rTopics,
+                              const std::vector<ImportedAsset>& rAssets, bool bReplace,
+                              OUString& rError)
+{
+    if (rTopics.empty())
+    {
+        rError = u"No topics were imported"_ustr;
+        return false;
+    }
+    CommitCurrentTopic();
+    if (bReplace)
+    {
+        m_aProject.ClearTopics();
+        m_sCurrentId.clear();
+    }
+    std::vector<std::pair<OUString, OUString>> aAssetMap;
+    for (const ImportedAsset& rAsset : rAssets)
+    {
+        const OUString aAssetPath = m_aProject.AddAsset(rAsset.aBytes, rAsset.aSource);
+        aAssetMap.emplace_back(rAsset.aSource, aAssetPath);
+    }
+    OUString aFirstId;
+    for (const ImportedTopic& rImported : rTopics)
+    {
+        GuideTopic aTopic;
+        aTopic.aId = m_aProject.NewId();
+        aTopic.aTitle = rImported.aTitle.trim().isEmpty() ? u"Imported"_ustr
+                                                          : rImported.aTitle.trim();
+        aTopic.aContent = rImported.aContent;
+        for (const auto& [rSource, rAssetPath] : aAssetMap)
+        {
+            const OUString aFromLink = u"]("_ustr + rSource + u")"_ustr;
+            const OUString aToLink = u"]("_ustr + rAssetPath + u")"_ustr;
+            aTopic.aContent = aTopic.aContent.replaceAll(aFromLink, aToLink);
+            const OUString aFromSrc = u"src=\""_ustr + rSource + u"\""_ustr;
+            const OUString aToSrc = u"src=\""_ustr + rAssetPath + u"\""_ustr;
+            aTopic.aContent = aTopic.aContent.replaceAll(aFromSrc, aToSrc);
+        }
+        m_aProject.Topics().push_back(std::move(aTopic));
+        if (aFirstId.isEmpty())
+            aFirstId = m_aProject.Topics().back().aId;
+    }
+    NotifyTopicListChanged();
+    if (!aFirstId.isEmpty())
+        ShowTopic(aFirstId);
+    MarkModified();
+    NotifyChanged();
+    return true;
+}
+
 void GuidePanel::RequestRenameTopic()
 {
     if (m_sCurrentId.isEmpty() || !m_xTitle)
@@ -859,7 +942,7 @@ std::map<OUString, OUString>
     m_bSyncing = true;
     for (const GuideTopic* pTopic : rOrder)
     {
-        m_xEditor->LoadMarkdown(pTopic->aContent);
+        m_xEditor->LoadMarkdown(ExpandTemplateText(pTopic->aContent, m_aProject, *pTopic));
         aBodies[pTopic->aId] = m_xEditor->ToHtml(aResolver);
     }
     if (!aSavedId.isEmpty())
@@ -983,6 +1066,14 @@ IMPL_LINK_NOARG(GuidePanel, EditorModifiedHdl, LinkParamNone*, void)
     UpdateEditorScrollBar();
 }
 
+
+IMPL_LINK_NOARG(GuidePanel, AutosaveHdl, Timer*, void)
+{
+    if (m_bSyncing || !m_aProject.IsModified() || m_aProject.Url().isEmpty())
+        return;
+    if (SaveProject(m_aProject.Url()))
+        Say(u"Autosaved"_ustr);
+}
 
 }
 

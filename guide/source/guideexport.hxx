@@ -58,6 +58,8 @@ bool ExportDocumentFile(const ExportContext& rContext, const OUString& rFileUrl,
                         ExportFormat eFormat, OUString& rError);
 bool ExportQtHelpFile(const ExportContext& rContext, const OUString& rFileUrl, OUString& rError);
 bool PrintDocument(const ExportContext& rContext, OUString& rError);
+bool ConvertWithWriter(const OUString& rInUrl, const OUString& rOutUrl, const OUString& rStoreFilter,
+                       OUString& rError);
 }
 
 /* vim:set shiftwidth=4 softtabstop=4 expandtab: */

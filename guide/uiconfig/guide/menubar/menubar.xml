@@ -12,6 +12,7 @@
             <menu:menuitem menu:id=".uno:GuideNewProject"/>
             <menu:menuitem menu:id=".uno:GuideOpenProject"/>
             <menu:menuitem menu:id=".uno:GuideOpenProjectFolder"/>
+            <menu:menuitem menu:id=".uno:GuideImport"/>
             <menu:menuitem menu:id=".uno:GuideSaveProject"/>
             <menu:menuitem menu:id=".uno:GuideSaveProjectAs"/>
             <menu:menuitem menu:id=".uno:GuideSaveProjectAsFolder"/>
@@ -53,6 +54,7 @@
         <menu:menupopup>
             <menu:menuitem menu:id=".uno:GuideNewTopic"/>
             <menu:menuitem menu:id=".uno:GuideNewSubtopic"/>
+            <menu:menuitem menu:id=".uno:GuideNewFromTemplate"/>
             <menu:menuseparator/>
             <menu:menuitem menu:id=".uno:GuideMoveUp"/>
             <menu:menuitem menu:id=".uno:GuideMoveDown"/>

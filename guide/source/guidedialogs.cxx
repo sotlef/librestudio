@@ -10,13 +10,16 @@
 #include "guidedialogs.hxx"
 
 #include "guideeditor.hxx"
+#include "guideimport.hxx"
 #include "guidepanel.hxx"
+#include "guidetemplate.hxx"
 
 #include <com/sun/star/ui/dialogs/ExecutableDialogResults.hpp>
 #include <com/sun/star/ui/dialogs/FilePicker.hpp>
 #include <com/sun/star/ui/dialogs/TemplateDescription.hpp>
 #include <com/sun/star/ui/dialogs/XFilePicker3.hpp>
 #include <comphelper/processfactory.hxx>
+#include <osl/file.hxx>
 #include <rtl/ustrbuf.hxx>
 #include <vcl/ColorDialog.hxx>
 #include <vcl/svapp.hxx>
@@ -1101,6 +1104,169 @@ IMPL_LINK_NOARG(QuickOpenDialog, ActivatedHdl, const weld::TreeIter&, bool)
     return true;
 }
 
+class TopicTemplateDialog
+{
+public:
+    TopicTemplateDialog(weld::Window* pParent, GuidePanel& rPanel)
+        : m_xBuilder(Application::CreateBuilder(pParent, u"guide/ui/topictemplatedialog.ui"_ustr))
+        , m_xDialog(m_xBuilder->weld_dialog(u"NewTopicTemplateDialog"_ustr))
+        , m_xTemplate(m_xBuilder->weld_combo_box(u"template_choice"_ustr))
+        , m_xTitle(m_xBuilder->weld_entry(u"template_title"_ustr))
+        , m_xSubtopic(m_xBuilder->weld_check_button(u"template_subtopic"_ustr))
+        , m_xPreview(m_xBuilder->weld_text_view(u"template_preview"_ustr))
+        , m_rPanel(rPanel)
+        , m_aTemplates(BuiltinTopicTemplates())
+    {
+        for (const TopicTemplate& rTemplate : m_aTemplates)
+            m_xTemplate->append(rTemplate.aId, rTemplate.aName);
+        m_xTemplate->connect_changed(LINK(this, TopicTemplateDialog, TemplateChangedHdl));
+        m_xTitle->connect_changed(LINK(this, TopicTemplateDialog, TitleChangedHdl));
+        m_xTemplate->set_active(0);
+        ApplyTemplate(0, true);
+        m_xTitle->grab_focus();
+        m_xTitle->select_region(0, -1);
+    }
+
+    int Run() { return m_xDialog->run(); }
+
+    const TopicTemplate* SelectedTemplate() const
+    {
+        const OUString aId = m_xTemplate->get_active_id();
+        for (const TopicTemplate& rTemplate : m_aTemplates)
+            if (rTemplate.aId == aId)
+                return &rTemplate;
+        return m_aTemplates.empty() ? nullptr : &m_aTemplates.front();
+    }
+
+    OUString GetTitle() const { return m_xTitle->get_text().trim(); }
+    bool IsSubtopic() const { return m_xSubtopic->get_active(); }
+
+private:
+    void ApplyTemplate(int nIndex, bool bSetTitle)
+    {
+        if (nIndex < 0 || nIndex >= static_cast<int>(m_aTemplates.size()))
+            return;
+        if (bSetTitle)
+        {
+            m_bSyncingTitle = true;
+            m_xTitle->set_text(m_aTemplates[nIndex].aTitle);
+            m_bSyncingTitle = false;
+        }
+        UpdatePreview();
+    }
+
+    void UpdatePreview()
+    {
+        const TopicTemplate* pTemplate = SelectedTemplate();
+        if (!pTemplate)
+        {
+            m_xPreview->set_text(OUString());
+            return;
+        }
+        m_xPreview->set_text(
+            m_rPanel.PreviewTemplateText(m_xTitle->get_text(), pTemplate->aContent));
+    }
+
+    DECL_LINK(TemplateChangedHdl, weld::ComboBox&, void);
+    DECL_LINK(TitleChangedHdl, weld::TextWidget&, void);
+
+    std::unique_ptr<weld::Builder> m_xBuilder;
+    std::unique_ptr<weld::Dialog> m_xDialog;
+    std::unique_ptr<weld::ComboBox> m_xTemplate;
+    std::unique_ptr<weld::Entry> m_xTitle;
+    std::unique_ptr<weld::CheckButton> m_xSubtopic;
+    std::unique_ptr<weld::TextView> m_xPreview;
+    GuidePanel& m_rPanel;
+    std::vector<TopicTemplate> m_aTemplates;
+    bool m_bSyncingTitle = false;
+};
+
+IMPL_LINK_NOARG(TopicTemplateDialog, TemplateChangedHdl, weld::ComboBox&, void)
+{
+    const OUString aId = m_xTemplate->get_active_id();
+    for (size_t i = 0; i < m_aTemplates.size(); ++i)
+    {
+        if (m_aTemplates[i].aId == aId)
+        {
+            ApplyTemplate(static_cast<int>(i), true);
+            break;
+        }
+    }
+}
+
+IMPL_LINK_NOARG(TopicTemplateDialog, TitleChangedHdl, weld::TextWidget&, void)
+{
+    if (!m_bSyncingTitle)
+        UpdatePreview();
+}
+
+class ImportDialog
+{
+public:
+    ImportDialog(weld::Window* pParent)
+        : m_xBuilder(Application::CreateBuilder(pParent, u"guide/ui/importdialog.ui"_ustr))
+        , m_xDialog(m_xBuilder->weld_dialog(u"ImportDialog"_ustr))
+        , m_xFile(m_xBuilder->weld_entry(u"import_file"_ustr))
+        , m_xBrowse(m_xBuilder->weld_button(u"import_browse"_ustr))
+        , m_xLevel(m_xBuilder->weld_combo_box(u"import_level"_ustr))
+        , m_xAction(m_xBuilder->weld_combo_box(u"import_action"_ustr))
+    {
+        m_xFile->set_placeholder_text(u"document.md, document.html or document.docx"_ustr);
+        m_xBrowse->connect_clicked(LINK(this, ImportDialog, BrowseHdl));
+        m_xLevel->append(u"0"_ustr, u"Automatically"_ustr);
+        m_xLevel->append(u"1"_ustr, u"Heading 1 (#)"_ustr);
+        m_xLevel->append(u"2"_ustr, u"Heading 2 (##)"_ustr);
+        m_xLevel->append(u"3"_ustr, u"Heading 3 (###)"_ustr);
+        m_xLevel->set_active(0);
+        m_xAction->append(u"append"_ustr, u"Append to current project"_ustr);
+        m_xAction->append(u"replace"_ustr, u"Replace all topics"_ustr);
+        m_xAction->set_active(0);
+        m_xFile->grab_focus();
+    }
+
+    int Run() { return m_xDialog->run(); }
+    OUString GetFile() const { return m_xFile->get_text().trim(); }
+    int GetSplitLevel() const { return m_xLevel->get_active_id().toInt32(); }
+    bool IsReplace() const { return m_xAction->get_active_id() == u"replace"_ustr; }
+
+private:
+    DECL_LINK(BrowseHdl, weld::Button&, void);
+
+    std::unique_ptr<weld::Builder> m_xBuilder;
+    std::unique_ptr<weld::Dialog> m_xDialog;
+    std::unique_ptr<weld::Entry> m_xFile;
+    std::unique_ptr<weld::Button> m_xBrowse;
+    std::unique_ptr<weld::ComboBox> m_xLevel;
+    std::unique_ptr<weld::ComboBox> m_xAction;
+};
+
+IMPL_LINK_NOARG(ImportDialog, BrowseHdl, weld::Button&, void)
+{
+    try
+    {
+        auto xPicker = com::sun::star::ui::dialogs::FilePicker::createWithMode(
+            comphelper::getProcessComponentContext(),
+            com::sun::star::ui::dialogs::TemplateDescription::FILEOPEN_SIMPLE);
+        xPicker->setTitle(u"Import Document"_ustr);
+        xPicker->appendFilter(u"Supported documents"_ustr,
+                              u"*.md;*.markdown;*.txt;*.html;*.htm;*.xhtml;*.docx;*.odt"_ustr);
+        xPicker->appendFilter(u"Markdown files"_ustr, u"*.md;*.markdown;*.txt"_ustr);
+        xPicker->appendFilter(u"HTML files"_ustr, u"*.html;*.htm;*.xhtml"_ustr);
+        xPicker->appendFilter(u"Word documents"_ustr, u"*.docx"_ustr);
+        xPicker->appendFilter(u"ODF text documents"_ustr, u"*.odt"_ustr);
+        xPicker->appendFilter(u"All files"_ustr, u"*"_ustr);
+        if (xPicker->execute() == com::sun::star::ui::dialogs::ExecutableDialogResults::OK)
+        {
+            const auto aFiles = xPicker->getSelectedFiles();
+            if (aFiles.hasElements())
+                m_xFile->set_text(aFiles[0]);
+        }
+    }
+    catch (const com::sun::star::uno::Exception&)
+    {
+    }
+}
+
 void RunTopicPropertiesDialog(weld::Window* pParent, GuidePanel& rPanel)
 {
     const GuideTopic* pTopic = rPanel.CurrentTopic();
@@ -1155,6 +1321,69 @@ bool RunExportDialog(weld::Window* pParent, GuidePanel& rPanel, ExportOptions& r
     rOptions = aDialog.GetOptions();
     return true;
 }
+void RunNewTopicTemplateDialog(weld::Window* pParent, GuidePanel& rPanel)
+{
+    OUString aTitle;
+    OUString aContent;
+    bool bChild = false;
+    {
+        TopicTemplateDialog aDialog(pParent, rPanel);
+        if (aDialog.Run() != RET_OK)
+            return;
+        aTitle = aDialog.GetTitle();
+        bChild = aDialog.IsSubtopic();
+        if (const TopicTemplate* pTemplate = aDialog.SelectedTemplate())
+        {
+            aContent = pTemplate->aContent;
+            if (aTitle.isEmpty())
+                aTitle = pTemplate->aTitle;
+        }
+    }
+    rPanel.AddTopicFromTemplate(aTitle, aContent, bChild);
+}
+
+void RunImportDialog(weld::Window* pParent, GuidePanel& rPanel)
+{
+    OUString aFile;
+    int nLevel = 0;
+    bool bReplace = false;
+    {
+        ImportDialog aDialog(pParent);
+        if (aDialog.Run() != RET_OK)
+            return;
+        aFile = aDialog.GetFile();
+        nLevel = aDialog.GetSplitLevel();
+        bReplace = aDialog.IsReplace();
+    }
+    if (aFile.isEmpty())
+    {
+        rPanel.ShowMessage(u"Choose a file to import"_ustr);
+        return;
+    }
+    OUString aUrl = aFile;
+    if (!aUrl.startsWith(u"file:"))
+    {
+        OUString aConverted;
+        if (osl::FileBase::getFileURLFromSystemPath(aUrl, aConverted) == osl::FileBase::E_None)
+            aUrl = aConverted;
+    }
+    std::vector<ImportedTopic> aTopics;
+    std::vector<ImportedAsset> aAssets;
+    OUString aError;
+    if (!ImportTopicsFromFile(aUrl, nLevel, aTopics, aAssets, aError))
+    {
+        rPanel.ShowMessage(aError);
+        return;
+    }
+    if (!rPanel.ImportTopics(aTopics, aAssets, bReplace, aError))
+    {
+        rPanel.ShowMessage(aError);
+        return;
+    }
+    rPanel.ShowMessage(u"Imported topics: "_ustr + OUString::number(aTopics.size()));
+    rPanel.FocusEditor();
+}
+
 }
 
 /* vim:set shiftwidth=4 softtabstop=4 expandtab: */

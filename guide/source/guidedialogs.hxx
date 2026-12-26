@@ -29,6 +29,8 @@ void RunAnchorDialog(weld::Window* pParent, GuidePanel& rPanel);
 void RunTopicPropertiesDialog(weld::Window* pParent, GuidePanel& rPanel);
 void RunProjectSettingsDialog(weld::Window* pParent, GuidePanel& rPanel);
 void RunQuickOpenDialog(weld::Window* pParent, GuidePanel& rPanel);
+void RunNewTopicTemplateDialog(weld::Window* pParent, GuidePanel& rPanel);
+void RunImportDialog(weld::Window* pParent, GuidePanel& rPanel);
 bool RunExportDialog(weld::Window* pParent, GuidePanel& rPanel, ExportOptions& rOptions);
 }
 

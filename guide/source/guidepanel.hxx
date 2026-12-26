@@ -10,8 +10,10 @@
 #pragma once
 
 #include "guideexport.hxx"
+#include "guideimport.hxx"
 
 #include <vcl/InterimItemWindow.hxx>
+#include <vcl/timer.hxx>
 #include <vcl/weld/Builder.hxx>
 #include <vcl/weld/Entry.hxx>
 #include <functional>
@@ -98,6 +100,10 @@ public:
     }
 
     void AddTopic(bool bChild);
+    void AddTopicFromTemplate(const OUString& rTitle, const OUString& rContent, bool bChild);
+    OUString PreviewTemplateText(const OUString& rTitle, const OUString& rContent) const;
+    bool ImportTopics(const std::vector<ImportedTopic>& rTopics,
+                      const std::vector<ImportedAsset>& rAssets, bool bReplace, OUString& rError);
     void RequestRenameTopic();
     void DeleteTopic();
     bool MoveTopicUp();
@@ -153,6 +159,7 @@ private:
     DECL_LINK(TitleChangedHdl, weld::TextWidget&, void);
     DECL_LINK(EditorModifiedHdl, LinkParamNone*, void);
     DECL_LINK(EditorScrollHdl, weld::ScrolledWindow&, void);
+    DECL_LINK(AutosaveHdl, Timer*, void);
 
     void CommitCurrentTopic();
     std::map<OUString, OUString>
@@ -184,6 +191,7 @@ private:
     std::function<void(const OUString&)> m_aExternalLinkHdl;
     FindDialogState m_aFindState;
     bool m_bSyncingScroll = false;
+    Timer m_aAutosaveTimer{ "guide::GuidePanel::Autosave" };
 };
 }
 
