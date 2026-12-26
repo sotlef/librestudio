@@ -481,21 +481,34 @@ OUString ResolveTopicHref(const OUString& rUrl, ExportFormat eFormat)
     }
 }
 
-OUString EffectiveParent(const GuideProject& rProject, const std::set<OUString>& rIncluded,
-                         const GuideTopic& rTopic)
+using TopicChildren = std::map<OUString, std::vector<const GuideTopic*>>;
+
+TopicChildren BuildTopicChildren(const ExportContext& rContext)
 {
-    OUString aParent = rTopic.aParent;
-    std::set<OUString> aSeen;
-    while (!aParent.isEmpty() && aSeen.insert(aParent).second)
+    TopicChildren aChildren;
+    std::map<OUString, const GuideTopic*> aById;
+    for (const GuideTopic* pTopic : rContext.rOrder)
+        aById[pTopic->aId] = pTopic;
+    for (const GuideTopic* pTopic : rContext.rOrder)
     {
-        if (rIncluded.count(aParent))
-            return aParent;
-        const GuideTopic* pParent = rProject.Find(aParent);
-        if (!pParent)
-            break;
-        aParent = pParent->aParent;
+        OUString aParent = pTopic->aParent;
+        OUString aEffective;
+        std::set<OUString> aSeen;
+        while (!aParent.isEmpty() && aSeen.insert(aParent).second)
+        {
+            if (rContext.rIncluded.count(aParent))
+            {
+                aEffective = aParent;
+                break;
+            }
+            auto it = aById.find(aParent);
+            if (it == aById.end())
+                break;
+            aParent = it->second->aParent;
+        }
+        aChildren[aEffective].push_back(pTopic);
     }
-    return OUString();
+    return aChildren;
 }
 
 using KeywordIndex
@@ -818,14 +831,16 @@ void WriteProjectAssets(const ExportContext& rContext, const OUString& rDir, boo
 OUString BuildHtmlToc(const ExportContext& rContext,
                       const std::function<OUString(const OUString&)>& rHref)
 {
+    const TopicChildren aChildren = BuildTopicChildren(rContext);
     std::function<void(const OUString&, OUString&)> tocLevel
         = [&](const OUString& rParent, OUString& rOut)
     {
+        auto it = aChildren.find(rParent);
+        if (it == aChildren.end())
+            return;
         OUString aItems;
-        for (const GuideTopic* pTopic : rContext.rOrder)
+        for (const GuideTopic* pTopic : it->second)
         {
-            if (EffectiveParent(rContext.rProject, rContext.rIncluded, *pTopic) != rParent)
-                continue;
             aItems += u"<li><a href=\""_ustr + rHref(pTopic->aId) + u"\">"_ustr
                       + EscapeHtmlText(pTopic->aTitle) + u"</a>"_ustr;
             tocLevel(pTopic->aId, aItems);
@@ -1438,8 +1453,8 @@ bool ExportMarkdownFile(const ExportContext& rContext, const OUString& rFileUrl,
     { return u"topic-"_ustr + SafeFileName(rId); };
     auto topicHref = [&](const OUString& rId) -> OUString { return u"#"_ustr + topicAnchor(rId); };
 
-    OUString aMd;
-    aMd += u"# "_ustr + rProject.ProjectTitle() + u"\n\n"_ustr;
+    OUStringBuffer aMd;
+    aMd.append(u"# "_ustr + rProject.ProjectTitle() + u"\n\n"_ustr);
     OUString aMeta;
     if (!rSettings.aAuthor.isEmpty())
         aMeta += rSettings.aAuthor;
@@ -1450,15 +1465,17 @@ bool ExportMarkdownFile(const ExportContext& rContext, const OUString& rFileUrl,
         aMeta += u"v"_ustr + rSettings.aVersion;
     }
     if (!aMeta.isEmpty())
-        aMd += u"_"_ustr + aMeta + u"_\n\n"_ustr;
+        aMd.append(u"_"_ustr + aMeta + u"_\n\n"_ustr);
 
+    const TopicChildren aChildren = BuildTopicChildren(rContext);
     std::function<void(const OUString&, int, OUString&)> tocItems
         = [&](const OUString& rParent, int nDepth, OUString& rOut)
     {
-        for (const GuideTopic* pTopic : rContext.rOrder)
+        auto itChildren = aChildren.find(rParent);
+        if (itChildren == aChildren.end())
+            return;
+        for (const GuideTopic* pTopic : itChildren->second)
         {
-            if (EffectiveParent(rProject, rContext.rIncluded, *pTopic) != rParent)
-                continue;
             for (int i = 0; i < nDepth; ++i)
                 rOut += u"  "_ustr;
             rOut += u"- ["_ustr + pTopic->aTitle + u"]("_ustr + topicHref(pTopic->aId) + u")\n"_ustr;
@@ -1467,10 +1484,10 @@ bool ExportMarkdownFile(const ExportContext& rContext, const OUString& rFileUrl,
     };
     if (rContext.rOrder.size() > 1)
     {
-        aMd += u"## Contents\n\n"_ustr;
+        aMd.append(u"## Contents\n\n"_ustr);
         OUString aToc;
         tocItems(OUString(), 0, aToc);
-        aMd += aToc + u"\n"_ustr;
+        aMd.append(aToc + u"\n"_ustr);
     }
 
     for (const GuideTopic* pTopic : rContext.rOrder)
@@ -1479,30 +1496,30 @@ bool ExportMarkdownFile(const ExportContext& rContext, const OUString& rFileUrl,
             ExpandTemplateText(pTopic->aContent, rProject, *pTopic));
         aBody = StripMatchingTitle(aBody, pTopic->aTitle);
         aBody = ShiftMarkdownHeadings(aBody, 2).trim();
-        aMd += u"\n<a id=\""_ustr + topicAnchor(pTopic->aId) + u"\"></a>\n\n"_ustr;
-        aMd += u"## "_ustr + pTopic->aTitle + u"\n\n"_ustr;
+        aMd.append(u"\n<a id=\""_ustr + topicAnchor(pTopic->aId) + u"\"></a>\n\n"_ustr);
+        aMd.append(u"## "_ustr + pTopic->aTitle + u"\n\n"_ustr);
         if (!aBody.isEmpty())
-            aMd += aBody + u"\n"_ustr;
+            aMd.append(aBody + u"\n"_ustr);
     }
 
     const KeywordIndex aIndex = BuildKeywordIndex(rContext);
     if (!aIndex.empty())
     {
-        aMd += u"\n## Subject Index\n\n"_ustr;
+        aMd.append(u"\n## Subject Index\n\n"_ustr);
         for (const auto& rItem : aIndex)
         {
             const auto& rEntry = rItem.second;
-            aMd += u"- **"_ustr + rEntry.first + u"**: "_ustr;
+            aMd.append(u"- **"_ustr + rEntry.first + u"**: "_ustr);
             bool bFirst = true;
             for (const GuideTopic* pTopic : rEntry.second)
             {
                 if (!bFirst)
-                    aMd += u", "_ustr;
+                    aMd.append(u", "_ustr);
                 bFirst = false;
-                aMd += u"["_ustr + pTopic->aTitle + u"]("_ustr + topicHref(pTopic->aId)
-                       + u")"_ustr;
+                aMd.append(u"["_ustr + pTopic->aTitle + u"]("_ustr + topicHref(pTopic->aId)
+                           + u")"_ustr);
             }
-            aMd += u"\n"_ustr;
+            aMd.append(u"\n"_ustr);
         }
     }
 
@@ -1513,7 +1530,7 @@ bool ExportMarkdownFile(const ExportContext& rContext, const OUString& rFileUrl,
         rError = u"Cannot write the Markdown output"_ustr;
         return false;
     }
-    if (!WriteUtf8File(rFileUrl, aMd))
+    if (!WriteUtf8File(rFileUrl, aMd.makeStringAndClear()))
     {
         rError = u"Cannot write the Markdown output"_ustr;
         return false;
@@ -1577,13 +1594,15 @@ bool ExportEpubFile(const ExportContext& rContext, const OUString& rFileUrl, OUS
         aSpine += u"<itemref idref=\"terms\"/>\n"_ustr;
     }
 
+    const TopicChildren aTopicChildren = BuildTopicChildren(rContext);
     std::function<OUString(const OUString&)> navLevel = [&](const OUString& rParent) -> OUString
     {
+        auto itChildren = aTopicChildren.find(rParent);
+        if (itChildren == aTopicChildren.end())
+            return OUString();
         OUString aItems;
-        for (const GuideTopic* pTopic : rContext.rOrder)
+        for (const GuideTopic* pTopic : itChildren->second)
         {
-            if (EffectiveParent(rProject, rContext.rIncluded, *pTopic) != rParent)
-                continue;
             aItems += u"<li><a href=\""_ustr + SafeFileName(pTopic->aId) + u".xhtml\">"_ustr
                       + EscapeHtmlText(pTopic->aTitle) + u"</a>"_ustr;
             const OUString aChildren = navLevel(pTopic->aId);
@@ -1718,12 +1737,14 @@ bool ExportQtHelpFile(const ExportContext& rContext, const OUString& rFileUrl, O
     const OUString aNamespace
         = u"org.librestudio.guide."_ustr + SanitizeIdentifier(rContext.rProject.ProjectTitle());
     OUString aToc;
+    const TopicChildren aTopicChildren = BuildTopicChildren(rContext);
     std::function<void(const OUString&)> tocLevel = [&](const OUString& rParent)
     {
-        for (const GuideTopic* pTopic : rContext.rOrder)
+        auto itChildren = aTopicChildren.find(rParent);
+        if (itChildren == aTopicChildren.end())
+            return;
+        for (const GuideTopic* pTopic : itChildren->second)
         {
-            if (EffectiveParent(rContext.rProject, rContext.rIncluded, *pTopic) != rParent)
-                continue;
             aToc += u"<section title=\""_ustr + EscapeHtmlText(pTopic->aTitle) + u"\" ref=\""_ustr
                     + SafeFileName(pTopic->aId) + u".html\">"_ustr;
             tocLevel(pTopic->aId);

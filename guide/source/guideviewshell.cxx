@@ -286,7 +286,11 @@ std::vector<OUString> Shell::PickOpenFiles()
         xPicker->setTitle(u"Open Project"_ustr);
         if (!msLastFolder.isEmpty())
             xPicker->setDisplayDirectory(msLastFolder);
+        xPicker->appendFilter(
+            u"LibreStudio Guide and LibreOffice Help projects"_ustr,
+            u"*.lsguide;*.tree"_ustr);
         xPicker->appendFilter(u"LibreStudio Guide projects"_ustr, u"*.lsguide"_ustr);
+        xPicker->appendFilter(u"LibreOffice Help documentation trees"_ustr, u"*.tree"_ustr);
         xPicker->appendFilter(u"All files"_ustr, u"*"_ustr);
         if (xPicker->execute() != ui::dialogs::ExecutableDialogResults::OK)
             return aFiles;

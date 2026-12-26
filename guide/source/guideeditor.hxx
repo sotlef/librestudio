@@ -110,7 +110,9 @@ protected:
 public:
     void Paint(vcl::RenderContext& rRenderContext, const tools::Rectangle& rRect) override;
     bool KeyInput(const KeyEvent& rKEvt) override;
+    bool MouseMove(const MouseEvent& rMEvt) override;
     bool MouseButtonDown(const MouseEvent& rMEvt) override;
+    bool MouseButtonUp(const MouseEvent& rMEvt) override;
 
 protected:
     void EditViewSelectionChange() override;
@@ -134,6 +136,9 @@ private:
     bool IsHorizontalRuleParagraph(sal_Int32 nPara) const;
     void ApplyStyleToParagraph(sal_Int32 nPara, ParagraphStyle eStyle);
 
+    bool m_bLinkPressed = false;
+    bool m_bLinkCursor = false;
+    OUString m_sLinkPressedUrl;
     std::function<void()> m_aChangeHdl;
     std::function<void(bool)> m_aFindKeyHdl;
     std::function<OString(const OUString&)> m_aAssetProvider;

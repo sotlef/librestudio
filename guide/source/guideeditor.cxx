@@ -35,6 +35,7 @@
 #include <rtl/ustrbuf.hxx>
 #include <tools/stream.hxx>
 #include <vcl/event.hxx>
+#include <vcl/ptrstyle.hxx>
 #include <vcl/keycod.hxx>
 #include <vcl/keycodes.hxx>
 #include <vcl/settings.hxx>
@@ -1547,7 +1548,66 @@ void GuideEditView::InsertImage(const OUString& rAssetPath, const OUString& rCap
     NotifyChanged();
 }
 
+bool GuideEditView::MouseMove(const MouseEvent& rMEvt)
+{
+    EditView* pView = GetEditView();
+    bool bLink = false;
+    if (pView && !rMEvt.IsLeaveWindow())
+    {
+        OutputDevice& rDevice = EditViewOutputDevice();
+        const Point aPos = rDevice.PixelToLogic(rMEvt.GetPosPixel());
+        const SvxFieldItem* pItem = pView->GetField(aPos);
+        if (pItem)
+        {
+            if (const auto* pUrl = dynamic_cast<const SvxURLField*>(pItem->GetField()))
+            {
+                const OUString& rUrl = pUrl->GetURL();
+                bLink = !IsAnchorUrl(rUrl) && !IsImageUrl(rUrl);
+            }
+        }
+    }
+    if (bLink != m_bLinkCursor)
+    {
+        m_bLinkCursor = bLink;
+        SetPointer(bLink ? PointerStyle::RefHand : PointerStyle::Arrow);
+    }
+    return WeldEditView::MouseMove(rMEvt);
+}
+
 bool GuideEditView::MouseButtonDown(const MouseEvent& rMEvt)
+{
+    m_bLinkPressed = false;
+    m_sLinkPressedUrl.clear();
+    EditView* pView = GetEditView();
+    if (pView && rMEvt.IsLeft() && !rMEvt.IsMod2())
+    {
+        OutputDevice& rDevice = EditViewOutputDevice();
+        const Point aPos = rDevice.PixelToLogic(rMEvt.GetPosPixel());
+        sal_Int32 nPara = 0;
+        sal_Int32 nPos = 0;
+        const SvxFieldItem* pItem = pView->GetField(aPos, &nPara, &nPos);
+        if (pItem)
+        {
+            if (const auto* pUrl = dynamic_cast<const SvxURLField*>(pItem->GetField()))
+            {
+                const bool bPseudo = IsAnchorUrl(pUrl->GetURL()) || IsImageUrl(pUrl->GetURL());
+                if (!bPseudo && m_aLinkActivateHdl)
+                {
+                    m_bLinkPressed = true;
+                    m_sLinkPressedUrl = pUrl->GetURL();
+                }
+                pView->SetSelection(ESelection(nPara, nPos, nPara, nPos + 1));
+                pView->ShowCursor();
+                Invalidate();
+                NotifyChanged();
+                return true;
+            }
+        }
+    }
+    return WeldEditView::MouseButtonDown(rMEvt);
+}
+
+bool GuideEditView::MouseButtonUp(const MouseEvent& rMEvt)
 {
     EditView* pView = GetEditView();
     if (pView && rMEvt.IsLeft() && !rMEvt.IsMod2())
@@ -1562,23 +1622,23 @@ bool GuideEditView::MouseButtonDown(const MouseEvent& rMEvt)
             if (const auto* pUrl = dynamic_cast<const SvxURLField*>(pItem->GetField()))
             {
                 const bool bPseudo = IsAnchorUrl(pUrl->GetURL()) || IsImageUrl(pUrl->GetURL());
-                if (!bPseudo && rMEvt.IsMod1() && m_aLinkActivateHdl)
+                const bool bActivate = !bPseudo && m_bLinkPressed
+                                       && m_sLinkPressedUrl == pUrl->GetURL()
+                                       && m_aLinkActivateHdl != nullptr;
+                const OUString aUrl = pUrl->GetURL();
+                m_bLinkPressed = false;
+                m_sLinkPressedUrl.clear();
+                if (bActivate)
                 {
-                    m_aLinkActivateHdl(pUrl->GetURL());
-                    return true;
+                    m_aLinkActivateHdl(aUrl);
                 }
-                if (bPseudo || !rMEvt.IsMod1())
-                {
-                    pView->SetSelection(ESelection(nPara, nPos, nPara, nPos + 1));
-                    pView->ShowCursor();
-                    Invalidate();
-                    NotifyChanged();
-                    return true;
-                }
+                return true;
             }
         }
     }
-    return WeldEditView::MouseButtonDown(rMEvt);
+    m_bLinkPressed = false;
+    m_sLinkPressedUrl.clear();
+    return WeldEditView::MouseButtonUp(rMEvt);
 }
 
 void GuideEditView::PaintImages(vcl::RenderContext& rRenderContext)

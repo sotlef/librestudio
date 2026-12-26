@@ -32,6 +32,7 @@ add_library(guideservices SHARED
     "${CMAKE_SOURCE_DIR}/guide/source/guideservices_import.cxx"
     "${CMAKE_SOURCE_DIR}/guide/source/guideservices_template.cxx"
     "${CMAKE_SOURCE_DIR}/guide/source/guideservices_registry.cxx"
+    "${CMAKE_SOURCE_DIR}/guide/source/guideservices_lohelp.cxx"
     "${CMAKE_SOURCE_DIR}/guide/source/guideproject.cxx"
     "${CMAKE_SOURCE_DIR}/guide/source/guideexport.cxx"
     "${CMAKE_SOURCE_DIR}/guide/source/guidetemplate.cxx"
@@ -45,8 +46,9 @@ target_include_directories(guideservices PRIVATE
     "${guideapi_normal_HEADERS_INCLUDE_DIR}")
 add_dependencies(guideservices udkapi_normal_headers offapi_normal_headers
     guideapi_normal_headers guidecontent)
+target_include_directories(guideservices PRIVATE "${LIBXML2_INCLUDE_DIRS}")
 target_link_libraries(guideservices PRIVATE guidecontent comphelper cppu cppuhelper
-    sal utl ${LIBRESTUDIO_ZLIB_TARGET} ICU::uc ICU::i18n)
+    sal utl ${LIBRESTUDIO_ZLIB_TARGET} LibXml2::LibXml2 ICU::uc ICU::i18n)
 librestudio_add_component(guideservices
     COMPONENT "${CMAKE_SOURCE_DIR}/guide/util/guideservices.component"
     LIBRARY   guideservices

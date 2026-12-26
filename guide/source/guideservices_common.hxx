@@ -11,6 +11,7 @@
 
 #include "guidecontent.hxx"
 #include "guideproject.hxx"
+#include "guideservices_project.hxx"
 
 #include <com/sun/star/guide/GuideBlock.hpp>
 #include <com/sun/star/guide/GuideProjectSettings.hpp>
@@ -126,6 +127,8 @@ inline OUString BlocksAsMarkdown(const css::uno::Reference<css::guide::XGuideCon
 inline void SnapshotProject(const css::uno::Reference<css::guide::XGuideProject>& rProject,
                             guide::GuideProject& rOut)
 {
+    if (SnapshotProjectNative(rProject, rOut))
+        return;
     rOut.Reset();
     rOut.ClearTopics();
     rOut.Settings() = SettingsFromUno(rProject->getSettings());

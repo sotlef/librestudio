@@ -27,6 +27,10 @@
       constructor="com_sun_star_comp_guide_FormatV4_get_implementation">
     <service name="com.sun.star.guide.ProjectFormat"/>
   </implementation>
+  <implementation name="com.sun.star.comp.guide.LibreOfficeHelpFormat"
+      constructor="com_sun_star_comp_guide_LibreOfficeHelpFormat_get_implementation">
+    <service name="com.sun.star.guide.ProjectFormat"/>
+  </implementation>
   <implementation name="com.sun.star.comp.guide.ExportRegistry"
       constructor="com_sun_star_comp_guide_ExportRegistry_get_implementation"
       single-instance="true">

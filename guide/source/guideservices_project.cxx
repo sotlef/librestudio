@@ -8,6 +8,7 @@
  */
 
 #include "guideservices_common.hxx"
+#include "guideservices_project.hxx"
 
 #include "guideexport.hxx"
 
@@ -179,6 +180,16 @@ public:
     ProjectImpl() = default;
 
     nat::GuideTopic* FindNative(const OUString& rId) { return m_aProject.Find(rId); }
+
+    void CopyFromNative(const nat::GuideProject& rProject)
+    {
+        m_aProject = rProject;
+        m_aProject.SetModified(false);
+    }
+
+    void SetFormatId(const OUString& rFormatId) { msFormatId = rFormatId; }
+
+    const nat::GuideProject& NativeProject() const { return m_aProject; }
 
     void MarkModified()
     {
@@ -528,10 +539,13 @@ public:
         const uno::Reference<XGuideProject> xLoaded = xFormat->readProject(rUrl);
         if (!xLoaded.is())
             ThrowIoError(u"Cannot open the project"_ustr);
-        CopyFromInterface(xLoaded);
-        msFormatId = xFormat->getId();
+        if (auto* pNative = dynamic_cast<ProjectImpl*>(xLoaded.get()))
+            m_aProject = pNative->m_aProject;
+        else
+            CopyFromInterface(xLoaded);
         m_aProject.SetUrl(rUrl);
         m_aProject.SetModified(false);
+        msFormatId = xFormat->getId();
         NotifyTopicListChanged();
         NotifyProjectChanged();
     }
@@ -875,6 +889,7 @@ public:
     FormatRegistryImpl()
     {
         registerFormat(uno::Reference<XGuideFormat>(new FormatV4Impl()));
+        registerFormat(CreateLibreOfficeHelpFormat());
     }
 
     void SAL_CALL registerFormat(const uno::Reference<XGuideFormat>& xFormat) override
@@ -933,6 +948,7 @@ public:
                 bHaveBest = true;
             }
         };
+        bool bExplicitOwner = false;
         if (!aExt.isEmpty())
         {
             for (const auto& xFormat : m_aFormats)
@@ -949,9 +965,12 @@ public:
                             break;
                         }
                     }
-                    if (bMatch && (bForWriting ? xFormat->canWrite(rUrl)
-                                              : xFormat->canRead(rUrl)))
-                        consider(xFormat);
+                    if (bMatch)
+                    {
+                        bExplicitOwner = true;
+                        if (bForWriting ? xFormat->canWrite(rUrl) : xFormat->canRead(rUrl))
+                            consider(xFormat);
+                    }
                 }
                 catch (const uno::Exception&)
                 {
@@ -960,6 +979,8 @@ public:
         }
         if (xBest.is())
             return xBest;
+        if (bForWriting && bExplicitOwner)
+            return {};
         for (const auto& xFormat : m_aFormats)
         {
             try
@@ -977,7 +998,27 @@ public:
 private:
     std::vector<uno::Reference<XGuideFormat>> m_aFormats;
 };
+}
 
+uno::Reference<XGuideProject> CreateProjectFromNative(nat::GuideProject&& rProject,
+                                                      const OUString& rFormatId)
+{
+    ProjectImpl* pProject = new ProjectImpl();
+    uno::Reference<XGuideProject> xProject(static_cast<XGuideProject*>(pProject));
+    pProject->CopyFromNative(rProject);
+    pProject->SetFormatId(rFormatId);
+    return xProject;
+}
+
+bool SnapshotProjectNative(const uno::Reference<XGuideProject>& rProject,
+                           nat::GuideProject& rOut)
+{
+    if (auto* pProject = dynamic_cast<ProjectImpl*>(rProject.get()))
+    {
+        rOut = pProject->NativeProject();
+        return true;
+    }
+    return false;
 }
 
 } // namespace guideservices

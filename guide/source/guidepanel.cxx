@@ -16,6 +16,8 @@
 #include <com/sun/star/guide/XGuideContent.hpp>
 #include <com/sun/star/guide/XGuideExportRegistry.hpp>
 #include <com/sun/star/guide/XGuideExporter.hpp>
+#include <com/sun/star/guide/XGuideFormat.hpp>
+#include <com/sun/star/guide/XGuideFormatRegistry.hpp>
 #include <com/sun/star/guide/XGuideImportRegistry.hpp>
 #include <com/sun/star/guide/XGuideImporter.hpp>
 #include <com/sun/star/guide/XGuidePluginRegistry.hpp>
@@ -23,6 +25,7 @@
 #include <com/sun/star/guide/XGuideTemplateEngine.hpp>
 #include <com/sun/star/guide/XGuideTopic.hpp>
 #include <com/sun/star/guide/theExportRegistry.hpp>
+#include <com/sun/star/guide/theFormatRegistry.hpp>
 #include <com/sun/star/guide/theImportRegistry.hpp>
 #include <com/sun/star/guide/thePluginRegistry.hpp>
 #include <com/sun/star/guide/thePrinter.hpp>
@@ -252,7 +255,22 @@ void GuidePanel::EnsureCache() const
 bool GuidePanel::HasProjectFile() const
 {
     EnsureCache();
-    return !m_aUiUrl.isEmpty();
+    if (m_aUiUrl.isEmpty() || !m_xProject.is())
+        return false;
+    try
+    {
+        const auto xRegistry = css::guide::theFormatRegistry::get(
+            comphelper::getProcessComponentContext());
+        const auto xFormat = xRegistry.is()
+                                 ? xRegistry->getFormat(m_xProject->getFormatId())
+                                 : nullptr;
+        if (xFormat.is() && !xFormat->canWrite(m_aUiUrl))
+            return false;
+    }
+    catch (const css::uno::Exception&)
+    {
+    }
+    return true;
 }
 
 OUString GuidePanel::ProjectUrl() const
@@ -313,7 +331,6 @@ void GuidePanel::MarkModified()
     if (!m_xProject->isModified())
     {
         m_xProject->setModified(true);
-        InvalidateCache();
         NotifyChanged();
     }
 }
@@ -358,7 +375,6 @@ void GuidePanel::CommitCurrentTopic()
     if (xCurrent.is() && xCurrent->equals(xNewContent))
         return;
     xTopic->setContent(xNewContent);
-    InvalidateCache();
 }
 
 void GuidePanel::NotifyTopicListChanged()
@@ -969,10 +985,7 @@ OUString GuidePanel::AddAssetData(const OString& rData, const OUString& rSuggest
     {
         const OUString aPath = m_xProject->addAsset(BytesToSeq(rData), rSuggestedName);
         if (!aPath.isEmpty())
-        {
-            InvalidateCache();
             MarkModified();
-        }
         return aPath;
     }
     catch (const css::uno::Exception&)
@@ -1279,7 +1292,17 @@ IMPL_LINK_NOARG(GuidePanel, TitleChangedHdl, weld::TextWidget&, void)
     if (xTopic->getTitle() == aTitle)
         return;
     xTopic->setTitle(aTitle);
-    InvalidateCache();
+    if (m_bCacheValid)
+    {
+        for (GuideTopic& rTopic : m_aUiTopics)
+        {
+            if (rTopic.aId == m_sCurrentId)
+            {
+                rTopic.aTitle = aTitle;
+                break;
+            }
+        }
+    }
     NotifyTopicTitleChanged(m_sCurrentId, aTitle);
     NotifyChanged();
 }
@@ -1296,7 +1319,7 @@ IMPL_LINK_NOARG(GuidePanel, EditorModifiedHdl, LinkParamNone*, void)
 IMPL_LINK_NOARG(GuidePanel, AutosaveHdl, Timer*, void)
 {
     if (m_bSyncing || !m_xProject.is() || !m_xProject->isModified()
-        || m_xProject->getUrl().isEmpty())
+        || m_xProject->getUrl().isEmpty() || !HasProjectFile())
         return;
     if (SaveProject(m_xProject->getUrl()))
         Say(u"Autosaved"_ustr);
