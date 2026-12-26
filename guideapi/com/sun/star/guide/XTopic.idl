@@ -1,0 +1,32 @@
+/* -*- Mode: C++; tab-width: 4; indent-tabs-mode: nil; c-basic-offset: 4 -*- */
+/*
+ * This file is part of the LibreStudio project.
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/.
+ */
+
+module com { module sun { module star { module guide {
+
+interface XTopic
+{
+    string getId();
+    string getTitle();
+    void setTitle([in] string Title);
+    string getParentId();
+    string getKeywords();
+    void setKeywords([in] string Keywords);
+    string getDescription();
+    void setDescription([in] string Description);
+    TopicStatus getStatus();
+    void setStatus([in] TopicStatus Status);
+    boolean isExcluded();
+    void setExcluded([in] boolean Excluded);
+    XContent getContent();
+    void setContent([in] XContent Content);
+};
+
+}; }; }; };
+
+/* vim:set shiftwidth=4 softtabstop=4 expandtab: */

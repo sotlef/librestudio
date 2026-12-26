@@ -9,7 +9,7 @@
 
 module com { module sun { module star { module guide {
 
-singleton theFormatRegistry : ::com::sun::star::guide::XGuideFormatRegistry;
+singleton theFormatRegistry : ::com::sun::star::guide::XFormatRegistry;
 
 }; }; }; };
 

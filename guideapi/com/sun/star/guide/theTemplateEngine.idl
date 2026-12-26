@@ -9,7 +9,7 @@
 
 module com { module sun { module star { module guide {
 
-singleton theTemplateEngine : ::com::sun::star::guide::XGuideTemplateEngine;
+singleton theTemplateEngine : ::com::sun::star::guide::XTemplateEngine;
 
 }; }; }; };
 

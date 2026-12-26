@@ -9,7 +9,7 @@
 
 module com { module sun { module star { module guide {
 
-singleton thePrinter : ::com::sun::star::guide::XGuidePrinter;
+singleton thePrinter : ::com::sun::star::guide::XPrinter;
 
 }; }; }; };
 

@@ -8,13 +8,13 @@ librestudio_find_package(NAME ZLIB)
 librestudio_pkgconfig(MODULES md4c)
 
 librestudio_add_sdi_target(guide_sdi
-    SDI        "${CMAKE_SOURCE_DIR}/guide/sdi/guideslots.sdi"
+    SDI        "${CMAKE_SOURCE_DIR}/guide/sdi/slots.sdi"
     EXPORTS    "${CMAKE_SOURCE_DIR}/guide/sdi/guide.sdi"
     OUTPUT_DIR "${CMAKE_BINARY_DIR}/SdiTarget/guide/sdi"
     INCLUDES   "${CMAKE_SOURCE_DIR}/guide/inc" "${CMAKE_SOURCE_DIR}/svx/sdi" "${CMAKE_SOURCE_DIR}/sfx2/sdi")
 
 add_library(guidecontent STATIC
-    "${CMAKE_SOURCE_DIR}/guide/source/guidecontent.cxx")
+    "${CMAKE_SOURCE_DIR}/guide/source/content.cxx")
 set_target_properties(guidecontent PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(guidecontent PUBLIC
     "${CMAKE_SOURCE_DIR}/guide/source"
@@ -27,17 +27,17 @@ add_dependencies(guidecontent udkapi_normal_headers offapi_normal_headers
 target_link_libraries(guidecontent PUBLIC ${LIBRESTUDIO_MD4C_TARGET} ICU::uc)
 
 add_library(guideservices SHARED
-    "${CMAKE_SOURCE_DIR}/guide/source/guideservices_project.cxx"
-    "${CMAKE_SOURCE_DIR}/guide/source/guideservices_export.cxx"
-    "${CMAKE_SOURCE_DIR}/guide/source/guideservices_import.cxx"
-    "${CMAKE_SOURCE_DIR}/guide/source/guideservices_template.cxx"
-    "${CMAKE_SOURCE_DIR}/guide/source/guideservices_registry.cxx"
-    "${CMAKE_SOURCE_DIR}/guide/source/guideservices_lohelp.cxx"
-    "${CMAKE_SOURCE_DIR}/guide/source/guideproject.cxx"
-    "${CMAKE_SOURCE_DIR}/guide/source/guideexport.cxx"
-    "${CMAKE_SOURCE_DIR}/guide/source/guidetemplate.cxx"
-    "${CMAKE_SOURCE_DIR}/guide/source/guideimport.cxx"
-    "${CMAKE_SOURCE_DIR}/guide/source/guidezip.cxx")
+    "${CMAKE_SOURCE_DIR}/guide/source/services/project.cxx"
+    "${CMAKE_SOURCE_DIR}/guide/source/services/export.cxx"
+    "${CMAKE_SOURCE_DIR}/guide/source/services/import.cxx"
+    "${CMAKE_SOURCE_DIR}/guide/source/services/template.cxx"
+    "${CMAKE_SOURCE_DIR}/guide/source/services/registry.cxx"
+    "${CMAKE_SOURCE_DIR}/guide/source/services/lohelp.cxx"
+    "${CMAKE_SOURCE_DIR}/guide/source/project.cxx"
+    "${CMAKE_SOURCE_DIR}/guide/source/export.cxx"
+    "${CMAKE_SOURCE_DIR}/guide/source/template.cxx"
+    "${CMAKE_SOURCE_DIR}/guide/source/import.cxx"
+    "${CMAKE_SOURCE_DIR}/guide/source/zip.cxx")
 target_include_directories(guideservices PRIVATE
     "${CMAKE_SOURCE_DIR}/guide/source"
     "${CMAKE_SOURCE_DIR}/guide/inc"
@@ -50,22 +50,22 @@ target_include_directories(guideservices PRIVATE "${LIBXML2_INCLUDE_DIRS}")
 target_link_libraries(guideservices PRIVATE guidecontent comphelper cppu cppuhelper
     sal utl ${LIBRESTUDIO_ZLIB_TARGET} LibXml2::LibXml2 ICU::uc ICU::i18n)
 librestudio_add_component(guideservices
-    COMPONENT "${CMAKE_SOURCE_DIR}/guide/util/guideservices.component"
+    COMPONENT "${CMAKE_SOURCE_DIR}/guide/util/services.component"
     LIBRARY   guideservices
     LAYER     OOO)
 librestudio_set_library_output_name(guideservices guideservices OOO)
 install(TARGETS guideservices LIBRARY DESTINATION program)
 
 add_executable(guide
-    "${CMAKE_SOURCE_DIR}/guide/source/guideapp.cxx"
-    "${CMAKE_SOURCE_DIR}/guide/source/guidedocshell.cxx"
-    "${CMAKE_SOURCE_DIR}/guide/source/guideviewshell.cxx"
-    "${CMAKE_SOURCE_DIR}/guide/source/guidepanel.cxx"
-    "${CMAKE_SOURCE_DIR}/guide/source/guideeditor.cxx"
-    "${CMAKE_SOURCE_DIR}/guide/source/guidedialogs.cxx"
-    "${CMAKE_SOURCE_DIR}/guide/source/guidefields.cxx"
-    "${CMAKE_SOURCE_DIR}/guide/source/guidemarkdown.cxx"
-    "${CMAKE_SOURCE_DIR}/guide/source/guidesidebar.cxx")
+    "${CMAKE_SOURCE_DIR}/guide/source/app.cxx"
+    "${CMAKE_SOURCE_DIR}/guide/source/docshell.cxx"
+    "${CMAKE_SOURCE_DIR}/guide/source/viewshell.cxx"
+    "${CMAKE_SOURCE_DIR}/guide/source/panel.cxx"
+    "${CMAKE_SOURCE_DIR}/guide/source/editor.cxx"
+    "${CMAKE_SOURCE_DIR}/guide/source/dialogs.cxx"
+    "${CMAKE_SOURCE_DIR}/guide/source/fields.cxx"
+    "${CMAKE_SOURCE_DIR}/guide/source/markdown.cxx"
+    "${CMAKE_SOURCE_DIR}/guide/source/sidebar.cxx")
 
 target_compile_definitions(guide PRIVATE VCL_INTERNALS)
 
@@ -113,7 +113,7 @@ set(GUIDE_UICONFIG_TOOLBAR_FILES
 set(GUIDE_UICONFIG_STATUSBAR_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/statusbar/statusbar.xml")
 set(GUIDE_UI_FILES
-    "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/guidepanel.ui"
+    "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/panel.ui"
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/characterdialog.ui"
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/paragraphdialog.ui"
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/finddialog.ui"
@@ -121,7 +121,7 @@ set(GUIDE_UI_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/imagedialog.ui"
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/snippetdialog.ui"
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/anchordialog.ui"
-    "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/guidetopicspanel.ui"
+    "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/topicspanel.ui"
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/topicpropertiesdialog.ui"
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/projectsettingsdialog.ui"
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/quickopendialog.ui"

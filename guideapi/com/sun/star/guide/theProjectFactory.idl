@@ -9,7 +9,7 @@
 
 module com { module sun { module star { module guide {
 
-singleton theProjectFactory : ::com::sun::star::guide::XGuideProjectFactory;
+singleton theProjectFactory : ::com::sun::star::guide::XProjectFactory;
 
 }; }; }; };
 
