@@ -29,6 +29,7 @@
 #include <vcl/weld/Entry.hxx>
 #include <vcl/weld/Label.hxx>
 #include <vcl/weld/SpinButton.hxx>
+#include <vcl/weld/TextView.hxx>
 #include <vcl/weld/TreeView.hxx>
 #include <vcl/weld/Window.hxx>
 
@@ -781,6 +782,255 @@ void RunImageDialog(weld::Window* pParent, GuidePanel& rPanel)
             rPanel.ShowMessage(aError);
     }
     rPanel.FocusEditor();
+}
+
+class TopicPropertiesDialog
+{
+public:
+    TopicPropertiesDialog(weld::Window* pParent, GuidePanel& rPanel)
+        : m_xBuilder(Application::CreateBuilder(pParent, u"guide/ui/topicpropertiesdialog.ui"_ustr))
+        , m_xDialog(m_xBuilder->weld_dialog(u"TopicPropertiesDialog"_ustr))
+        , m_xId(m_xBuilder->weld_entry(u"topic_id"_ustr))
+        , m_xTitle(m_xBuilder->weld_entry(u"topic_title"_ustr))
+        , m_xKeywords(m_xBuilder->weld_entry(u"topic_keywords"_ustr))
+        , m_xStatus(m_xBuilder->weld_combo_box(u"topic_status"_ustr))
+        , m_xExcluded(m_xBuilder->weld_check_button(u"topic_excluded"_ustr))
+        , m_xDescription(m_xBuilder->weld_text_view(u"topic_description"_ustr))
+    {
+        m_xStatus->append_text(u"Draft"_ustr);
+        m_xStatus->append_text(u"Done"_ustr);
+        m_xStatus->set_active(0);
+        if (const GuideTopic* pTopic = rPanel.CurrentTopic())
+        {
+            m_xId->set_text(pTopic->aId);
+            m_xTitle->set_text(pTopic->aTitle);
+            m_xKeywords->set_text(pTopic->aKeywords);
+            m_xDescription->set_text(pTopic->aDescription);
+            m_xStatus->set_active(pTopic->eStatus == TopicStatus::Done ? 1 : 0);
+            m_xExcluded->set_active(pTopic->bExcluded);
+        }
+        m_xTitle->grab_focus();
+        m_xTitle->select_region(0, -1);
+    }
+
+    int Run() { return m_xDialog->run(); }
+
+    TopicProperties GetProperties() const
+    {
+        TopicProperties aProps;
+        aProps.aId = m_xId->get_text().trim();
+        aProps.aTitle = m_xTitle->get_text().trim();
+        aProps.aKeywords = m_xKeywords->get_text().trim();
+        aProps.aDescription = m_xDescription->get_text().trim();
+        aProps.eStatus = m_xStatus->get_active() == 1 ? TopicStatus::Done : TopicStatus::Draft;
+        aProps.bExcluded = m_xExcluded->get_active();
+        return aProps;
+    }
+
+private:
+    std::unique_ptr<weld::Builder> m_xBuilder;
+    std::unique_ptr<weld::Dialog> m_xDialog;
+    std::unique_ptr<weld::Entry> m_xId;
+    std::unique_ptr<weld::Entry> m_xTitle;
+    std::unique_ptr<weld::Entry> m_xKeywords;
+    std::unique_ptr<weld::ComboBox> m_xStatus;
+    std::unique_ptr<weld::CheckButton> m_xExcluded;
+    std::unique_ptr<weld::TextView> m_xDescription;
+};
+
+class ProjectSettingsDialog
+{
+public:
+    ProjectSettingsDialog(weld::Window* pParent, GuidePanel& rPanel)
+        : m_xBuilder(Application::CreateBuilder(pParent, u"guide/ui/projectsettingsdialog.ui"_ustr))
+        , m_xDialog(m_xBuilder->weld_dialog(u"ProjectSettingsDialog"_ustr))
+        , m_xTitle(m_xBuilder->weld_entry(u"project_title"_ustr))
+        , m_xVersion(m_xBuilder->weld_entry(u"project_version"_ustr))
+        , m_xAuthor(m_xBuilder->weld_entry(u"project_author"_ustr))
+        , m_xLanguage(m_xBuilder->weld_entry(u"project_language"_ustr))
+        , m_xStartTopic(m_xBuilder->weld_combo_box(u"project_start_topic"_ustr))
+        , m_xTemplate(m_xBuilder->weld_combo_box(u"project_template"_ustr))
+    {
+        const GuideProjectSettings& rSettings = rPanel.ProjectSettings();
+        m_xTitle->set_text(rSettings.aTitle);
+        m_xTitle->set_placeholder_text(rPanel.ProjectName());
+        m_xVersion->set_text(rSettings.aVersion);
+        m_xAuthor->set_text(rSettings.aAuthor);
+        m_xLanguage->set_text(rSettings.aLanguage);
+        m_xStartTopic->append(OUString(), u"(First included topic)"_ustr);
+        for (const auto& [rId, rPath] : rPanel.TopicPathChoices())
+            m_xStartTopic->append(rId, rPath);
+        if (!rSettings.aStartTopic.isEmpty())
+            m_xStartTopic->set_active_id(rSettings.aStartTopic);
+        else
+            m_xStartTopic->set_active(0);
+        m_xTemplate->append(u"classic"_ustr, u"Classic"_ustr);
+        m_xTemplate->append(u"minimal"_ustr, u"Minimal"_ustr);
+        m_xTemplate->append(u"dark"_ustr, u"Dark"_ustr);
+        const int nTemplate = m_xTemplate->find_id(rSettings.aTemplate);
+        m_xTemplate->set_active(nTemplate >= 0 ? nTemplate : 0);
+        m_xTitle->grab_focus();
+    }
+
+    int Run() { return m_xDialog->run(); }
+
+    GuideProjectSettings GetSettings() const
+    {
+        GuideProjectSettings aSettings;
+        aSettings.aTitle = m_xTitle->get_text().trim();
+        aSettings.aVersion = m_xVersion->get_text().trim();
+        aSettings.aAuthor = m_xAuthor->get_text().trim();
+        aSettings.aLanguage = m_xLanguage->get_text().trim();
+        aSettings.aStartTopic = m_xStartTopic->get_active_id();
+        aSettings.aTemplate = m_xTemplate->get_active_id();
+        if (aSettings.aTemplate.isEmpty())
+            aSettings.aTemplate = u"classic"_ustr;
+        return aSettings;
+    }
+
+private:
+    std::unique_ptr<weld::Builder> m_xBuilder;
+    std::unique_ptr<weld::Dialog> m_xDialog;
+    std::unique_ptr<weld::Entry> m_xTitle;
+    std::unique_ptr<weld::Entry> m_xVersion;
+    std::unique_ptr<weld::Entry> m_xAuthor;
+    std::unique_ptr<weld::Entry> m_xLanguage;
+    std::unique_ptr<weld::ComboBox> m_xStartTopic;
+    std::unique_ptr<weld::ComboBox> m_xTemplate;
+};
+
+class QuickOpenDialog
+{
+public:
+    QuickOpenDialog(weld::Window* pParent, GuidePanel& rPanel)
+        : m_xBuilder(Application::CreateBuilder(pParent, u"guide/ui/quickopendialog.ui"_ustr))
+        , m_xDialog(m_xBuilder->weld_dialog(u"QuickOpenDialog"_ustr))
+        , m_xSearch(m_xBuilder->weld_entry(u"quick_search"_ustr))
+        , m_xList(m_xBuilder->weld_tree_view(u"quick_list"_ustr))
+        , m_xStatus(m_xBuilder->weld_label(u"quick_status"_ustr))
+        , m_rPanel(rPanel)
+    {
+        m_xList->set_column_fixed_widths({ 400 });
+        m_xSearch->connect_changed(LINK(this, QuickOpenDialog, SearchChangedHdl));
+        m_xSearch->connect_activate(LINK(this, QuickOpenDialog, SearchActivateHdl));
+        m_xList->connect_item_activated(LINK(this, QuickOpenDialog, ActivatedHdl));
+        Refresh();
+        m_xSearch->grab_focus();
+    }
+
+    int Run() { return m_xDialog->run(); }
+
+    OUString SelectedId() const
+    {
+        return m_xList ? m_xList->get_selected_id() : OUString();
+    }
+
+private:
+    void Refresh()
+    {
+        const OUString aFilter = m_xSearch->get_text().trim().toAsciiLowerCase();
+        m_xList->freeze();
+        m_xList->clear();
+        std::unique_ptr<weld::TreeIter> xFirst;
+        for (const auto& [rId, rPath] : m_rPanel.TopicPathChoices())
+        {
+            const GuideTopic* pTopic = m_rPanel.FindTopic(rId);
+            const OUString aKeywords = pTopic ? pTopic->aKeywords.toAsciiLowerCase() : OUString();
+            const OUString aLowerPath = rPath.toAsciiLowerCase();
+            if (!aFilter.isEmpty() && aLowerPath.indexOf(aFilter) < 0
+                && aKeywords.indexOf(aFilter) < 0)
+                continue;
+            OUString aLabel = rPath;
+            if (pTopic && pTopic->bExcluded)
+                aLabel += u" (excluded)"_ustr;
+            std::unique_ptr<weld::TreeIter> xIter = m_xList->make_iterator();
+            const OUString aId = rId;
+            m_xList->insert(nullptr, -1, &aLabel, &aId, nullptr, nullptr, false, xIter.get());
+            if (!xFirst)
+                xFirst = std::move(xIter);
+        }
+        m_xList->thaw();
+        if (xFirst)
+        {
+            m_xList->select(*xFirst);
+            m_xList->scroll_to_row(*xFirst);
+            m_xStatus->set_label(OUString());
+        }
+        else
+            m_xStatus->set_label(u"No matching topics"_ustr);
+    }
+
+    DECL_LINK(SearchChangedHdl, weld::TextWidget&, void);
+    DECL_LINK(SearchActivateHdl, weld::Entry&, bool);
+    DECL_LINK(ActivatedHdl, const weld::TreeIter&, bool);
+
+    std::unique_ptr<weld::Builder> m_xBuilder;
+    std::unique_ptr<weld::Dialog> m_xDialog;
+    std::unique_ptr<weld::Entry> m_xSearch;
+    std::unique_ptr<weld::TreeView> m_xList;
+    std::unique_ptr<weld::Label> m_xStatus;
+    GuidePanel& m_rPanel;
+};
+
+IMPL_LINK_NOARG(QuickOpenDialog, SearchChangedHdl, weld::TextWidget&, void)
+{
+    Refresh();
+}
+
+IMPL_LINK_NOARG(QuickOpenDialog, SearchActivateHdl, weld::Entry&, bool)
+{
+    if (!SelectedId().isEmpty())
+        m_xDialog->response(RET_OK);
+    return true;
+}
+
+IMPL_LINK_NOARG(QuickOpenDialog, ActivatedHdl, const weld::TreeIter&, bool)
+{
+    if (!SelectedId().isEmpty())
+        m_xDialog->response(RET_OK);
+    return true;
+}
+
+void RunTopicPropertiesDialog(weld::Window* pParent, GuidePanel& rPanel)
+{
+    const GuideTopic* pTopic = rPanel.CurrentTopic();
+    if (!pTopic)
+        return;
+    const OUString aOldId = pTopic->aId;
+    TopicProperties aProps;
+    {
+        TopicPropertiesDialog aDialog(pParent, rPanel);
+        if (aDialog.Run() != RET_OK)
+            return;
+        aProps = aDialog.GetProperties();
+    }
+    OUString aError;
+    if (!rPanel.ApplyTopicProperties(aOldId, aProps, aError))
+        rPanel.ShowMessage(aError);
+    else
+        rPanel.FocusEditor();
+}
+
+void RunProjectSettingsDialog(weld::Window* pParent, GuidePanel& rPanel)
+{
+    ProjectSettingsDialog aDialog(pParent, rPanel);
+    if (aDialog.Run() == RET_OK)
+        rPanel.ApplyProjectSettings(aDialog.GetSettings());
+}
+
+void RunQuickOpenDialog(weld::Window* pParent, GuidePanel& rPanel)
+{
+    OUString aId;
+    {
+        QuickOpenDialog aDialog(pParent, rPanel);
+        if (aDialog.Run() == RET_OK)
+            aId = aDialog.SelectedId();
+    }
+    if (!aId.isEmpty())
+    {
+        rPanel.SelectTopic(aId);
+        rPanel.FocusEditor();
+    }
 }
 }
 

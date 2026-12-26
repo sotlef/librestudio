@@ -19,12 +19,34 @@
 
 namespace guide
 {
+enum class TopicStatus : sal_Int32
+{
+    Draft = 0,
+    Done = 1
+};
+
+bool IsValidTopicId(const OUString& rId);
+
 struct GuideTopic
 {
     OUString aId;
     OUString aTitle;
     OUString aParent;
     OUString aContent;
+    OUString aKeywords;
+    OUString aDescription;
+    TopicStatus eStatus = TopicStatus::Draft;
+    bool bExcluded = false;
+};
+
+struct GuideProjectSettings
+{
+    OUString aTitle;
+    OUString aVersion = u"1.0"_ustr;
+    OUString aAuthor;
+    OUString aLanguage = u"en"_ustr;
+    OUString aStartTopic;
+    OUString aTemplate = u"classic"_ustr;
 };
 
 struct GuideSnippet
@@ -47,8 +69,12 @@ public:
 
     const OUString& Url() const { return msUrl; }
     OUString DisplayName() const;
+    OUString ProjectTitle() const;
     bool IsModified() const { return mbModified; }
     void SetModified(bool bModified) { mbModified = bModified; }
+
+    const GuideProjectSettings& Settings() const { return maSettings; }
+    GuideProjectSettings& Settings() { return maSettings; }
 
     std::vector<GuideTopic>& Topics() { return maTopics; }
     const std::vector<GuideTopic>& Topics() const { return maTopics; }
@@ -56,6 +82,16 @@ public:
     const GuideTopic* Find(const OUString& rId) const;
     void RemoveWithChildren(const OUString& rId);
     OUString NewId();
+    bool RenameTopicId(const OUString& rOldId, const OUString& rNewId, OUString& rError);
+    bool MoveTopicUp(const OUString& rId);
+    bool MoveTopicDown(const OUString& rId);
+    bool PromoteTopic(const OUString& rId);
+    bool DemoteTopic(const OUString& rId);
+    OUString DuplicateTopic(const OUString& rId);
+    bool MoveTopicTo(const OUString& rId, const OUString& rNewParent, sal_Int32 nIndex);
+    bool CanMoveTopicRelative(const OUString& rId, const OUString& rTargetId, bool bInto,
+                              bool bAfter) const;
+    bool MoveTopicRelative(const OUString& rId, const OUString& rTargetId, bool bInto, bool bAfter);
 
     const std::map<OUString, OString>& Assets() const { return maAssets; }
     const OString* FindAsset(const OUString& rPath) const;
@@ -72,6 +108,7 @@ private:
     std::vector<GuideTopic> maTopics;
     std::vector<GuideSnippet> maSnippets;
     std::map<OUString, OString> maAssets;
+    GuideProjectSettings maSettings;
     OUString msUrl;
     bool mbModified = false;
     sal_Int32 mnNextId = 1;

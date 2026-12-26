@@ -31,7 +31,10 @@
 #include <sal/log.hxx>
 #include <sfx2/sidebar/PanelLayout.hxx>
 #include <sfx2/sidebar/SidebarPanelBase.hxx>
+#include <tools/gen.hxx>
+#include <vcl/transfer.hxx>
 #include <vcl/weld/Builder.hxx>
+#include <vcl/weld/Entry.hxx>
 #include <vcl/weld/TransportAsXWindow.hxx>
 #include <vcl/weld/TreeView.hxx>
 #include <vcl/weld/Widget.hxx>
@@ -57,15 +60,26 @@ const OUString& ArticleIcon()
     return aIcon;
 }
 
+class TopicsDropTarget;
+
 class GuideTopicsPanel final : public PanelLayout, public TopicListListener
 {
 public:
     explicit GuideTopicsPanel(weld::Widget* pParent)
         : PanelLayout(pParent, u"GuideTopicsPanel"_ustr, u"guide/ui/guidetopicspanel.ui"_ustr)
+        , m_xFilter(m_xBuilder->weld_entry(u"topic_filter"_ustr))
         , m_xTree(m_xBuilder->weld_tree_view(u"topic_tree"_ustr))
     {
+        m_xFilter->set_placeholder_text(u"Filter topics"_ustr);
+        m_xFilter->connect_changed(LINK(this, GuideTopicsPanel, FilterChangedHdl));
+        m_xFilter->connect_activate(LINK(this, GuideTopicsPanel, FilterActivateHdl));
         m_xTree->connect_selection_changed(LINK(this, GuideTopicsPanel, SelectionChangedHdl));
+        m_xTree->connect_drag_begin(LINK(this, GuideTopicsPanel, DragBeginHdl));
         m_xTree->set_column_fixed_widths({ 230 });
+        m_xDragHelper.set(new TransferDataContainer);
+        m_xDragHelper->CopyString(u"guide-topic"_ustr);
+        m_xTree->enable_drag_source(m_xDragHelper, DND_ACTION_MOVE);
+        m_xDropTarget = std::make_unique<TopicsDropTarget>(*this, *m_xTree);
         if (GuidePanel* pPanel = GetGuidePanel())
         {
             pPanel->SetTopicListListener(this);
@@ -90,19 +104,35 @@ public:
 
     void TopicTitleChanged(const OUString& rId, const OUString& rTitle) override
     {
+        if (!m_sFilter.isEmpty())
+        {
+            Rebuild();
+            return;
+        }
         if (auto it = m_aIters.find(rId); it != m_aIters.end())
             m_xTree->set_text(*it->second, rTitle, 0);
     }
 
 private:
+    friend class TopicsDropTarget;
+
     GuidePanel* GetGuidePanel() const
     {
         Shell* pShell = Shell::Current();
         return pShell ? &pShell->Panel() : nullptr;
     }
 
+    bool MatchFilter(const GuideTopic& rTopic) const
+    {
+        if (m_sFilter.isEmpty())
+            return true;
+        const OUString aText = rTopic.aTitle + u" "_ustr + rTopic.aKeywords;
+        return aText.toAsciiLowerCase().indexOf(m_sFilter) >= 0;
+    }
+
     void Rebuild()
     {
+        m_sFilter = m_xFilter ? m_xFilter->get_text().trim().toAsciiLowerCase() : OUString();
         m_bSyncing = true;
         m_xTree->freeze();
         m_xTree->clear();
@@ -113,8 +143,35 @@ private:
         {
             const auto& rTopics = pPanel->Topics();
             std::set<OUString> aKnown;
+            std::map<OUString, const GuideTopic*> aById;
             for (const GuideTopic& rTopic : rTopics)
+            {
                 aKnown.insert(rTopic.aId);
+                aById[rTopic.aId] = &rTopic;
+            }
+            std::set<OUString> aVisible;
+            if (m_sFilter.isEmpty())
+                aVisible = aKnown;
+            else
+            {
+                for (const GuideTopic& rTopic : rTopics)
+                {
+                    if (!MatchFilter(rTopic))
+                        continue;
+                    OUString aCurrent = rTopic.aId;
+                    std::set<OUString> aSeen;
+                    while (!aCurrent.isEmpty() && aSeen.insert(aCurrent).second)
+                    {
+                        aVisible.insert(aCurrent);
+                        auto it = aById.find(aCurrent);
+                        if (it == aById.end())
+                            break;
+                        aCurrent = aKnown.count(it->second->aParent)
+                                       ? it->second->aParent
+                                       : OUString();
+                    }
+                }
+            }
             std::set<OUString> aParents;
             for (const GuideTopic& rTopic : rTopics)
                 if (aKnown.count(rTopic.aParent))
@@ -127,7 +184,7 @@ private:
             {
                 for (const GuideTopic& rTopic : rTopics)
                 {
-                    if (aAdded.count(rTopic.aId))
+                    if (aAdded.count(rTopic.aId) || !aVisible.count(rTopic.aId))
                         continue;
                     const OUString aParent
                         = aKnown.count(rTopic.aParent) ? rTopic.aParent : OUString();
@@ -169,12 +226,95 @@ private:
         m_bSyncing = bWasSyncing;
     }
 
+    bool ResolveDrop(const Point& rPos, OUString& rSourceId, OUString& rTargetId, bool& rInto,
+                     bool& rAfter) const
+    {
+        rSourceId = m_xTree->get_selected_id();
+        rTargetId.clear();
+        rInto = false;
+        rAfter = false;
+        if (rSourceId.isEmpty() || !m_sFilter.isEmpty())
+            return false;
+        std::unique_ptr<weld::TreeIter> xTarget = m_xTree->get_dest_row_at_pos(rPos, false, false);
+        if (!xTarget)
+            return true;
+        rTargetId = m_xTree->get_id(*xTarget);
+        const tools::Rectangle aArea = m_xTree->get_row_area(*xTarget);
+        const tools::Long nHeight = aArea.GetHeight();
+        if (nHeight > 0)
+        {
+            if (rPos.Y() >= aArea.Top() + nHeight / 4 && rPos.Y() <= aArea.Bottom() - nHeight / 4)
+                rInto = true;
+            else if (rPos.Y() > aArea.Bottom() - nHeight / 4)
+                rAfter = true;
+        }
+        return true;
+    }
+
+    bool CanDropAt(const Point& rPos) const
+    {
+        GuidePanel* pPanel = GetGuidePanel();
+        if (!pPanel)
+            return false;
+        OUString aSource;
+        OUString aTarget;
+        bool bInto = false;
+        bool bAfter = false;
+        if (!ResolveDrop(rPos, aSource, aTarget, bInto, bAfter))
+            return false;
+        return pPanel->CanMoveTopicRelative(aSource, aTarget, bInto, bAfter);
+    }
+
+    void DropAt(const Point& rPos)
+    {
+        GuidePanel* pPanel = GetGuidePanel();
+        if (!pPanel)
+            return;
+        OUString aSource;
+        OUString aTarget;
+        bool bInto = false;
+        bool bAfter = false;
+        if (ResolveDrop(rPos, aSource, aTarget, bInto, bAfter))
+            pPanel->MoveTopicRelative(aSource, aTarget, bInto, bAfter);
+    }
+
+    DECL_LINK(FilterChangedHdl, weld::TextWidget&, void);
+    DECL_LINK(FilterActivateHdl, weld::Entry&, bool);
+    DECL_LINK(DragBeginHdl, bool&, bool);
     DECL_LINK(SelectionChangedHdl, weld::ItemView&, void);
 
+    std::unique_ptr<weld::Entry> m_xFilter;
     std::unique_ptr<weld::TreeView> m_xTree;
     std::map<OUString, std::unique_ptr<weld::TreeIter>> m_aIters;
+    rtl::Reference<TransferDataContainer> m_xDragHelper;
+    std::unique_ptr<TopicsDropTarget> m_xDropTarget;
     bool m_bSyncing = false;
+    OUString m_sFilter;
 };
+
+IMPL_LINK_NOARG(GuideTopicsPanel, FilterChangedHdl, weld::TextWidget&, void)
+{
+    Rebuild();
+}
+
+IMPL_LINK_NOARG(GuideTopicsPanel, FilterActivateHdl, weld::Entry&, bool)
+{
+    std::unique_ptr<weld::TreeIter> xFirst = m_xTree->make_iterator();
+    if (m_xTree->get_iter_first(*xFirst))
+    {
+        if (GuidePanel* pPanel = GetGuidePanel())
+        {
+            pPanel->SelectTopic(m_xTree->get_id(*xFirst));
+            pPanel->FocusEditor();
+        }
+    }
+    return true;
+}
+
+IMPL_LINK_NOARG(GuideTopicsPanel, DragBeginHdl, bool&, bool)
+{
+    return !m_sFilter.isEmpty();
+}
 
 IMPL_LINK_NOARG(GuideTopicsPanel, SelectionChangedHdl, weld::ItemView&, void)
 {
@@ -186,6 +326,41 @@ IMPL_LINK_NOARG(GuideTopicsPanel, SelectionChangedHdl, weld::ItemView&, void)
     if (GuidePanel* pPanel = GetGuidePanel())
         pPanel->SelectTopic(aId);
 }
+
+class TopicsDropTarget final : public DropTargetHelper
+{
+public:
+    TopicsDropTarget(GuideTopicsPanel& rPanel, weld::TreeView& rTree)
+        : DropTargetHelper(rTree.get_drop_target())
+        , m_rPanel(rPanel)
+        , m_rTree(rTree)
+    {
+    }
+
+    sal_Int8 AcceptDrop(const AcceptDropEvent& rEvt) override
+    {
+        weld::TreeView* pSource = m_rTree.get_drag_source();
+        if (!pSource || pSource != &m_rTree)
+            return DND_ACTION_NONE;
+        m_rTree.get_dest_row_at_pos(rEvt.maPosPixel, false, true);
+        if (!m_rPanel.CanDropAt(rEvt.maPosPixel))
+            return DND_ACTION_NONE;
+        return DND_ACTION_MOVE;
+    }
+
+    sal_Int8 ExecuteDrop(const ExecuteDropEvent& rEvt) override
+    {
+        weld::TreeView* pSource = m_rTree.get_drag_source();
+        if (!pSource || pSource != &m_rTree)
+            return DND_ACTION_NONE;
+        m_rPanel.DropAt(rEvt.maPosPixel);
+        return DND_ACTION_NONE;
+    }
+
+private:
+    GuideTopicsPanel& m_rPanel;
+    weld::TreeView& m_rTree;
+};
 
 class PanelFactory final
     : public comphelper::WeakComponentImplHelper<css::ui::XUIElementFactory, css::lang::XServiceInfo>

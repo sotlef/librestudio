@@ -78,7 +78,10 @@ set(GUIDE_UI_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/imagedialog.ui"
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/snippetdialog.ui"
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/anchordialog.ui"
-    "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/guidetopicspanel.ui")
+    "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/guidetopicspanel.ui"
+    "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/topicpropertiesdialog.ui"
+    "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/projectsettingsdialog.ui"
+    "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/quickopendialog.ui")
 
 install(FILES ${GUIDE_UICONFIG_MENUBAR_FILES} DESTINATION share/config/soffice.cfg/modules/Guide/menubar)
 install(FILES ${GUIDE_UICONFIG_TOOLBAR_FILES} DESTINATION share/config/soffice.cfg/modules/Guide/toolbar)

@@ -25,6 +25,9 @@ void RunLinkDialog(weld::Window* pParent, GuidePanel& rPanel);
 void RunImageDialog(weld::Window* pParent, GuidePanel& rPanel);
 void RunSnippetsDialog(weld::Window* pParent, GuidePanel& rPanel);
 void RunAnchorDialog(weld::Window* pParent, GuidePanel& rPanel);
+void RunTopicPropertiesDialog(weld::Window* pParent, GuidePanel& rPanel);
+void RunProjectSettingsDialog(weld::Window* pParent, GuidePanel& rPanel);
+void RunQuickOpenDialog(weld::Window* pParent, GuidePanel& rPanel);
 }
 
 /* vim:set shiftwidth=4 softtabstop=4 expandtab: */

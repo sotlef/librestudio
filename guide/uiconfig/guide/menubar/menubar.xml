@@ -16,6 +16,8 @@
             <menu:menuitem menu:id=".uno:GuideSaveProjectAs"/>
             <menu:menuitem menu:id=".uno:GuideSaveProjectAsFolder"/>
             <menu:menuseparator/>
+            <menu:menuitem menu:id=".uno:GuideProjectSettings"/>
+            <menu:menuseparator/>
             <menu:menuitem menu:id=".uno:Quit"/>
         </menu:menupopup>
     </menu:menu>
@@ -32,6 +34,8 @@
             <menu:menuitem menu:id=".uno:GuideFind"/>
             <menu:menuitem menu:id=".uno:GuideFindNext"/>
             <menu:menuitem menu:id=".uno:GuideFindPrevious"/>
+            <menu:menuseparator/>
+            <menu:menuitem menu:id=".uno:GuideQuickOpen"/>
         </menu:menupopup>
     </menu:menu>
     <menu:menu menu:id=".uno:GuideInsertMenu">
@@ -50,7 +54,14 @@
             <menu:menuitem menu:id=".uno:GuideNewTopic"/>
             <menu:menuitem menu:id=".uno:GuideNewSubtopic"/>
             <menu:menuseparator/>
+            <menu:menuitem menu:id=".uno:GuideMoveUp"/>
+            <menu:menuitem menu:id=".uno:GuideMoveDown"/>
+            <menu:menuitem menu:id=".uno:GuidePromote"/>
+            <menu:menuitem menu:id=".uno:GuideDemote"/>
+            <menu:menuitem menu:id=".uno:GuideDuplicateTopic"/>
+            <menu:menuseparator/>
             <menu:menuitem menu:id=".uno:GuideRenameTopic"/>
+            <menu:menuitem menu:id=".uno:GuideTopicProperties"/>
             <menu:menuitem menu:id=".uno:GuideDeleteTopic"/>
         </menu:menupopup>
     </menu:menu>

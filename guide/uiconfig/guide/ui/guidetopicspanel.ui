@@ -24,6 +24,23 @@
     <property name="orientation">vertical</property>
     <property name="spacing">0</property>
     <child>
+      <object class="GtkEntry" id="topic_filter">
+        <property name="visible">True</property>
+        <property name="can-focus">True</property>
+        <property name="hexpand">True</property>
+        <property name="margin-start">4</property>
+        <property name="margin-end">4</property>
+        <property name="margin-top">4</property>
+        <property name="margin-bottom">2</property>
+        <property name="placeholder-text" translatable="yes" context="guidetopicspanel|topic_filter">Filter topics</property>
+      </object>
+      <packing>
+        <property name="expand">False</property>
+        <property name="fill">True</property>
+        <property name="position">0</property>
+      </packing>
+    </child>
+    <child>
       <object class="GtkScrolledWindow" id="topics_scroll">
         <property name="visible">True</property>
         <property name="can-focus">True</property>
@@ -72,7 +89,7 @@
       <packing>
         <property name="expand">True</property>
         <property name="fill">True</property>
-        <property name="position">0</property>
+        <property name="position">1</property>
       </packing>
     </child>
   </object>

@@ -27,12 +27,27 @@
 
 namespace guide
 {
+bool IsValidTopicId(const OUString& rId)
+{
+    if (rId.isEmpty() || rId.getLength() > 128)
+        return false;
+    for (sal_Int32 i = 0; i < rId.getLength(); ++i)
+    {
+        const sal_Unicode c = rId[i];
+        const bool bOk = (c >= u'a' && c <= u'z') || (c >= u'A' && c <= u'Z')
+                         || (c >= u'0' && c <= u'9') || c == u'-' || c == u'_';
+        if (!bOk)
+            return false;
+    }
+    return true;
+}
+
 namespace
 {
 namespace pt = boost::property_tree;
 
 constexpr char ProjectFormat[] = "librestudio-guide-project";
-constexpr char FormatVersion[] = "3";
+constexpr char FormatVersion[] = "4";
 
 std::string Utf8(const OUString& rText)
 {
@@ -44,6 +59,19 @@ OUString GetText(const pt::ptree& rTree, const char* pKey, const OUString& rDefa
     if (auto aValue = rTree.get_optional<std::string>(pKey))
         return OUString::fromUtf8(*aValue);
     return rDefault;
+}
+
+bool GetBool(const pt::ptree& rTree, const char* pKey, bool bDefault)
+{
+    if (auto aValue = rTree.get_optional<std::string>(pKey))
+    {
+        const OUString aText = OUString::fromUtf8(*aValue).trim().toAsciiLowerCase();
+        if (aText == u"true" || aText == u"1" || aText == u"yes")
+            return true;
+        if (aText == u"false" || aText == u"0" || aText == u"no")
+            return false;
+    }
+    return bDefault;
 }
 
 bool ReadFile(const OUString& rUrl, OString& rBytes)
@@ -122,21 +150,6 @@ OUString NormalizeUrl(OUString aUrl)
     return aUrl;
 }
 
-bool IsValidTopicId(const OUString& rId)
-{
-    if (rId.isEmpty() || rId.getLength() > 128)
-        return false;
-    for (sal_Int32 i = 0; i < rId.getLength(); ++i)
-    {
-        const sal_Unicode c = rId[i];
-        const bool bOk = (c >= u'a' && c <= u'z') || (c >= u'A' && c <= u'Z')
-                         || (c >= u'0' && c <= u'9') || c == u'-' || c == u'_';
-        if (!bOk)
-            return false;
-    }
-    return true;
-}
-
 sal_Int32 IdNumber(const OUString& rId)
 {
     const sal_Int32 nDash = rId.lastIndexOf('-');
@@ -152,7 +165,8 @@ sal_Int32 IdNumber(const OUString& rId)
 }
 
 bool ParseManifest(const OString& rBytes, std::vector<GuideTopic>& rTopics,
-                   std::vector<GuideSnippet>& rSnippets, OUString& rError)
+                   std::vector<GuideSnippet>& rSnippets, GuideProjectSettings& rSettings,
+                   OUString& rError)
 {
     try
     {
@@ -164,7 +178,8 @@ bool ParseManifest(const OString& rBytes, std::vector<GuideTopic>& rTopics,
             rError = u"Not a LibreStudio Guide project"_ustr;
             return false;
         }
-        if (aTree.get<std::string>("version", "") != FormatVersion)
+        const std::string aVersion = aTree.get<std::string>("version", "");
+        if (aVersion != FormatVersion && aVersion != "3")
         {
             rError = u"This project format is not supported"_ustr;
             return false;
@@ -181,6 +196,11 @@ bool ParseManifest(const OString& rBytes, std::vector<GuideTopic>& rTopics,
                 aTopic.aId = GetText(rNode, "id", OUString());
                 aTopic.aTitle = GetText(rNode, "title", OUString());
                 aTopic.aParent = GetText(rNode, "parent", OUString());
+                aTopic.aKeywords = GetText(rNode, "keywords", OUString());
+                aTopic.aDescription = GetText(rNode, "description", OUString());
+                if (GetText(rNode, "status", OUString()).toAsciiLowerCase() == u"done")
+                    aTopic.eStatus = TopicStatus::Done;
+                aTopic.bExcluded = GetBool(rNode, "excluded", false);
                 if (aTopic.aId.isEmpty())
                 {
                     do
@@ -265,8 +285,26 @@ bool ParseManifest(const OString& rBytes, std::vector<GuideTopic>& rTopics,
                 aSnippets.push_back(std::move(aSnippet));
             }
         }
+        GuideProjectSettings aSettings;
+        if (auto aProject = aTree.get_child_optional("project"))
+        {
+            aSettings.aTitle = GetText(*aProject, "title", OUString());
+            aSettings.aVersion = GetText(*aProject, "version", aSettings.aVersion);
+            aSettings.aAuthor = GetText(*aProject, "author", OUString());
+            aSettings.aLanguage = GetText(*aProject, "language", aSettings.aLanguage);
+            aSettings.aStartTopic = GetText(*aProject, "startTopic", OUString());
+            aSettings.aTemplate = GetText(*aProject, "template", aSettings.aTemplate);
+            if (aSettings.aTemplate.isEmpty())
+                aSettings.aTemplate = u"classic"_ustr;
+        }
+        if (!aSettings.aStartTopic.isEmpty()
+            && std::none_of(aTopics.begin(), aTopics.end(),
+                            [&](const GuideTopic& rTopic)
+                            { return rTopic.aId == aSettings.aStartTopic; }))
+            aSettings.aStartTopic.clear();
         rTopics = std::move(aTopics);
         rSnippets = std::move(aSnippets);
+        rSettings = std::move(aSettings);
         return true;
     }
     catch (const std::exception& rException)
@@ -278,11 +316,20 @@ bool ParseManifest(const OString& rBytes, std::vector<GuideTopic>& rTopics,
 }
 
 OString BuildManifest(const std::vector<GuideTopic>& rTopics,
-                      const std::vector<GuideSnippet>& rSnippets)
+                      const std::vector<GuideSnippet>& rSnippets,
+                      const GuideProjectSettings& rSettings)
 {
     pt::ptree aTree;
     aTree.put("format", ProjectFormat);
     aTree.put("version", FormatVersion);
+    pt::ptree aProject;
+    aProject.put("title", Utf8(rSettings.aTitle));
+    aProject.put("version", Utf8(rSettings.aVersion));
+    aProject.put("author", Utf8(rSettings.aAuthor));
+    aProject.put("language", Utf8(rSettings.aLanguage));
+    aProject.put("startTopic", Utf8(rSettings.aStartTopic));
+    aProject.put("template", Utf8(rSettings.aTemplate));
+    aTree.add_child("project", aProject);
     pt::ptree aTopics;
     for (const GuideTopic& rTopic : rTopics)
     {
@@ -290,6 +337,10 @@ OString BuildManifest(const std::vector<GuideTopic>& rTopics,
         aNode.put("id", Utf8(rTopic.aId));
         aNode.put("title", Utf8(rTopic.aTitle));
         aNode.put("parent", Utf8(rTopic.aParent));
+        aNode.put("keywords", Utf8(rTopic.aKeywords));
+        aNode.put("description", Utf8(rTopic.aDescription));
+        aNode.put("status", rTopic.eStatus == TopicStatus::Done ? "done" : "draft");
+        aNode.put("excluded", rTopic.bExcluded);
         aTopics.push_back({"", aNode});
     }
     aTree.add_child("topics", aTopics);
@@ -367,6 +418,84 @@ OUString AssetFileName(const OUString& rSuggestedName)
         aName = u"image"_ustr;
     return aName;
 }
+
+bool IsTopicDescendantOf(const std::vector<GuideTopic>& rTopics, const OUString& rMaybeChild,
+                         const OUString& rAncestor)
+{
+    OUString aCurrent = rMaybeChild;
+    std::set<OUString> aSeen;
+    while (!aCurrent.isEmpty() && aSeen.insert(aCurrent).second)
+    {
+        if (aCurrent == rAncestor)
+            return true;
+        const GuideTopic* pTopic = nullptr;
+        for (const GuideTopic& rTopic : rTopics)
+            if (rTopic.aId == aCurrent)
+            {
+                pTopic = &rTopic;
+                break;
+            }
+        if (!pTopic)
+            break;
+        aCurrent = pTopic->aParent;
+    }
+    return false;
+}
+
+std::vector<size_t> SiblingIndices(const std::vector<GuideTopic>& rTopics, const OUString& rParent)
+{
+    std::vector<size_t> aResult;
+    for (size_t i = 0; i < rTopics.size(); ++i)
+    {
+        const bool bMatch = rParent.isEmpty() ? rTopics[i].aParent.isEmpty()
+                                              : rTopics[i].aParent == rParent;
+        if (bMatch)
+            aResult.push_back(i);
+    }
+    return aResult;
+}
+
+size_t FindTopicIndex(const std::vector<GuideTopic>& rTopics, const OUString& rId)
+{
+    for (size_t i = 0; i < rTopics.size(); ++i)
+        if (rTopics[i].aId == rId)
+            return i;
+    return rTopics.size();
+}
+
+bool IsTopicIdChar(sal_Unicode c)
+{
+    return (c >= u'a' && c <= u'z') || (c >= u'A' && c <= u'Z') || (c >= u'0' && c <= u'9')
+           || c == u'-' || c == u'_';
+}
+
+OUString ReplaceTopicLinks(const OUString& rText, const OUString& rOldId, const OUString& rNewId)
+{
+    const OUString aOld = u"topic:"_ustr + rOldId;
+    const OUString aNew = u"topic:"_ustr + rNewId;
+    OUStringBuffer aOut;
+    sal_Int32 nPos = 0;
+    while (nPos < rText.getLength())
+    {
+        const sal_Int32 nFound = rText.indexOf(aOld, nPos);
+        if (nFound < 0)
+        {
+            aOut.append(rText.subView(nPos));
+            break;
+        }
+        const sal_Int32 nEnd = nFound + aOld.getLength();
+        const bool bBoundary = nEnd >= rText.getLength() || !IsTopicIdChar(rText[nEnd]);
+        if (bBoundary)
+        {
+            aOut.append(rText.subView(nPos, nFound - nPos));
+            aOut.append(aNew);
+        }
+        else
+            aOut.append(rText.subView(nPos, nEnd - nPos));
+        nPos = nEnd;
+    }
+    return aOut.makeStringAndClear();
+}
 }
 
 GuideProject::GuideProject() { Reset(); }
@@ -376,6 +505,7 @@ void GuideProject::Reset()
     maTopics.clear();
     maSnippets.clear();
     maAssets.clear();
+    maSettings = GuideProjectSettings();
     msUrl.clear();
     mbModified = false;
     mnNextId = 2;
@@ -451,7 +581,8 @@ bool GuideProject::Load(const OUString& rUrl, OUString& rError)
     }
     std::vector<GuideTopic> aTopics;
     std::vector<GuideSnippet> aSnippets;
-    if (!ParseManifest(itManifest->second, aTopics, aSnippets, rError))
+    GuideProjectSettings aSettings;
+    if (!ParseManifest(itManifest->second, aTopics, aSnippets, aSettings, rError))
         return false;
     std::map<OUString, OString> aAssets;
     for (const auto& [rName, rData] : aEntries)
@@ -476,6 +607,7 @@ bool GuideProject::Load(const OUString& rUrl, OUString& rError)
     maTopics = std::move(aTopics);
     maSnippets = std::move(aSnippets);
     maAssets = std::move(aAssets);
+    maSettings = std::move(aSettings);
     msUrl = aUrl;
     mbModified = false;
     mnNextId = 1;
@@ -490,7 +622,7 @@ bool GuideProject::Save(const OUString& rUrl, OUString& rError)
     const OUString aUrl = NormalizeUrl(rUrl);
     try
     {
-        const OString aManifest = BuildManifest(maTopics, maSnippets);
+        const OString aManifest = BuildManifest(maTopics, maSnippets, maSettings);
         if (bFolder)
         {
             if (PathExists(aUrl))
@@ -644,6 +776,13 @@ OUString GuideProject::DisplayName() const
     return rtl::Uri::decode(aTail, rtl_UriDecodeWithCharset, RTL_TEXTENCODING_UTF8);
 }
 
+OUString GuideProject::ProjectTitle() const
+{
+    if (!maSettings.aTitle.isEmpty())
+        return maSettings.aTitle;
+    return DisplayName();
+}
+
 GuideTopic* GuideProject::Find(const OUString& rId)
 {
     for (GuideTopic& rTopic : maTopics)
@@ -686,6 +825,214 @@ OUString GuideProject::NewId()
         if (!Find(aId))
             return aId;
     }
+}
+
+bool GuideProject::RenameTopicId(const OUString& rOldId, const OUString& rNewId, OUString& rError)
+{
+    if (!IsValidTopicId(rNewId))
+    {
+        rError = u"Topic id may contain only A-Z, a-z, 0-9, '-' and '_' and cannot be empty"_ustr;
+        return false;
+    }
+    GuideTopic* pTopic = Find(rOldId);
+    if (!pTopic || !IsValidTopicId(rOldId))
+    {
+        rError = u"Topic not found"_ustr;
+        return false;
+    }
+    if (rOldId == rNewId)
+        return true;
+    if (Find(rNewId))
+    {
+        rError = u"A topic with this id already exists"_ustr;
+        return false;
+    }
+    for (GuideTopic& rTopic : maTopics)
+    {
+        if (rTopic.aParent == rOldId)
+            rTopic.aParent = rNewId;
+        rTopic.aContent = ReplaceTopicLinks(rTopic.aContent, rOldId, rNewId);
+    }
+    for (GuideSnippet& rSnippet : maSnippets)
+        rSnippet.aContent = ReplaceTopicLinks(rSnippet.aContent, rOldId, rNewId);
+    if (maSettings.aStartTopic == rOldId)
+        maSettings.aStartTopic = rNewId;
+    pTopic = Find(rOldId);
+    if (pTopic)
+        pTopic->aId = rNewId;
+    mnNextId = std::max(mnNextId, IdNumber(rNewId) + 1);
+    return true;
+}
+
+bool GuideProject::MoveTopicUp(const OUString& rId)
+{
+    const size_t nTopic = FindTopicIndex(maTopics, rId);
+    if (nTopic == maTopics.size())
+        return false;
+    const std::vector<size_t> aSiblings = SiblingIndices(maTopics, maTopics[nTopic].aParent);
+    for (size_t i = 0; i < aSiblings.size(); ++i)
+    {
+        if (aSiblings[i] == nTopic)
+        {
+            if (i == 0)
+                return false;
+            std::swap(maTopics[aSiblings[i - 1]], maTopics[nTopic]);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool GuideProject::MoveTopicDown(const OUString& rId)
+{
+    const size_t nTopic = FindTopicIndex(maTopics, rId);
+    if (nTopic == maTopics.size())
+        return false;
+    const std::vector<size_t> aSiblings = SiblingIndices(maTopics, maTopics[nTopic].aParent);
+    for (size_t i = 0; i < aSiblings.size(); ++i)
+    {
+        if (aSiblings[i] == nTopic)
+        {
+            if (i + 1 >= aSiblings.size())
+                return false;
+            std::swap(maTopics[aSiblings[i + 1]], maTopics[nTopic]);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool GuideProject::PromoteTopic(const OUString& rId)
+{
+    const size_t nTopic = FindTopicIndex(maTopics, rId);
+    if (nTopic == maTopics.size() || maTopics[nTopic].aParent.isEmpty())
+        return false;
+    const OUString aParentId = maTopics[nTopic].aParent;
+    const size_t nParent = FindTopicIndex(maTopics, aParentId);
+    if (nParent == maTopics.size())
+        return false;
+    maTopics[nTopic].aParent = maTopics[nParent].aParent;
+    GuideTopic aMoved = std::move(maTopics[nTopic]);
+    maTopics.erase(maTopics.begin() + nTopic);
+    const size_t nParentAfter = FindTopicIndex(maTopics, aParentId);
+    maTopics.insert(maTopics.begin() + nParentAfter + 1, std::move(aMoved));
+    return true;
+}
+
+bool GuideProject::DemoteTopic(const OUString& rId)
+{
+    const size_t nTopic = FindTopicIndex(maTopics, rId);
+    if (nTopic == maTopics.size())
+        return false;
+    const std::vector<size_t> aSiblings = SiblingIndices(maTopics, maTopics[nTopic].aParent);
+    for (size_t i = 0; i < aSiblings.size(); ++i)
+    {
+        if (aSiblings[i] != nTopic)
+            continue;
+        if (i == 0)
+            return false;
+        const OUString aPrevId = maTopics[aSiblings[i - 1]].aId;
+        maTopics[nTopic].aParent = aPrevId;
+        GuideTopic aMoved = std::move(maTopics[nTopic]);
+        maTopics.erase(maTopics.begin() + nTopic);
+        const size_t nPrev = FindTopicIndex(maTopics, aPrevId);
+        size_t nInsert = nPrev + 1;
+        for (size_t k = 0; k < maTopics.size(); ++k)
+            if (maTopics[k].aParent == aPrevId && k + 1 > nInsert)
+                nInsert = k + 1;
+        maTopics.insert(maTopics.begin() + nInsert, std::move(aMoved));
+        return true;
+    }
+    return false;
+}
+
+OUString GuideProject::DuplicateTopic(const OUString& rId)
+{
+    const size_t nTopic = FindTopicIndex(maTopics, rId);
+    if (nTopic == maTopics.size())
+        return {};
+    GuideTopic aCopy = maTopics[nTopic];
+    aCopy.aId = NewId();
+    if (!aCopy.aTitle.isEmpty())
+        aCopy.aTitle += u" (copy)"_ustr;
+    const OUString aNewId = aCopy.aId;
+    maTopics.insert(maTopics.begin() + nTopic + 1, std::move(aCopy));
+    return aNewId;
+}
+
+bool GuideProject::MoveTopicTo(const OUString& rId, const OUString& rNewParent, sal_Int32 nIndex)
+{
+    const size_t nTopic = FindTopicIndex(maTopics, rId);
+    if (nTopic == maTopics.size())
+        return false;
+    if (!rNewParent.isEmpty()
+        && (rNewParent == rId || !Find(rNewParent)
+            || IsTopicDescendantOf(maTopics, rNewParent, rId)))
+        return false;
+    GuideTopic aMoved = maTopics[nTopic];
+    aMoved.aParent = rNewParent;
+    maTopics.erase(maTopics.begin() + nTopic);
+    const std::vector<size_t> aSiblings = SiblingIndices(maTopics, rNewParent);
+    if (nIndex < 0 || nIndex > static_cast<sal_Int32>(aSiblings.size()))
+        nIndex = static_cast<sal_Int32>(aSiblings.size());
+    size_t nInsert = maTopics.size();
+    if (aSiblings.empty())
+    {
+        if (!rNewParent.isEmpty())
+        {
+            const size_t nParent = FindTopicIndex(maTopics, rNewParent);
+            if (nParent < maTopics.size())
+                nInsert = nParent + 1;
+        }
+    }
+    else if (nIndex >= static_cast<sal_Int32>(aSiblings.size()))
+        nInsert = aSiblings.back() + 1;
+    else
+        nInsert = aSiblings[nIndex];
+    maTopics.insert(maTopics.begin() + nInsert, std::move(aMoved));
+    return true;
+}
+
+bool GuideProject::CanMoveTopicRelative(const OUString& rId, const OUString& rTargetId, bool bInto,
+                                        bool bAfter) const
+{
+    if (FindTopicIndex(maTopics, rId) == maTopics.size())
+        return false;
+    if (rTargetId.isEmpty())
+        return true;
+    if (rTargetId == rId)
+        return false;
+    const GuideTopic* pTarget = Find(rTargetId);
+    if (!pTarget)
+        return false;
+    if (bInto)
+        return !IsTopicDescendantOf(maTopics, rTargetId, rId);
+    const OUString& rParent = pTarget->aParent;
+    return rParent.isEmpty()
+           || (rParent != rId && !IsTopicDescendantOf(maTopics, rParent, rId));
+}
+
+bool GuideProject::MoveTopicRelative(const OUString& rId, const OUString& rTargetId, bool bInto,
+                                     bool bAfter)
+{
+    if (!CanMoveTopicRelative(rId, rTargetId, bInto, bAfter))
+        return false;
+    if (rTargetId.isEmpty())
+        return MoveTopicTo(rId, OUString(), -1);
+    if (bInto)
+        return MoveTopicTo(rId, rTargetId, -1);
+    const GuideTopic* pTarget = Find(rTargetId);
+    if (!pTarget)
+        return false;
+    const OUString aParent = pTarget->aParent;
+    std::vector<const GuideTopic*> aSiblings;
+    for (const GuideTopic& rTopic : maTopics)
+        if (rTopic.aId != rId && rTopic.aParent == aParent)
+            aSiblings.push_back(&rTopic);
+    for (size_t i = 0; i < aSiblings.size(); ++i)
+        if (aSiblings[i]->aId == rTargetId)
+            return MoveTopicTo(rId, aParent, static_cast<sal_Int32>(i) + (bAfter ? 1 : 0));
+    return false;
 }
 
 const OString* GuideProject::FindAsset(const OUString& rPath) const

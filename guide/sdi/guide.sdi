@@ -308,6 +308,54 @@ SfxVoidItem GuideInsertAnchor SID_GUIDE_INSERTANCHOR
     AutoUpdate = FALSE, FastCall = FALSE, ReadOnlyDoc = TRUE, Toggle = FALSE, Container = FALSE, RecordAbsolute = FALSE, RecordPerSet;
     AccelConfig = TRUE, MenuConfig = TRUE, ToolBoxConfig = FALSE, GroupId = SfxGroupId::Application;
 ]
+SfxVoidItem GuideMoveUp SID_GUIDE_MOVEUP
+()
+[
+    AutoUpdate = FALSE, FastCall = FALSE, ReadOnlyDoc = TRUE, Toggle = FALSE, Container = FALSE, RecordAbsolute = FALSE, RecordPerSet;
+    AccelConfig = TRUE, MenuConfig = TRUE, ToolBoxConfig = TRUE, GroupId = SfxGroupId::Application;
+]
+SfxVoidItem GuideMoveDown SID_GUIDE_MOVEDOWN
+()
+[
+    AutoUpdate = FALSE, FastCall = FALSE, ReadOnlyDoc = TRUE, Toggle = FALSE, Container = FALSE, RecordAbsolute = FALSE, RecordPerSet;
+    AccelConfig = TRUE, MenuConfig = TRUE, ToolBoxConfig = TRUE, GroupId = SfxGroupId::Application;
+]
+SfxVoidItem GuidePromote SID_GUIDE_PROMOTE
+()
+[
+    AutoUpdate = FALSE, FastCall = FALSE, ReadOnlyDoc = TRUE, Toggle = FALSE, Container = FALSE, RecordAbsolute = FALSE, RecordPerSet;
+    AccelConfig = TRUE, MenuConfig = TRUE, ToolBoxConfig = TRUE, GroupId = SfxGroupId::Application;
+]
+SfxVoidItem GuideDemote SID_GUIDE_DEMOTE
+()
+[
+    AutoUpdate = FALSE, FastCall = FALSE, ReadOnlyDoc = TRUE, Toggle = FALSE, Container = FALSE, RecordAbsolute = FALSE, RecordPerSet;
+    AccelConfig = TRUE, MenuConfig = TRUE, ToolBoxConfig = TRUE, GroupId = SfxGroupId::Application;
+]
+SfxVoidItem GuideDuplicateTopic SID_GUIDE_DUPLICATETOPIC
+()
+[
+    AutoUpdate = FALSE, FastCall = FALSE, ReadOnlyDoc = TRUE, Toggle = FALSE, Container = FALSE, RecordAbsolute = FALSE, RecordPerSet;
+    AccelConfig = TRUE, MenuConfig = TRUE, ToolBoxConfig = TRUE, GroupId = SfxGroupId::Application;
+]
+SfxVoidItem GuideTopicProperties SID_GUIDE_TOPICPROPERTIES
+()
+[
+    AutoUpdate = FALSE, FastCall = FALSE, ReadOnlyDoc = TRUE, Toggle = FALSE, Container = FALSE, RecordAbsolute = FALSE, RecordPerSet;
+    AccelConfig = TRUE, MenuConfig = TRUE, ToolBoxConfig = TRUE, GroupId = SfxGroupId::Application;
+]
+SfxVoidItem GuideProjectSettings SID_GUIDE_PROJECTSETTINGS
+()
+[
+    AutoUpdate = FALSE, FastCall = FALSE, ReadOnlyDoc = TRUE, Toggle = FALSE, Container = FALSE, RecordAbsolute = FALSE, RecordPerSet;
+    AccelConfig = TRUE, MenuConfig = TRUE, ToolBoxConfig = TRUE, GroupId = SfxGroupId::Application;
+]
+SfxVoidItem GuideQuickOpen SID_GUIDE_QUICKOPEN
+()
+[
+    AutoUpdate = FALSE, FastCall = FALSE, ReadOnlyDoc = TRUE, Toggle = FALSE, Container = FALSE, RecordAbsolute = FALSE, RecordPerSet;
+    AccelConfig = TRUE, MenuConfig = TRUE, ToolBoxConfig = TRUE, GroupId = SfxGroupId::Application;
+]
 SfxVoidItem GuideInsertMenu SID_GUIDE_INSERTMENU
 ()
 [
@@ -380,6 +428,14 @@ shell guide_Shell
     SID_GUIDE_OPENFOLDER [ ExecMethod = Execute; ]
     SID_GUIDE_SAVEFOLDER [ ExecMethod = Execute; ]
     SID_GUIDE_SNIPPETS [ ExecMethod = Execute; StateMethod = GetState; ]
+    SID_GUIDE_MOVEUP [ ExecMethod = Execute; StateMethod = GetState; ]
+    SID_GUIDE_MOVEDOWN [ ExecMethod = Execute; StateMethod = GetState; ]
+    SID_GUIDE_PROMOTE [ ExecMethod = Execute; StateMethod = GetState; ]
+    SID_GUIDE_DEMOTE [ ExecMethod = Execute; StateMethod = GetState; ]
+    SID_GUIDE_DUPLICATETOPIC [ ExecMethod = Execute; StateMethod = GetState; ]
+    SID_GUIDE_TOPICPROPERTIES [ ExecMethod = Execute; StateMethod = GetState; ]
+    SID_GUIDE_PROJECTSETTINGS [ ExecMethod = Execute; StateMethod = GetState; ]
+    SID_GUIDE_QUICKOPEN [ ExecMethod = Execute; StateMethod = GetState; ]
     SID_GUIDE_INSERTMENU [ StateMethod = GetState; ]
     SID_GUIDE_UNDO [ ExecMethod = Execute; ]
     SID_GUIDE_REDO [ ExecMethod = Execute; ]

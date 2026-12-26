@@ -105,14 +105,103 @@ OUString ResolveExportLink(const OUString& rUrl)
     return aResult;
 }
 
-OUString PageFor(const OUString& rTitle, const OUString& rToc, const OUString& rBody)
+OUString PageFor(const OUString& rTitle, const OUString& rProjectTitle, const OUString& rToc,
+                 const OUString& rBody, const GuideProjectSettings& rSettings)
 {
-    return u"<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">"_ustr
+    const OUString aLang = rSettings.aLanguage.isEmpty() ? u"en"_ustr : rSettings.aLanguage;
+    OUString aMeta;
+    if (!rSettings.aAuthor.isEmpty())
+        aMeta += u"<meta name=\"author\" content=\""_ustr + EscapeHtmlText(rSettings.aAuthor)
+                 + u"\">"_ustr;
+    if (!rSettings.aVersion.isEmpty())
+        aMeta += u"<meta name=\"version\" content=\""_ustr + EscapeHtmlText(rSettings.aVersion)
+                 + u"\">"_ustr;
+    OUString aMetaText;
+    if (!rSettings.aAuthor.isEmpty())
+        aMetaText += rSettings.aAuthor;
+    if (!rSettings.aVersion.isEmpty())
+    {
+        if (!aMetaText.isEmpty())
+            aMetaText += u" · "_ustr;
+        aMetaText += u"v"_ustr + rSettings.aVersion;
+    }
+    OUString aFooter;
+    if (!aMetaText.isEmpty())
+        aFooter = u"<p class=\"meta\">"_ustr + EscapeHtmlText(aMetaText) + u"</p>"_ustr;
+    return u"<!DOCTYPE html>\n<html lang=\""_ustr + EscapeHtmlText(aLang)
+           + u"\"><head><meta charset=\"utf-8\">"_ustr
            + u"<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"_ustr
-           + u"<title>"_ustr + EscapeHtmlText(rTitle) + u"</title>"_ustr
-           + u"<link rel=\"stylesheet\" href=\"style.css\"></head><body>"_ustr
-           + u"<nav class=\"toc\"><h2>"_ustr + EscapeHtmlText(rTitle) + u"</h2>"_ustr + rToc
-           + u"</nav><main class=\"content\">"_ustr + rBody + u"</main></body></html>\n"_ustr;
+           + aMeta + u"<title>"_ustr + EscapeHtmlText(rTitle)
+           + u"</title><link rel=\"stylesheet\" href=\"style.css\"></head><body>"_ustr
+           + u"<nav class=\"toc\"><h2>"_ustr + EscapeHtmlText(rProjectTitle) + u"</h2>"_ustr
+           + rToc + aFooter + u"</nav><main class=\"content\">"_ustr + rBody
+           + u"</main></body></html>\n"_ustr;
+}
+
+OUString StyleForTemplate(const OUString& rTemplate)
+{
+    if (rTemplate == u"minimal"_ustr)
+        return u"body{margin:0 auto;max-width:860px;padding:24px 32px;font-family:sans-serif;"
+               "color:#111;line-height:1.55;}"
+               "nav.toc{margin-bottom:24px;padding-bottom:12px;border-bottom:1px solid #ddd;}"
+               "nav.toc h2{font-size:16pt;margin:0 0 8px;}"
+               "nav.toc ul{list-style:none;padding-left:16px;margin:0;}"
+               "nav.toc a{text-decoration:none;color:#0366d6;}"
+               "nav.toc a:hover{text-decoration:underline;}"
+               "main.content{padding:0;}"
+               "h1,h2,h3{color:#111;line-height:1.25;margin:0.6em 0 0.3em;}"
+               "h1{font-size:24pt;}"
+               "h2{font-size:18pt;}"
+               "h3{font-size:14pt;}"
+               "p{margin:0.4em 0;}"
+               "blockquote{margin:0.6em 0;padding-left:8pt;border-left:3px solid #ddd;color:#555;}"
+               "pre{margin:0.6em 0;font-family:'Liberation Mono','DejaVu Sans Mono',monospace;"
+               "font-size:11pt;background:#f6f8fa;padding:8pt 12pt;white-space:pre-wrap;}"
+               "hr{border:none;border-top:1px solid #bbb;margin:12pt 0;}"
+               "figure{margin:8pt 0;}"
+               "figcaption{font-size:9pt;color:#555;margin-top:2pt;}"
+               "ul,ol{margin-top:0;margin-bottom:0;padding-left:24pt;}"
+               "li{margin:0;}"_ustr;
+    if (rTemplate == u"dark"_ustr)
+        return u"body{margin:0;font-family:sans-serif;display:flex;min-height:100vh;color:#ddd;"
+               "background:#121212;}"
+               "nav.toc{width:240px;padding:16px;background:#1b1b1b;border-right:1px solid #333;}"
+               "nav.toc h2{color:#fff;}"
+               "nav.toc ul{list-style:none;padding-left:16px;}"
+               "nav.toc a{text-decoration:none;color:#7cb7ff;}"
+               "main.content{padding:24px 32px;max-width:860px;line-height:1.5;}"
+               "h1,h2,h3{color:#fff;line-height:1.25;margin:0;font-family:sans-serif;}"
+               "h1{font-size:24pt;}"
+               "h2{font-size:18pt;}"
+               "h3{font-size:14pt;}"
+               "p{margin:0;}"
+               "blockquote{margin-left:0;margin-right:0;padding-left:8pt;border-left:3px solid #444;"
+               "color:#aaa;}"
+               "pre{margin:0;font-family:'Liberation Mono','DejaVu Sans Mono',monospace;"
+               "font-size:11pt;background:#1f1f1f;color:#ddd;padding:8pt 12pt;white-space:pre-wrap;}"
+               "hr{border:none;border-top:1px solid #555;margin:12pt 0;}"
+               "figure{margin:8pt 0;}"
+               "figcaption{font-size:9pt;color:#aaa;margin-top:2pt;}"
+               "ul,ol{margin-top:0;margin-bottom:0;padding-left:24pt;}"
+               "li{margin:0;}"_ustr;
+    return u"body{margin:0;font-family:sans-serif;display:flex;min-height:100vh;color:#222;}"
+           "nav.toc{width:240px;padding:16px;background:#f4f4f4;border-right:1px solid #ddd;}"
+           "nav.toc ul{list-style:none;padding-left:16px;}"
+           "nav.toc a{text-decoration:none;color:#1a4f8b;}"
+           "main.content{padding:24px 32px;max-width:860px;line-height:1.5;}"
+           "h1,h2,h3{color:#1a4f8b;line-height:1.25;margin:0;font-family:sans-serif;}"
+           "h1{font-size:24pt;}"
+           "h2{font-size:18pt;}"
+           "h3{font-size:14pt;}"
+           "p{margin:0;}"
+           "blockquote{margin-left:0;margin-right:0;padding-left:8pt;border-left:3px solid #ddd;color:#555;}"
+           "pre{margin:0;font-family:'Liberation Mono','DejaVu Sans Mono',monospace;"
+           "font-size:11pt;background:#f6f8fa;padding:8pt 12pt;white-space:pre-wrap;}"
+           "hr{border:none;border-top:1px solid #bbb;margin:12pt 0;}"
+           "figure{margin:8pt 0;}"
+           "figcaption{font-size:9pt;color:#555;margin-top:2pt;}"
+           "ul,ol{margin-top:0;margin-bottom:0;padding-left:24pt;}"
+           "li{margin:0;}"_ustr;
 }
 }
 
@@ -320,6 +409,192 @@ bool GuidePanel::SaveProject(const OUString& rUrl)
     }
     NotifyChanged();
     return true;
+}
+
+const GuideTopic* GuidePanel::CurrentTopic() const
+{
+    if (m_sCurrentId.isEmpty())
+        return nullptr;
+    return m_aProject.Find(m_sCurrentId);
+}
+
+void GuidePanel::ApplyProjectSettings(const GuideProjectSettings& rSettings)
+{
+    GuideProjectSettings aSettings = rSettings;
+    aSettings.aTitle = aSettings.aTitle.trim();
+    aSettings.aVersion = aSettings.aVersion.trim();
+    aSettings.aAuthor = aSettings.aAuthor.trim();
+    aSettings.aLanguage = aSettings.aLanguage.trim();
+    if (aSettings.aTemplate.isEmpty())
+        aSettings.aTemplate = u"classic"_ustr;
+    if (!aSettings.aStartTopic.isEmpty() && !m_aProject.Find(aSettings.aStartTopic))
+        aSettings.aStartTopic.clear();
+    m_aProject.Settings() = std::move(aSettings);
+    MarkModified();
+    NotifyChanged();
+}
+
+bool GuidePanel::ApplyTopicProperties(const OUString& rOldId, const TopicProperties& rProps,
+                                      OUString& rError)
+{
+    CommitCurrentTopic();
+    GuideTopic* pTopic = m_aProject.Find(rOldId);
+    if (!pTopic)
+    {
+        rError = u"Topic not found"_ustr;
+        return false;
+    }
+    const OUString aNewId = rProps.aId.trim();
+    const OUString aTitle = rProps.aTitle.trim();
+    if (aTitle.isEmpty())
+    {
+        rError = u"Topic title cannot be empty"_ustr;
+        return false;
+    }
+    if (!IsValidTopicId(aNewId))
+    {
+        rError = u"Topic id may contain only A-Z, a-z, 0-9, '-' and '_' and cannot be empty"_ustr;
+        return false;
+    }
+    const bool bIdChanged = aNewId != rOldId;
+    if (bIdChanged)
+    {
+        if (m_aProject.Find(aNewId))
+        {
+            rError = u"A topic with this id already exists"_ustr;
+            return false;
+        }
+        if (!m_aProject.RenameTopicId(rOldId, aNewId, rError))
+            return false;
+        pTopic = m_aProject.Find(aNewId);
+        if (!pTopic)
+            return false;
+        if (m_sCurrentId == rOldId)
+            m_sCurrentId = aNewId;
+    }
+    pTopic->aTitle = aTitle;
+    pTopic->aKeywords = rProps.aKeywords.trim();
+    pTopic->aDescription = rProps.aDescription.trim();
+    pTopic->eStatus = rProps.eStatus;
+    pTopic->bExcluded = rProps.bExcluded;
+    if (m_sCurrentId == pTopic->aId)
+    {
+        if (m_xTitle)
+        {
+            m_bSyncing = true;
+            m_xTitle->set_text(pTopic->aTitle);
+            m_bSyncing = false;
+        }
+        if (bIdChanged && m_xEditor)
+        {
+            m_xEditor->LoadMarkdown(pTopic->aContent);
+            m_xEditor->ScrollToTop();
+        }
+    }
+    NotifyTopicListChanged();
+    NotifyCurrentTopicChanged();
+    MarkModified();
+    NotifyChanged();
+    return true;
+}
+
+bool GuidePanel::MoveTopicUp()
+{
+    if (m_sCurrentId.isEmpty() || !m_aProject.MoveTopicUp(m_sCurrentId))
+        return false;
+    NotifyTopicListChanged();
+    MarkModified();
+    NotifyChanged();
+    return true;
+}
+
+bool GuidePanel::MoveTopicDown()
+{
+    if (m_sCurrentId.isEmpty() || !m_aProject.MoveTopicDown(m_sCurrentId))
+        return false;
+    NotifyTopicListChanged();
+    MarkModified();
+    NotifyChanged();
+    return true;
+}
+
+bool GuidePanel::PromoteTopic()
+{
+    if (m_sCurrentId.isEmpty() || !m_aProject.PromoteTopic(m_sCurrentId))
+        return false;
+    NotifyTopicListChanged();
+    MarkModified();
+    NotifyChanged();
+    return true;
+}
+
+bool GuidePanel::DemoteTopic()
+{
+    if (m_sCurrentId.isEmpty() || !m_aProject.DemoteTopic(m_sCurrentId))
+        return false;
+    NotifyTopicListChanged();
+    MarkModified();
+    NotifyChanged();
+    return true;
+}
+
+bool GuidePanel::DuplicateTopic()
+{
+    if (m_sCurrentId.isEmpty())
+        return false;
+    CommitCurrentTopic();
+    const OUString aNewId = m_aProject.DuplicateTopic(m_sCurrentId);
+    if (aNewId.isEmpty())
+        return false;
+    NotifyTopicListChanged();
+    ShowTopic(aNewId);
+    MarkModified();
+    NotifyChanged();
+    return true;
+}
+
+bool GuidePanel::CanMoveTopicRelative(const OUString& rId, const OUString& rTargetId, bool bInto,
+                                      bool bAfter) const
+{
+    return m_aProject.CanMoveTopicRelative(rId, rTargetId, bInto, bAfter);
+}
+
+bool GuidePanel::MoveTopicRelative(const OUString& rId, const OUString& rTargetId, bool bInto,
+                                   bool bAfter)
+{
+    if (!m_aProject.MoveTopicRelative(rId, rTargetId, bInto, bAfter))
+        return false;
+    NotifyTopicListChanged();
+    MarkModified();
+    NotifyChanged();
+    return true;
+}
+
+std::vector<std::pair<OUString, OUString>> GuidePanel::TopicPathChoices() const
+{
+    std::vector<std::pair<OUString, OUString>> aResult;
+    for (const GuideTopic& rTopic : m_aProject.Topics())
+    {
+        std::vector<OUString> aParts;
+        const GuideTopic* pCurrent = &rTopic;
+        std::set<const GuideTopic*> aSeen;
+        while (pCurrent && aSeen.insert(pCurrent).second)
+        {
+            aParts.push_back(pCurrent->aTitle);
+            if (pCurrent->aParent.isEmpty())
+                break;
+            pCurrent = m_aProject.Find(pCurrent->aParent);
+        }
+        OUString aPath;
+        for (auto it = aParts.rbegin(); it != aParts.rend(); ++it)
+        {
+            if (!aPath.isEmpty())
+                aPath += u" / "_ustr;
+            aPath += *it;
+        }
+        aResult.emplace_back(rTopic.aId, aPath);
+    }
+    return aResult;
 }
 
 void GuidePanel::AddTopic(bool bChild)
@@ -729,6 +1004,31 @@ bool GuidePanel::ExportHtml(const OUString& rIndexUrl, OUString& rError)
     for (const GuideTopic& rTopic : m_aProject.Topics())
         aKnown.insert(rTopic.aId);
 
+    std::vector<const GuideTopic*> aBuildOrder;
+    std::set<OUString> aVisited;
+    std::function<void(const OUString&)> collect = [&](const OUString& rParent)
+    {
+        for (const GuideTopic& rTopic : m_aProject.Topics())
+        {
+            const OUString aParent = aKnown.count(rTopic.aParent) ? rTopic.aParent : OUString();
+            if (aParent != rParent || !aVisited.insert(rTopic.aId).second)
+                continue;
+            if (rTopic.bExcluded)
+                continue;
+            aBuildOrder.push_back(&rTopic);
+            collect(rTopic.aId);
+        }
+    };
+    collect(OUString());
+    if (aBuildOrder.empty())
+    {
+        rError = u"All topics are excluded from the build"_ustr;
+        return false;
+    }
+    std::set<OUString> aIncluded;
+    for (const GuideTopic* pTopic : aBuildOrder)
+        aIncluded.insert(pTopic->aId);
+
     std::function<void(const OUString&, OUString&)> tocLevel
         = [&](const OUString& rParent, OUString& rOut)
     {
@@ -736,7 +1036,7 @@ bool GuidePanel::ExportHtml(const OUString& rIndexUrl, OUString& rError)
         for (const GuideTopic& rTopic : m_aProject.Topics())
         {
             const OUString aParent = aKnown.count(rTopic.aParent) ? rTopic.aParent : OUString();
-            if (aParent != rParent)
+            if (aParent != rParent || !aIncluded.count(rTopic.aId))
                 continue;
             rOut += u"<li><a href=\""_ustr + SafeFileName(rTopic.aId) + u".html\">"_ustr
                     + EscapeHtmlText(rTopic.aTitle) + u"</a>"_ustr;
@@ -748,26 +1048,9 @@ bool GuidePanel::ExportHtml(const OUString& rIndexUrl, OUString& rError)
     OUString aToc;
     tocLevel(OUString(), aToc);
 
-    const OUString aStyle
-        = u"body{margin:0;font-family:sans-serif;display:flex;min-height:100vh;color:#222;}"
-          "nav.toc{width:240px;padding:16px;background:#f4f4f4;border-right:1px solid #ddd;}"
-          "nav.toc ul{list-style:none;padding-left:16px;}"
-          "nav.toc a{text-decoration:none;color:#1a4f8b;}"
-          "main.content{padding:24px 32px;max-width:860px;line-height:1.5;}"
-          "h1,h2,h3{color:#1a4f8b;line-height:1.25;margin:0;font-family:sans-serif;}"
-          "h1{font-size:24pt;}"
-          "h2{font-size:18pt;}"
-          "h3{font-size:14pt;}"
-          "p{margin:0;}"
-          "blockquote{margin-left:0;margin-right:0;padding-left:8pt;border-left:3px solid #ddd;color:#555;}"
-          "pre{margin:0;font-family:'Liberation Mono','DejaVu Sans Mono',monospace;"
-          "font-size:11pt;background:#f6f8fa;padding:8pt 12pt;white-space:pre-wrap;}"
-          "hr{border:none;border-top:1px solid #bbb;margin:12pt 0;}"
-          "figure{margin:8pt 0;}"
-          "figcaption{font-size:9pt;color:#555;margin-top:2pt;}"
-          "ul,ol{margin-top:0;margin-bottom:0;padding-left:24pt;}"
-          "li{margin:0;}"_ustr;
-    if (!WriteUtf8File(aDir + u"/style.css"_ustr, aStyle))
+    const GuideProjectSettings& rSettings = m_aProject.Settings();
+    const OUString aProjectTitle = m_aProject.ProjectTitle();
+    if (!WriteUtf8File(aDir + u"/style.css"_ustr, StyleForTemplate(rSettings.aTemplate)))
     {
         rError = u"Cannot write the HTML output"_ustr;
         return false;
@@ -776,17 +1059,17 @@ bool GuidePanel::ExportHtml(const OUString& rIndexUrl, OUString& rError)
     const OUString aSavedId = m_sCurrentId;
     m_bSyncing = true;
     bool bOk = true;
-    for (const GuideTopic& rTopic : m_aProject.Topics())
+    for (const GuideTopic* pTopic : aBuildOrder)
     {
         if (!m_xEditor)
         {
             bOk = false;
             break;
         }
-        m_xEditor->LoadMarkdown(rTopic.aContent);
+        m_xEditor->LoadMarkdown(pTopic->aContent);
         const OUString aBody = m_xEditor->ToHtml(&ResolveExportLink);
-        const OUString aUrl = aDir + u"/"_ustr + SafeFileName(rTopic.aId) + u".html"_ustr;
-        if (!WriteUtf8File(aUrl, PageFor(rTopic.aTitle, aToc, aBody)))
+        const OUString aUrl = aDir + u"/"_ustr + SafeFileName(pTopic->aId) + u".html"_ustr;
+        if (!WriteUtf8File(aUrl, PageFor(pTopic->aTitle, aProjectTitle, aToc, aBody, rSettings)))
         {
             bOk = false;
             break;
@@ -811,9 +1094,15 @@ bool GuidePanel::ExportHtml(const OUString& rIndexUrl, OUString& rError)
             return false;
         }
     }
-    OUString aIndexBody = u"<h1>"_ustr + EscapeHtmlText(m_aProject.DisplayName())
-                          + u"</h1>"_ustr + u"<p>Published by LibreStudio Guide.</p>"_ustr;
-    if (!WriteUtf8File(rIndexUrl, PageFor(m_aProject.DisplayName(), aToc, aIndexBody)))
+    OUString aStartId = rSettings.aStartTopic;
+    if (aStartId.isEmpty() || !aIncluded.count(aStartId))
+        aStartId = aBuildOrder.front()->aId;
+    OUString aIndexBody = u"<h1>"_ustr + EscapeHtmlText(aProjectTitle) + u"</h1>"_ustr;
+    if (const GuideTopic* pStart = m_aProject.Find(aStartId))
+        aIndexBody += u"<p><a href=\""_ustr + SafeFileName(pStart->aId) + u".html\">"_ustr
+                      + u"Start reading: "_ustr + EscapeHtmlText(pStart->aTitle) + u"</a></p>"_ustr;
+    aIndexBody += u"<p>Published by LibreStudio Guide.</p>"_ustr;
+    if (!WriteUtf8File(rIndexUrl, PageFor(aProjectTitle, aProjectTitle, aToc, aIndexBody, rSettings)))
     {
         rError = u"Cannot write the HTML index"_ustr;
         return false;

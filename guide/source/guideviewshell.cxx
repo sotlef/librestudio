@@ -156,6 +156,14 @@ void Shell::StateChanged()
     rBindings.Invalidate(SID_GUIDE_RENAMETOPIC);
     rBindings.Invalidate(SID_GUIDE_DELETETOPIC);
     rBindings.Invalidate(SID_GUIDE_NEWSUBTOPIC);
+    rBindings.Invalidate(SID_GUIDE_TOPICPROPERTIES);
+    rBindings.Invalidate(SID_GUIDE_MOVEUP);
+    rBindings.Invalidate(SID_GUIDE_MOVEDOWN);
+    rBindings.Invalidate(SID_GUIDE_PROMOTE);
+    rBindings.Invalidate(SID_GUIDE_DEMOTE);
+    rBindings.Invalidate(SID_GUIDE_DUPLICATETOPIC);
+    rBindings.Invalidate(SID_GUIDE_PROJECTSETTINGS);
+    rBindings.Invalidate(SID_GUIDE_QUICKOPEN);
     InvalidateFormatState();
 }
 
@@ -463,6 +471,35 @@ void Shell::Execute(SfxRequest& rReq)
             mxPanel->DeleteTopic();
             SetStatusMessage(u"Topic deleted"_ustr);
             break;
+        case SID_GUIDE_MOVEUP:
+            if (mxPanel->MoveTopicUp())
+                SetStatusMessage(u"Topic moved up"_ustr);
+            break;
+        case SID_GUIDE_MOVEDOWN:
+            if (mxPanel->MoveTopicDown())
+                SetStatusMessage(u"Topic moved down"_ustr);
+            break;
+        case SID_GUIDE_PROMOTE:
+            if (mxPanel->PromoteTopic())
+                SetStatusMessage(u"Topic promoted"_ustr);
+            break;
+        case SID_GUIDE_DEMOTE:
+            if (mxPanel->DemoteTopic())
+                SetStatusMessage(u"Topic demoted"_ustr);
+            break;
+        case SID_GUIDE_DUPLICATETOPIC:
+            if (mxPanel->DuplicateTopic())
+                SetStatusMessage(u"Topic duplicated"_ustr);
+            break;
+        case SID_GUIDE_TOPICPROPERTIES:
+            RunTopicPropertiesDialog(GetViewFrame().GetFrameWeld(), *mxPanel);
+            break;
+        case SID_GUIDE_PROJECTSETTINGS:
+            RunProjectSettingsDialog(GetViewFrame().GetFrameWeld(), *mxPanel);
+            break;
+        case SID_GUIDE_QUICKOPEN:
+            RunQuickOpenDialog(GetViewFrame().GetFrameWeld(), *mxPanel);
+            break;
         case SID_GUIDE_BOLD:
             mxPanel->ToggleBold();
             break;
@@ -612,7 +649,17 @@ void Shell::GetState(SfxItemSet& rSet)
             case SID_GUIDE_DELETETOPIC:
             case SID_GUIDE_RENAMETOPIC:
             case SID_GUIDE_NEWSUBTOPIC:
+            case SID_GUIDE_MOVEUP:
+            case SID_GUIDE_MOVEDOWN:
+            case SID_GUIDE_PROMOTE:
+            case SID_GUIDE_DEMOTE:
+            case SID_GUIDE_DUPLICATETOPIC:
+            case SID_GUIDE_TOPICPROPERTIES:
                 if (!mxPanel || !mxPanel->HasCurrentTopic())
+                    rSet.DisableItem(nWhich);
+                break;
+            case SID_GUIDE_QUICKOPEN:
+                if (!mxPanel || !mxPanel->HasTopics())
                     rSet.DisableItem(nWhich);
                 break;
             case SID_GUIDE_BOLD:

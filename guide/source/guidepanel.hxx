@@ -37,6 +37,16 @@ public:
     virtual void TopicTitleChanged(const OUString& rId, const OUString& rTitle) = 0;
 };
 
+struct TopicProperties
+{
+    OUString aId;
+    OUString aTitle;
+    OUString aKeywords;
+    OUString aDescription;
+    TopicStatus eStatus = TopicStatus::Draft;
+    bool bExcluded = false;
+};
+
 class GuidePanel final : public InterimItemWindow
 {
 public:
@@ -67,13 +77,19 @@ public:
 
     bool HasProjectFile() const { return !m_aProject.Url().isEmpty(); }
     const OUString& ProjectUrl() const { return m_aProject.Url(); }
-    OUString ProjectName() const { return m_aProject.DisplayName(); }
+    OUString ProjectName() const { return m_aProject.ProjectTitle(); }
+    const GuideProjectSettings& ProjectSettings() const { return m_aProject.Settings(); }
+    void ApplyProjectSettings(const GuideProjectSettings& rSettings);
     bool IsModified() const { return m_aProject.IsModified(); }
     bool HasTopics() const { return !m_aProject.Topics().empty(); }
     bool HasCurrentTopic() const { return !m_sCurrentId.isEmpty(); }
     const std::vector<GuideTopic>& Topics() const { return m_aProject.Topics(); }
+    const GuideTopic* FindTopic(const OUString& rId) const { return m_aProject.Find(rId); }
+    const GuideTopic* CurrentTopic() const;
     const OUString& CurrentTopicId() const { return m_sCurrentId; }
     void SelectTopic(const OUString& rId);
+    bool ApplyTopicProperties(const OUString& rOldId, const TopicProperties& rProps,
+                              OUString& rError);
     void SetTopicListListener(TopicListListener* pListener) { mpTopicListListener = pListener; }
     void ClearTopicListListener(const TopicListListener* pListener)
     {
@@ -84,6 +100,15 @@ public:
     void AddTopic(bool bChild);
     void RequestRenameTopic();
     void DeleteTopic();
+    bool MoveTopicUp();
+    bool MoveTopicDown();
+    bool PromoteTopic();
+    bool DemoteTopic();
+    bool DuplicateTopic();
+    bool CanMoveTopicRelative(const OUString& rId, const OUString& rTargetId, bool bInto,
+                              bool bAfter) const;
+    bool MoveTopicRelative(const OUString& rId, const OUString& rTargetId, bool bInto, bool bAfter);
+    std::vector<std::pair<OUString, OUString>> TopicPathChoices() const;
 
     void ToggleBold();
     void ToggleItalic();
