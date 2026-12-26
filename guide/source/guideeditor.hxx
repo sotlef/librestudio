@@ -64,6 +64,10 @@ public:
     {
         m_aLinkActivateHdl = std::move(aHdl);
     }
+    void SetScrollChangeHdl(std::function<void()> aHdl)
+    {
+        m_aScrollChangeHdl = std::move(aHdl);
+    }
 
     void LoadMarkdown(const OUString& rMarkdown);
     OUString SaveMarkdown() const;
@@ -71,6 +75,7 @@ public:
     void InsertLink(const OUString& rText, const OUString& rTarget);
     void InsertAnchor(const OUString& rName);
     void InsertImage(const OUString& rAssetPath, const OUString& rCaption, sal_Int32 nWidthPx);
+    void ScrollToTop();
 
     void ToggleBold();
     void ToggleItalic();
@@ -131,6 +136,7 @@ public:
 protected:
     void EditViewSelectionChange() override;
     void EditViewInvalidate(const tools::Rectangle& rRect) override;
+    void EditViewScrollStateChange() override;
 
 private:
     ParagraphStyle StyleOfParagraph(sal_Int32 nPara) const;
@@ -145,6 +151,7 @@ private:
     void PaintImages(vcl::RenderContext& rRenderContext);
     bool LoadImageGraphic(const OUString& rAssetPath, Graphic& rGraphic) const;
     Size GetImageDisplaySize(const ImageRef& rImage) const;
+    sal_Int32 ImageReserveFontHeightPt(const Size& rLogicalSize, bool bCaption) const;
     bool IsHorizontalRuleParagraph(sal_Int32 nPara) const;
     void ApplyStyleToParagraph(sal_Int32 nPara, ParagraphStyle eStyle);
 
@@ -152,6 +159,7 @@ private:
     std::function<void(bool)> m_aFindKeyHdl;
     std::function<OString(const OUString&)> m_aAssetProvider;
     std::function<void(const OUString&)> m_aLinkActivateHdl;
+    std::function<void()> m_aScrollChangeHdl;
 };
 }
 

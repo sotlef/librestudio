@@ -1327,17 +1327,47 @@ Size GuideEditView::GetImageDisplaySize(const ImageRef& rImage) const
     Graphic aGraphic;
     if (!LoadImageGraphic(rImage.aPath, aGraphic))
         return Size();
-    const Size aNatural = aGraphic.GetSizePixel();
-    if (aNatural.Width() <= 0 || aNatural.Height() <= 0)
+    const Size aNaturalPx = aGraphic.GetSizePixel();
+    if (aNaturalPx.Width() <= 0 || aNaturalPx.Height() <= 0)
         return Size();
+    OutputDevice& rDev = EditViewOutputDevice();
+    const Size aNaturalLog = rDev.PixelToLogic(aNaturalPx);
+    sal_Int32 nWidth = aNaturalLog.Width();
+    sal_Int32 nHeight = aNaturalLog.Height();
     if (rImage.nWidthPx > 0)
     {
-        const sal_Int32 nWidth = rImage.nWidthPx;
-        const sal_Int32 nHeight = std::max<sal_Int32>(
-            1, (aNatural.Height() * nWidth + aNatural.Width() / 2) / aNatural.Width());
-        return Size(nWidth, nHeight);
+        const sal_Int32 nRequested = rDev.PixelToLogic(Size(rImage.nWidthPx, 0)).Width();
+        if (nRequested > 0)
+        {
+            nHeight = std::max<sal_Int32>(
+                1, (aNaturalLog.Height() * nRequested + aNaturalLog.Width() / 2)
+                       / aNaturalLog.Width());
+            nWidth = nRequested;
+        }
     }
-    return aNatural;
+    sal_Int32 nMaxWidth = 0;
+    if (const EditView* pView = GetEditView())
+        nMaxWidth = pView->GetOutputArea().GetSize().Width();
+    if (nMaxWidth > 400)
+        nMaxWidth -= 200;
+    else
+        nMaxWidth = 0;
+    if (nMaxWidth > 0 && nWidth > nMaxWidth)
+    {
+        nHeight = std::max<sal_Int32>(1, (nHeight * nMaxWidth + nWidth / 2) / nWidth);
+        nWidth = nMaxWidth;
+    }
+    return Size(nWidth, nHeight);
+}
+
+sal_Int32 GuideEditView::ImageReserveFontHeightPt(const Size& rLogicalSize, bool bCaption) const
+{
+    if (rLogicalSize.Height() <= 0)
+        return 16;
+    const sal_Int32 nContentTwips = rLogicalSize.Height() + (bCaption ? 280 : 40);
+    const sal_Int32 nFontTwips = static_cast<sal_Int32>(
+        (static_cast<double>(nContentTwips) / 1.36) + 0.5);
+    return std::max<sal_Int32>(4, (nFontTwips + 19) / 20);
 }
 
 bool GuideEditView::GoToAnchor(const OUString& rAnchor)
@@ -1443,12 +1473,9 @@ void GuideEditView::InsertImage(const OUString& rAssetPath, const OUString& rCap
     const OUString aUrl = EncodeImageUrl(aImage);
     SvxFieldItem aField(SvxURLField(aUrl, OUString(), SvxURLFormat::Repr), EE_FEATURE_FIELD);
     pEngine->QuickInsertField(aField, ESelection(nPara, nPos, nPara, nPos));
-    const Size aPx = GetImageDisplaySize(aImage);
-    sal_Int32 nHeightPt = 16;
-    if (aPx.Height() > 0)
-        nHeightPt = std::max<sal_Int32>(4, (aPx.Height() * 3 + 2) / 4);
-    if (!aImage.aCaption.isEmpty())
-        nHeightPt += 14;
+    const Size aLogicalSize = GetImageDisplaySize(aImage);
+    const sal_Int32 nHeightPt
+        = ImageReserveFontHeightPt(aLogicalSize, !aImage.aCaption.isEmpty());
     SfxItemSet aChar(pEngine->GetEmptyItemSet());
     for (sal_uInt16 nWhich : { sal_uInt16(EE_CHAR_FONTHEIGHT), sal_uInt16(EE_CHAR_FONTHEIGHT_CJK),
                                sal_uInt16(EE_CHAR_FONTHEIGHT_CTL) })
@@ -1521,12 +1548,14 @@ void GuideEditView::PaintImages(vcl::RenderContext& rRenderContext)
             Graphic aGraphic;
             if (!LoadImageGraphic(aImage.aPath, aGraphic))
                 continue;
-            const Size aPx = GetImageDisplaySize(aImage);
-            if (aPx.Width() <= 0 || aPx.Height() <= 0)
+            const Size aDrawSize = GetImageDisplaySize(aImage);
+            if (aDrawSize.Width() <= 0 || aDrawSize.Height() <= 0)
                 continue;
             const Point aPos = pView->GetWindowPosTopLeft(nPara);
-            const Size aTwipSize = rRenderContext.PixelToLogic(aPx);
-            aGraphic.Draw(rRenderContext, aPos, aTwipSize);
+            const tools::Rectangle aImageRect(aPos, aDrawSize);
+            if (!aImageRect.Overlaps(tools::Rectangle(Point(0, 0), pView->GetOutputArea().GetSize())))
+                continue;
+            aGraphic.Draw(rRenderContext, aPos, aDrawSize);
             if (!aImage.aCaption.isEmpty())
             {
                 const StyleSettings& rStyle = Application::GetSettings().GetStyleSettings();
@@ -1536,7 +1565,7 @@ void GuideEditView::PaintImages(vcl::RenderContext& rRenderContext)
                 aFont.SetItalic(ITALIC_NONE);
                 rRenderContext.SetFont(aFont);
                 rRenderContext.SetTextColor(rStyle.GetFieldTextColor());
-                rRenderContext.DrawText(Point(aPos.X(), aPos.Y() + aTwipSize.Height() + 180),
+                rRenderContext.DrawText(Point(aPos.X(), aPos.Y() + aDrawSize.Height() + 180),
                                         aImage.aCaption);
             }
         }
@@ -1877,6 +1906,24 @@ void GuideEditView::EditViewSelectionChange()
 {
     WeldEditView::EditViewSelectionChange();
     NotifyChanged();
+}
+
+void GuideEditView::EditViewScrollStateChange()
+{
+    if (m_aScrollChangeHdl)
+        m_aScrollChangeHdl();
+}
+
+void GuideEditView::ScrollToTop()
+{
+    EditView* pView = GetEditView();
+    if (!pView)
+        return;
+    const tools::Rectangle aVis = pView->GetVisArea();
+    if (aVis.Top() == 0 && aVis.Left() == 0)
+        return;
+    pView->SetVisArea(tools::Rectangle(Point(0, 0), aVis.GetSize()));
+    pView->Invalidate();
 }
 
 bool GuideEditView::KeyInput(const KeyEvent& rKEvt)

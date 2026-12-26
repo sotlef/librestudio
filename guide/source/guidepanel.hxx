@@ -23,6 +23,7 @@
 namespace weld
 {
 class CustomWeld;
+class ScrolledWindow;
 }
 
 namespace guide
@@ -109,6 +110,7 @@ private:
     DECL_LINK(SelectionChangedHdl, weld::ItemView&, void);
     DECL_LINK(TitleChangedHdl, weld::TextWidget&, void);
     DECL_LINK(EditorModifiedHdl, LinkParamNone*, void);
+    DECL_LINK(EditorScrollHdl, weld::ScrolledWindow&, void);
 
     void CommitCurrentTopic();
     void ActivateLink(const OUString& rTarget);
@@ -117,6 +119,7 @@ private:
     void MarkModified();
     void NotifyChanged();
     void NotifyFormatChanged();
+    void UpdateEditorScrollBar();
     void Say(const OUString& rMessage) const;
 
     GuideProject m_aProject;
@@ -126,6 +129,7 @@ private:
 
     std::unique_ptr<weld::TreeView> m_xTree;
     std::unique_ptr<weld::Entry> m_xTitle;
+    std::unique_ptr<weld::ScrolledWindow> m_xEditorScroll;
     std::unique_ptr<GuideEditView> m_xEditor;
     std::unique_ptr<weld::CustomWeld> m_xEditWeld;
     std::function<void(const OUString&)> m_aMessageHdl;
@@ -133,6 +137,7 @@ private:
     std::function<void()> m_aFormatChangedHdl;
     std::function<void(const OUString&)> m_aExternalLinkHdl;
     FindDialogState m_aFindState;
+    bool m_bSyncingScroll = false;
 };
 }
 

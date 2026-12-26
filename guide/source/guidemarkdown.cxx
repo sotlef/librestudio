@@ -2287,13 +2287,8 @@ void GuideEditView::LoadMarkdown(const OUString& rMarkdown)
                         aItem.aUrl = EncodeImageUrl(aItem.aImage);
                         const Size aImageSize = GetImageDisplaySize(aItem.aImage);
                         if (aImageSize.Height() > 0)
-                        {
-                            sal_Int32 nHeightPt = std::max<sal_Int32>(
-                                4, (aImageSize.Height() * 3 + 2) / 4);
-                            if (!rRun.aCaption.isEmpty())
-                                nHeightPt += 14;
-                            aItem.aState.nFontSizePt = nHeightPt;
-                        }
+                            aItem.aState.nFontSizePt
+                                = ImageReserveFontHeightPt(aImageSize, !rRun.aCaption.isEmpty());
                         aItems.push_back(std::move(aItem));
                         break;
                     }

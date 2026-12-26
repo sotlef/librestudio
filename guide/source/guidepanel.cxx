@@ -8,6 +8,7 @@
  */
 
 #include "guidepanel.hxx"
+
 #include "guideeditor.hxx"
 
 #include <osl/detail/file.h>
@@ -16,6 +17,7 @@
 #include <rtl/ustrbuf.hxx>
 #include <sal/log.hxx>
 #include <vcl/svapp.hxx>
+#include <vcl/weld/ScrolledWindow.hxx>
 #include <vcl/weld/Widget.hxx>
 
 #include <algorithm>
@@ -118,6 +120,7 @@ GuidePanel::GuidePanel(vcl::Window* pParent)
     : InterimItemWindow(pParent, u"guide/ui/guidepanel.ui"_ustr, u"GuidePanelRoot"_ustr)
     , m_xTree(m_xBuilder->weld_tree_view(u"topic_tree"_ustr))
     , m_xTitle(m_xBuilder->weld_entry(u"topic_title"_ustr))
+    , m_xEditorScroll(m_xBuilder->weld_scrolled_window(u"editor_scroll"_ustr, true))
 {
     m_xEditor = std::make_unique<GuideEditView>();
     m_xEditWeld = std::make_unique<weld::CustomWeld>(*m_xBuilder, u"editview"_ustr, *m_xEditor);
@@ -143,6 +146,10 @@ GuidePanel::GuidePanel(vcl::Window* pParent)
                                 });
     m_xEditor->SetLinkActivateHdl([this](const OUString& rTarget)
                                   { ActivateLink(rTarget); });
+    m_xEditor->SetScrollChangeHdl([this] { UpdateEditorScrollBar(); });
+    if (m_xEditorScroll)
+        m_xEditorScroll->connect_vadjustment_value_changed(
+            LINK(this, GuidePanel, EditorScrollHdl));
 
     if (m_xTree)
     {
@@ -155,6 +162,7 @@ GuidePanel::GuidePanel(vcl::Window* pParent)
     RebuildTree();
     if (!m_aProject.Topics().empty())
         ShowTopic(m_aProject.Topics().front().aId);
+    UpdateEditorScrollBar();
 }
 
 GuidePanel::~GuidePanel() { disposeOnce(); }
@@ -165,7 +173,9 @@ void GuidePanel::dispose()
     {
         m_xEditor->SetChangeHdl(nullptr);
         m_xEditor->SetFindKeyHdl(nullptr);
+        m_xEditor->SetScrollChangeHdl(nullptr);
     }
+    m_xEditorScroll.reset();
     m_xEditWeld.reset();
     m_xEditor.reset();
     m_xTree.reset();
@@ -278,12 +288,16 @@ void GuidePanel::ShowTopic(const OUString& rId)
     if (m_xTitle)
         m_xTitle->set_text(pTopic->aTitle);
     if (m_xEditor)
+    {
         m_xEditor->LoadMarkdown(pTopic->aContent);
+        m_xEditor->ScrollToTop();
+    }
     if (m_xTree)
         if (auto it = m_aIters.find(rId); it != m_aIters.end())
             m_xTree->select(*it->second);
     m_bSyncing = false;
     NotifyFormatChanged();
+    UpdateEditorScrollBar();
 }
 
 void GuidePanel::NewProject()
@@ -371,8 +385,12 @@ void GuidePanel::DeleteTopic()
         if (m_xTitle)
             m_xTitle->set_text(OUString());
         if (m_xEditor)
+        {
             m_xEditor->LoadMarkdown(OUString());
+            m_xEditor->ScrollToTop();
+        }
         NotifyFormatChanged();
+        UpdateEditorScrollBar();
     }
     MarkModified();
     NotifyChanged();
@@ -662,6 +680,56 @@ void GuidePanel::FocusEditor()
         m_xEditor->GrabFocus();
 }
 
+void GuidePanel::UpdateEditorScrollBar()
+{
+    if (m_bSyncing)
+        return;
+    if (!m_xEditorScroll || !m_xEditor)
+        return;
+    EditEngine* pEngine = m_xEditor->GetEditEngine();
+    EditView* pView = m_xEditor->GetEditView();
+    if (!pEngine || !pView)
+        return;
+    const tools::Rectangle aVis = pView->GetVisArea();
+    const Size aOut = pView->GetOutputArea().GetSize();
+    if (aOut.Height() <= 0)
+        return;
+    const int nVUpper = static_cast<int>(pEngine->GetTextHeight());
+    int nVCurrentDocPos = aVis.Top();
+    const int nMaxPos = std::max(0, nVUpper - static_cast<int>(aOut.Height()));
+    nVCurrentDocPos = std::clamp(nVCurrentDocPos, 0, nMaxPos);
+    const int nVStepIncrement = std::max(1, static_cast<int>(aOut.Height()) * 2 / 10);
+    const int nVPageIncrement = std::max(1, static_cast<int>(aOut.Height()) * 8 / 10);
+    int nVPageSize = static_cast<int>(aOut.Height());
+    nVPageSize = std::min(nVPageSize, std::max(0, nVUpper));
+    if (nVPageSize < 1)
+        nVPageSize = 1;
+    m_bSyncingScroll = true;
+    m_xEditorScroll->vadjustment_configure(nVCurrentDocPos, std::max(nVUpper, nVPageSize),
+                                           nVStepIncrement, nVPageIncrement, nVPageSize);
+    if (aVis.Top() != nVCurrentDocPos)
+    {
+        pView->SetVisArea(tools::Rectangle(Point(0, nVCurrentDocPos), aVis.GetSize()));
+        pView->Invalidate();
+    }
+    m_bSyncingScroll = false;
+}
+
+IMPL_LINK_NOARG(GuidePanel, EditorScrollHdl, weld::ScrolledWindow&, void)
+{
+    if (m_bSyncingScroll || !m_xEditor)
+        return;
+    EditView* pView = m_xEditor->GetEditView();
+    if (!pView)
+        return;
+    const tools::Rectangle aVis = pView->GetVisArea();
+    const int nValue = m_xEditorScroll->vadjustment_get_value();
+    if (aVis.Top() == nValue)
+        return;
+    pView->SetVisArea(tools::Rectangle(Point(0, nValue), aVis.GetSize()));
+    pView->Invalidate();
+}
+
 bool GuidePanel::ExportHtml(const OUString& rIndexUrl, OUString& rError)
 {
     if (m_aProject.Topics().empty())
@@ -802,6 +870,7 @@ IMPL_LINK_NOARG(GuidePanel, EditorModifiedHdl, LinkParamNone*, void)
         return;
     MarkModified();
     NotifyFormatChanged();
+    UpdateEditorScrollBar();
 }
 
 
