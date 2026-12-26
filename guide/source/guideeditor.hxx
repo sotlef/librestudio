@@ -27,30 +27,6 @@ namespace guide
 {
 OUString RawParagraphText(const EditEngine& rEngine, sal_Int32 nPara);
 
-struct CharacterFormat
-{
-    OUString sFontFamily;
-    sal_Int32 nFontSizePt = 12;
-    bool bBold = false;
-    bool bItalic = false;
-    bool bUnderline = false;
-    bool bStrikeout = false;
-    int nEscapement = 0;
-    Color nTextColor = COL_AUTO;
-    Color nBackgroundColor = COL_AUTO;
-};
-
-struct ParagraphFormat
-{
-    int nAlign = 0;
-    int nLeftIndentPt = 0;
-    int nRightIndentPt = 0;
-    int nFirstLineIndentPt = 0;
-    int nSpaceAbovePt = 0;
-    int nSpaceBelowPt = 0;
-    int nLineSpacingPct = 100;
-};
-
 class GuideEditView final : public WeldEditView
 {
 public:

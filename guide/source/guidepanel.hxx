@@ -9,8 +9,13 @@
 
 #pragma once
 
-#include "guideexport.hxx"
-#include "guideimport.hxx"
+#include "guideproject.hxx"
+
+#include <com/sun/star/guide/GuideBlock.hpp>
+#include <com/sun/star/guide/GuideProjectSettings.hpp>
+#include <com/sun/star/guide/XGuideContent.hpp>
+#include <com/sun/star/guide/XGuideProject.hpp>
+#include <com/sun/star/guide/XGuideProjectFactory.hpp>
 
 #include <vcl/InterimItemWindow.hxx>
 #include <vcl/timer.hxx>
@@ -18,6 +23,7 @@
 #include <vcl/weld/Entry.hxx>
 #include <functional>
 #include <memory>
+#include <utility>
 #include <vector>
 
 namespace weld
@@ -49,6 +55,20 @@ struct TopicProperties
     bool bExcluded = false;
 };
 
+struct ExportOptions
+{
+    OUString aFormatId = u"html"_ustr;
+    std::vector<OUString> aIncluded;
+};
+
+struct TopicTemplateInfo
+{
+    OUString aId;
+    OUString aName;
+    OUString aTitle;
+    com::sun::star::uno::Sequence<com::sun::star::guide::GuideBlock> aContent;
+};
+
 class GuidePanel final : public InterimItemWindow
 {
 public:
@@ -77,16 +97,16 @@ public:
     bool OpenProject(const OUString& rUrl);
     bool SaveProject(const OUString& rUrl);
 
-    bool HasProjectFile() const { return !m_aProject.Url().isEmpty(); }
-    const OUString& ProjectUrl() const { return m_aProject.Url(); }
-    OUString ProjectName() const { return m_aProject.ProjectTitle(); }
-    const GuideProjectSettings& ProjectSettings() const { return m_aProject.Settings(); }
+    bool HasProjectFile() const;
+    OUString ProjectUrl() const;
+    OUString ProjectName() const;
+    const GuideProjectSettings& ProjectSettings() const;
     bool ApplyProjectSettings(const GuideProjectSettings& rSettings, OUString& rError);
-    bool IsModified() const { return m_aProject.IsModified(); }
-    bool HasTopics() const { return !m_aProject.Topics().empty(); }
+    bool IsModified() const;
+    bool HasTopics() const;
     bool HasCurrentTopic() const { return !m_sCurrentId.isEmpty(); }
-    const std::vector<GuideTopic>& Topics() const { return m_aProject.Topics(); }
-    const GuideTopic* FindTopic(const OUString& rId) const { return m_aProject.Find(rId); }
+    const std::vector<GuideTopic>& Topics() const;
+    const GuideTopic* FindTopic(const OUString& rId) const;
     const GuideTopic* CurrentTopic() const;
     const OUString& CurrentTopicId() const { return m_sCurrentId; }
     void SelectTopic(const OUString& rId);
@@ -100,10 +120,16 @@ public:
     }
 
     void AddTopic(bool bChild);
-    void AddTopicFromTemplate(const OUString& rTitle, const OUString& rContent, bool bChild);
-    OUString PreviewTemplateText(const OUString& rTitle, const OUString& rContent) const;
-    bool ImportTopics(const std::vector<ImportedTopic>& rTopics,
-                      const std::vector<ImportedAsset>& rAssets, bool bReplace, OUString& rError);
+    void AddTopicFromTemplate(const OUString& rTitle,
+                              const com::sun::star::uno::Sequence<com::sun::star::guide::GuideBlock>&
+                                  rContent,
+                              bool bChild);
+    std::vector<TopicTemplateInfo> TopicTemplates() const;
+    OUString PreviewTemplateText(
+        const OUString& rTitle,
+        const com::sun::star::uno::Sequence<com::sun::star::guide::GuideBlock>& rContent) const;
+    bool ImportDocument(const OUString& rUrl, int nSplitLevel, bool bReplace, sal_Int32& rCount,
+                        OUString& rError);
     void RequestRenameTopic();
     void DeleteTopic();
     bool MoveTopicUp();
@@ -115,7 +141,7 @@ public:
                               bool bAfter) const;
     bool MoveTopicRelative(const OUString& rId, const OUString& rTargetId, bool bInto, bool bAfter);
     std::vector<std::pair<OUString, OUString>> TopicPathChoices() const;
-    std::vector<OUString> DefaultExportTopics() const { return DefaultExportSelection(m_aProject); }
+    std::vector<OUString> DefaultExportTopics() const;
 
     void ToggleBold();
     void ToggleItalic();
@@ -161,10 +187,15 @@ private:
     DECL_LINK(EditorScrollHdl, weld::ScrolledWindow&, void);
     DECL_LINK(AutosaveHdl, Timer*, void);
 
+    void EnsureCache() const;
+    void InvalidateCache() { m_bCacheValid = false; }
+    OUString CurrentTopicMarkdown() const;
+    com::sun::star::uno::Sequence<com::sun::star::guide::GuideBlock>
+        EditorBlocks() const;
+    com::sun::star::uno::Reference<com::sun::star::guide::XGuideContent>
+        CreateContentFromEditor() const;
+    OUString AddAssetData(const OString& rData, const OUString& rSuggestedName);
     void CommitCurrentTopic();
-    std::map<OUString, OUString>
-        RenderExportBodies(const std::vector<const GuideTopic*>& rOrder,
-                           ExportFormat eFormat, bool& rOk);
     void ActivateLink(const OUString& rTarget);
     void ShowTopic(const OUString& rId);
     void NotifyTopicListChanged();
@@ -176,7 +207,15 @@ private:
     void UpdateEditorScrollBar();
     void Say(const OUString& rMessage) const;
 
-    GuideProject m_aProject;
+    com::sun::star::uno::Reference<com::sun::star::guide::XGuideProjectFactory> m_xProjectFactory;
+    com::sun::star::uno::Reference<com::sun::star::guide::XGuideProject> m_xProject;
+
+    mutable std::vector<GuideTopic> m_aUiTopics;
+    mutable GuideProjectSettings m_aUiSettings;
+    mutable OUString m_aUiUrl;
+    mutable OUString m_aUiTitle;
+    mutable bool m_bCacheValid = false;
+
     OUString m_sCurrentId;
     bool m_bSyncing = false;
     TopicListListener* mpTopicListListener = nullptr;

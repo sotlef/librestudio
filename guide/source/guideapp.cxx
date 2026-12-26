@@ -66,6 +66,7 @@
 #include "guideviewshell.hxx"
 
 using namespace com::sun::star;
+namespace nat = ::guide;
 
 namespace
 {
@@ -150,8 +151,7 @@ OUString FirstCommandLineFile()
     return OUString();
 }
 
-using guide::ExportFormat;
-using guide::ExportOptions;
+using nat::ExportOptions;
 
 struct BuildCommand
 {
@@ -218,54 +218,50 @@ bool ParseCommandLine(BuildCommand& rCommand)
     return true;
 }
 
-bool ParseExportFormatName(const OUString& rName, ExportFormat& rFormat)
+bool ParseExportFormatName(const OUString& rName, OUString& rFormatId)
 {
     const OUString aName = rName.toAsciiLowerCase();
     if (aName == u"html" || aName == u"html-multi" || aName == u"site")
-        rFormat = ExportFormat::HtmlMulti;
+        rFormatId = u"html"_ustr;
     else if (aName == u"html-single" || aName == u"single")
-        rFormat = ExportFormat::HtmlSingle;
+        rFormatId = u"html-single"_ustr;
     else if (aName == u"pdf")
-        rFormat = ExportFormat::Pdf;
+        rFormatId = u"pdf"_ustr;
     else if (aName == u"odt")
-        rFormat = ExportFormat::Odt;
+        rFormatId = u"odt"_ustr;
     else if (aName == u"docx")
-        rFormat = ExportFormat::Docx;
+        rFormatId = u"docx"_ustr;
     else if (aName == u"epub")
-        rFormat = ExportFormat::Epub;
+        rFormatId = u"epub"_ustr;
     else if (aName == u"markdown" || aName == u"md")
-        rFormat = ExportFormat::Markdown;
+        rFormatId = u"markdown"_ustr;
     else if (aName == u"qch" || aName == u"qt-help")
-        rFormat = ExportFormat::QtHelp;
+        rFormatId = u"qch"_ustr;
     else
         return false;
     return true;
 }
 
-OUString DefaultExportName(ExportFormat eFormat)
+OUString DefaultExportName(const OUString& rFormatId)
 {
-    switch (eFormat)
-    {
-        case ExportFormat::HtmlMulti:
-        case ExportFormat::HtmlSingle:
-            return u"index.html"_ustr;
-        case ExportFormat::Pdf:
-            return u"guide.pdf"_ustr;
-        case ExportFormat::Odt:
-            return u"guide.odt"_ustr;
-        case ExportFormat::Docx:
-            return u"guide.docx"_ustr;
-        case ExportFormat::Epub:
-            return u"guide.epub"_ustr;
-        case ExportFormat::Markdown:
-            return u"guide.md"_ustr;
-        case ExportFormat::QtHelp:
-            return u"guide.qch"_ustr;
-    }
+    if (rFormatId == u"html" || rFormatId == u"html-single")
+        return u"index.html"_ustr;
+    if (rFormatId == u"pdf")
+        return u"guide.pdf"_ustr;
+    if (rFormatId == u"odt")
+        return u"guide.odt"_ustr;
+    if (rFormatId == u"docx")
+        return u"guide.docx"_ustr;
+    if (rFormatId == u"epub")
+        return u"guide.epub"_ustr;
+    if (rFormatId == u"markdown")
+        return u"guide.md"_ustr;
+    if (rFormatId == u"qch")
+        return u"guide.qch"_ustr;
     return u"guide.out"_ustr;
 }
 
-bool SystemPathToUrl(const OUString& rPath, bool bDirectoryAllowed, ExportFormat eFormat,
+bool SystemPathToUrl(const OUString& rPath, bool bDirectoryAllowed, const OUString& rFormatId,
                      OUString& rUrl)
 {
     if (rPath.startsWith(u"file:"))
@@ -281,7 +277,7 @@ bool SystemPathToUrl(const OUString& rPath, bool bDirectoryAllowed, ExportFormat
     const bool bTrailingSlash = rPath.endsWith(u"/"_ustr);
     if (bDirectoryAllowed
         && (bTrailingSlash || (std::filesystem::is_directory(aPath, aError) && !aError)))
-        aPath /= std::filesystem::path(OUStringToOString(DefaultExportName(eFormat),
+        aPath /= std::filesystem::path(OUStringToOString(DefaultExportName(rFormatId),
                                                          RTL_TEXTENCODING_UTF8)
                                            .getStr());
     aPath = aPath.lexically_normal();
@@ -299,15 +295,15 @@ bool SystemPathToUrl(const OUString& rPath, bool bDirectoryAllowed, ExportFormat
 
 int RunHeadlessBuild(const BuildCommand& rCommand)
 {
-    ExportFormat eFormat = ExportFormat::HtmlMulti;
-    if (!ParseExportFormatName(rCommand.aFormat, eFormat))
+    OUString aFormatId;
+    if (!ParseExportFormatName(rCommand.aFormat, aFormatId))
     {
         std::fprintf(stderr, "Unknown format: %s\n",
                      OUStringToOString(rCommand.aFormat, RTL_TEXTENCODING_UTF8).getStr());
         return 2;
     }
     OUString aProjectUrl;
-    if (!SystemPathToUrl(rCommand.aProject, false, eFormat, aProjectUrl))
+    if (!SystemPathToUrl(rCommand.aProject, false, aFormatId, aProjectUrl))
     {
         std::fprintf(stderr, "Cannot resolve the project path\n");
         return 2;
@@ -315,21 +311,20 @@ int RunHeadlessBuild(const BuildCommand& rCommand)
     OUString aOutputUrl;
     if (rCommand.aOutput.isEmpty())
     {
-        const ExportFormat eOutputFormat = eFormat;
-        if (!SystemPathToUrl(DefaultExportName(eOutputFormat), false, eOutputFormat, aOutputUrl))
+        if (!SystemPathToUrl(DefaultExportName(aFormatId), false, aFormatId, aOutputUrl))
         {
             std::fprintf(stderr, "Cannot resolve the output path\n");
             return 2;
         }
     }
-    else if (!SystemPathToUrl(rCommand.aOutput, true, eFormat, aOutputUrl))
+    else if (!SystemPathToUrl(rCommand.aOutput, true, aFormatId, aOutputUrl))
     {
         std::fprintf(stderr, "Cannot resolve the output path\n");
         return 2;
     }
     VclPtr<WorkWindow> xWindow = VclPtr<WorkWindow>::Create(
         nullptr, WB_APP | WB_STDWORK | WB_SIZEABLE | WB_CLOSEABLE | WB_CLIPCHILDREN);
-    VclPtr<guide::GuidePanel> xPanel = VclPtr<guide::GuidePanel>::Create(xWindow.get());
+    VclPtr<nat::GuidePanel> xPanel = VclPtr<nat::GuidePanel>::Create(xWindow.get());
     OUString aMessage;
     xPanel->SetMessageHandler([&aMessage](const OUString& rMessage) { aMessage = rMessage; });
     bool bOk = xPanel->OpenProject(aProjectUrl);
@@ -337,7 +332,7 @@ int RunHeadlessBuild(const BuildCommand& rCommand)
     if (bOk)
     {
         ExportOptions aOptions;
-        aOptions.eFormat = eFormat;
+        aOptions.aFormatId = aFormatId;
         aOptions.aIncluded = xPanel->DefaultExportTopics();
         bOk = xPanel->ExportProject(aOutputUrl, aOptions, aError);
     }
@@ -453,13 +448,13 @@ int GuideApplication::Main()
             return RunHeadlessBuild(aBuildCommand);
         }
 
-        guide::DocShell::RegisterInterface();
-        guide::Shell::RegisterFactory(GUIDE_INTERFACE_VIEWSH);
-        guide::Shell::RegisterInterface();
-        guide::DocShell::Factory().SetDocumentServiceName(
+        nat::DocShell::RegisterInterface();
+        nat::Shell::RegisterFactory(GUIDE_INTERFACE_VIEWSH);
+        nat::Shell::RegisterInterface();
+        nat::DocShell::Factory().SetDocumentServiceName(
             u"com.sun.star.guide.TextDocument"_ustr);
 
-        guide::RegisterGuidePanelFactory(comphelper::getProcessComponentContext());
+        nat::RegisterGuidePanelFactory(comphelper::getProcessComponentContext());
         sfx2::sidebar::SidebarChildWindow::RegisterChildWindow(true, nullptr);
         sfx2::sidebar::SidebarChildWindow::SetDefaultAlignment(SfxChildAlignment::LEFT);
         for (const auto& rDeck : { u"FolderViewDeck"_ustr, u"GitChangesDeck"_ustr,
@@ -486,7 +481,7 @@ int GuideApplication::Main()
             frame::Desktop::create(comphelper::getProcessComponentContext()), uno::UNO_QUERY_THROW);
         xDesktop->getFrames()->append(uno::Reference<frame::XFrame>(xFrame, uno::UNO_QUERY_THROW));
 
-        rtl::Reference<SfxObjectShell> xDocShell = new guide::DocShell();
+        rtl::Reference<SfxObjectShell> xDocShell = new nat::DocShell();
         xDocShell->DoInitNew(SfxNewDocumentMacros::Allow);
         xDocShell->SetModified(false);
 
@@ -558,7 +553,7 @@ int GuideApplication::Main()
 
         xMainWindow->SetIcon(ICON_TEXT_EDITOR);
 
-        if (!guide::Shell::Current())
+        if (!nat::Shell::Current())
             throw std::runtime_error("the editor window was not built");
 
         m_aStartupTimer.SetInvokeHandler(LINK(this, GuideApplication, StartupHdl));
@@ -603,7 +598,7 @@ IMPL_LINK_NOARG(GuideApplication, MainWindowCloseHdl, SystemWindow&, void)
 
 IMPL_LINK_NOARG(GuideApplication, StartupHdl, Timer*, void)
 {
-    guide::Shell* pShell = guide::Shell::Current();
+    nat::Shell* pShell = nat::Shell::Current();
     if (!pShell)
         return;
     const OUString aFile = FirstCommandLineFile();

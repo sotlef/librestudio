@@ -30,12 +30,6 @@ enum class ExportFormat
     QtHelp
 };
 
-struct ExportOptions
-{
-    ExportFormat eFormat = ExportFormat::HtmlMulti;
-    std::vector<OUString> aIncluded;
-};
-
 struct ExportContext
 {
     const GuideProject& rProject;

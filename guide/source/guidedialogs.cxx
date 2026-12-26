@@ -10,9 +10,7 @@
 #include "guidedialogs.hxx"
 
 #include "guideeditor.hxx"
-#include "guideimport.hxx"
 #include "guidepanel.hxx"
-#include "guidetemplate.hxx"
 
 #include <com/sun/star/ui/dialogs/ExecutableDialogResults.hpp>
 #include <com/sun/star/ui/dialogs/FilePicker.hpp>
@@ -944,14 +942,14 @@ public:
         , m_xMode(m_xBuilder->weld_combo_box(u"export_mode"_ustr))
         , m_xTopics(m_xBuilder->weld_tree_view(u"export_topics"_ustr))
     {
-        m_xMode->append(u"html-multi"_ustr, u"HTML site (multi-page)"_ustr);
+        m_xMode->append(u"html"_ustr, u"HTML site (multi-page)"_ustr);
         m_xMode->append(u"html-single"_ustr, u"HTML page (single page)"_ustr);
         m_xMode->append(u"pdf"_ustr, u"PDF"_ustr);
         m_xMode->append(u"odt"_ustr, u"ODT"_ustr);
         m_xMode->append(u"docx"_ustr, u"DOCX"_ustr);
         m_xMode->append(u"epub"_ustr, u"EPUB"_ustr);
         m_xMode->append(u"markdown"_ustr, u"Markdown"_ustr);
-        m_xMode->append(u"qt-help"_ustr, u"Qt Help (.qch)"_ustr);
+        m_xMode->append(u"qch"_ustr, u"Qt Help (.qch)"_ustr);
         m_xMode->set_active(0);
         m_xTopics->enable_toggle_buttons();
         const std::vector<OUString> aDefaultIds = rPanel.DefaultExportTopics();
@@ -974,23 +972,9 @@ public:
     ExportOptions GetOptions()
     {
         ExportOptions aOptions;
-        const OUString aFormat = m_xMode->get_active_id();
-        if (aFormat == u"html-single"_ustr)
-            aOptions.eFormat = ExportFormat::HtmlSingle;
-        else if (aFormat == u"pdf"_ustr)
-            aOptions.eFormat = ExportFormat::Pdf;
-        else if (aFormat == u"odt"_ustr)
-            aOptions.eFormat = ExportFormat::Odt;
-        else if (aFormat == u"docx"_ustr)
-            aOptions.eFormat = ExportFormat::Docx;
-        else if (aFormat == u"epub"_ustr)
-            aOptions.eFormat = ExportFormat::Epub;
-        else if (aFormat == u"markdown"_ustr)
-            aOptions.eFormat = ExportFormat::Markdown;
-        else if (aFormat == u"qt-help"_ustr)
-            aOptions.eFormat = ExportFormat::QtHelp;
-        else
-            aOptions.eFormat = ExportFormat::HtmlMulti;
+        aOptions.aFormatId = m_xMode->get_active_id();
+        if (aOptions.aFormatId.isEmpty())
+            aOptions.aFormatId = u"html"_ustr;
         m_xTopics->all_foreach(
             [&](weld::TreeIter& rIter)
             {
@@ -1115,9 +1099,9 @@ public:
         , m_xSubtopic(m_xBuilder->weld_check_button(u"template_subtopic"_ustr))
         , m_xPreview(m_xBuilder->weld_text_view(u"template_preview"_ustr))
         , m_rPanel(rPanel)
-        , m_aTemplates(BuiltinTopicTemplates())
+        , m_aTemplates(rPanel.TopicTemplates())
     {
-        for (const TopicTemplate& rTemplate : m_aTemplates)
+        for (const TopicTemplateInfo& rTemplate : m_aTemplates)
             m_xTemplate->append(rTemplate.aId, rTemplate.aName);
         m_xTemplate->connect_changed(LINK(this, TopicTemplateDialog, TemplateChangedHdl));
         m_xTitle->connect_changed(LINK(this, TopicTemplateDialog, TitleChangedHdl));
@@ -1129,10 +1113,10 @@ public:
 
     int Run() { return m_xDialog->run(); }
 
-    const TopicTemplate* SelectedTemplate() const
+    const TopicTemplateInfo* SelectedTemplate() const
     {
         const OUString aId = m_xTemplate->get_active_id();
-        for (const TopicTemplate& rTemplate : m_aTemplates)
+        for (const TopicTemplateInfo& rTemplate : m_aTemplates)
             if (rTemplate.aId == aId)
                 return &rTemplate;
         return m_aTemplates.empty() ? nullptr : &m_aTemplates.front();
@@ -1157,7 +1141,7 @@ private:
 
     void UpdatePreview()
     {
-        const TopicTemplate* pTemplate = SelectedTemplate();
+        const TopicTemplateInfo* pTemplate = SelectedTemplate();
         if (!pTemplate)
         {
             m_xPreview->set_text(OUString());
@@ -1177,7 +1161,7 @@ private:
     std::unique_ptr<weld::CheckButton> m_xSubtopic;
     std::unique_ptr<weld::TextView> m_xPreview;
     GuidePanel& m_rPanel;
-    std::vector<TopicTemplate> m_aTemplates;
+    std::vector<TopicTemplateInfo> m_aTemplates;
     bool m_bSyncingTitle = false;
 };
 
@@ -1324,7 +1308,7 @@ bool RunExportDialog(weld::Window* pParent, GuidePanel& rPanel, ExportOptions& r
 void RunNewTopicTemplateDialog(weld::Window* pParent, GuidePanel& rPanel)
 {
     OUString aTitle;
-    OUString aContent;
+    com::sun::star::uno::Sequence<com::sun::star::guide::GuideBlock> aContent;
     bool bChild = false;
     {
         TopicTemplateDialog aDialog(pParent, rPanel);
@@ -1332,7 +1316,7 @@ void RunNewTopicTemplateDialog(weld::Window* pParent, GuidePanel& rPanel)
             return;
         aTitle = aDialog.GetTitle();
         bChild = aDialog.IsSubtopic();
-        if (const TopicTemplate* pTemplate = aDialog.SelectedTemplate())
+        if (const TopicTemplateInfo* pTemplate = aDialog.SelectedTemplate())
         {
             aContent = pTemplate->aContent;
             if (aTitle.isEmpty())
@@ -1367,20 +1351,14 @@ void RunImportDialog(weld::Window* pParent, GuidePanel& rPanel)
         if (osl::FileBase::getFileURLFromSystemPath(aUrl, aConverted) == osl::FileBase::E_None)
             aUrl = aConverted;
     }
-    std::vector<ImportedTopic> aTopics;
-    std::vector<ImportedAsset> aAssets;
     OUString aError;
-    if (!ImportTopicsFromFile(aUrl, nLevel, aTopics, aAssets, aError))
+    sal_Int32 nCount = 0;
+    if (!rPanel.ImportDocument(aUrl, nLevel, bReplace, nCount, aError))
     {
         rPanel.ShowMessage(aError);
         return;
     }
-    if (!rPanel.ImportTopics(aTopics, aAssets, bReplace, aError))
-    {
-        rPanel.ShowMessage(aError);
-        return;
-    }
-    rPanel.ShowMessage(u"Imported topics: "_ustr + OUString::number(aTopics.size()));
+    rPanel.ShowMessage(u"Imported topics: "_ustr + OUString::number(nCount));
     rPanel.FocusEditor();
 }
 

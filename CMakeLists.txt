@@ -1062,6 +1062,9 @@ add_subdirectory(oovbaapi)
 # services, its plugins and its shell. Original LibreStudio API, not an
 # upstream module; built exactly like oovbaapi (own .rdb, own headers).
 add_subdirectory(codeapi)
+# guideapi (com.sun.star.guide.*): structured project, storage-format,
+# export/import, template and plugin contracts of Guide's component backend.
+add_subdirectory(guideapi)
 add_subdirectory(officecfg)
 add_subdirectory(i18nlangtag)
 add_subdirectory(xmlreader)
@@ -1573,6 +1576,17 @@ add_custom_command(
     VERBATIM)
 add_custom_target(program_codeapi_rdb ALL
     DEPENDS "${LIBRESTUDIO_PROGRAM_DIR}/types/codeapi.rdb")
+
+add_custom_command(
+    OUTPUT "${LIBRESTUDIO_PROGRAM_DIR}/types/guideapi.rdb"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${LIBRESTUDIO_PROGRAM_DIR}/types"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${guideapi_RDB}" "${LIBRESTUDIO_PROGRAM_DIR}/types/guideapi.rdb"
+    DEPENDS "${guideapi_RDB}" guideapi_rdb
+    COMMENT "Installing types/guideapi.rdb"
+    VERBATIM)
+add_custom_target(program_guideapi_rdb ALL
+    DEPENDS "${LIBRESTUDIO_PROGRAM_DIR}/types/guideapi.rdb")
 
 # saxparser runs as part of the build and resolves com.sun.star.xml.sax.Parser
 # through the service manager, so the registry it reads has to be the one this

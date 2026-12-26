@@ -330,65 +330,68 @@ OUString Shell::PickSaveName(const OUString& rTitle, const OUString& rDefaultNam
     return OUString();
 }
 
-OUString Shell::PickExportFile(ExportFormat eFormat, const OUString& rProjectName)
+OUString Shell::PickExportFile(const OUString& rFormatId, const OUString& rProjectName)
 {
     OUString aTitle;
     OUString aDefaultName;
     OUString aExtension;
     OUString aFilterName;
     OUString aFilterPattern;
-    switch (eFormat)
+    if (rFormatId == u"html" || rFormatId == u"html-single")
     {
-        case ExportFormat::HtmlMulti:
-        case ExportFormat::HtmlSingle:
-            aTitle = u"Export HTML"_ustr;
-            aDefaultName = u"index.html"_ustr;
-            aExtension = u".html"_ustr;
-            aFilterName = u"HTML files"_ustr;
-            aFilterPattern = u"*.html"_ustr;
-            break;
-        case ExportFormat::Pdf:
-            aTitle = u"Export PDF"_ustr;
-            aDefaultName = u"guide.pdf"_ustr;
-            aExtension = u".pdf"_ustr;
-            aFilterName = u"PDF files"_ustr;
-            aFilterPattern = u"*.pdf"_ustr;
-            break;
-        case ExportFormat::Odt:
-            aTitle = u"Export ODT"_ustr;
-            aDefaultName = u"guide.odt"_ustr;
-            aExtension = u".odt"_ustr;
-            aFilterName = u"ODF text documents"_ustr;
-            aFilterPattern = u"*.odt"_ustr;
-            break;
-        case ExportFormat::Docx:
-            aTitle = u"Export DOCX"_ustr;
-            aDefaultName = u"guide.docx"_ustr;
-            aExtension = u".docx"_ustr;
-            aFilterName = u"Word documents"_ustr;
-            aFilterPattern = u"*.docx"_ustr;
-            break;
-        case ExportFormat::Epub:
-            aTitle = u"Export EPUB"_ustr;
-            aDefaultName = u"guide.epub"_ustr;
-            aExtension = u".epub"_ustr;
-            aFilterName = u"EPUB books"_ustr;
-            aFilterPattern = u"*.epub"_ustr;
-            break;
-        case ExportFormat::Markdown:
-            aTitle = u"Export Markdown"_ustr;
-            aDefaultName = u"guide.md"_ustr;
-            aExtension = u".md"_ustr;
-            aFilterName = u"Markdown files"_ustr;
-            aFilterPattern = u"*.md"_ustr;
-            break;
-        case ExportFormat::QtHelp:
-            aTitle = u"Export Qt Help"_ustr;
-            aDefaultName = u"guide.qch"_ustr;
-            aExtension = u".qch"_ustr;
-            aFilterName = u"Qt Help files"_ustr;
-            aFilterPattern = u"*.qch"_ustr;
-            break;
+        aTitle = u"Export HTML"_ustr;
+        aDefaultName = u"index.html"_ustr;
+        aExtension = u".html"_ustr;
+        aFilterName = u"HTML files"_ustr;
+        aFilterPattern = u"*.html"_ustr;
+    }
+    else if (rFormatId == u"pdf")
+    {
+        aTitle = u"Export PDF"_ustr;
+        aDefaultName = u"guide.pdf"_ustr;
+        aExtension = u".pdf"_ustr;
+        aFilterName = u"PDF files"_ustr;
+        aFilterPattern = u"*.pdf"_ustr;
+    }
+    else if (rFormatId == u"odt")
+    {
+        aTitle = u"Export ODT"_ustr;
+        aDefaultName = u"guide.odt"_ustr;
+        aExtension = u".odt"_ustr;
+        aFilterName = u"ODF text documents"_ustr;
+        aFilterPattern = u"*.odt"_ustr;
+    }
+    else if (rFormatId == u"docx")
+    {
+        aTitle = u"Export DOCX"_ustr;
+        aDefaultName = u"guide.docx"_ustr;
+        aExtension = u".docx"_ustr;
+        aFilterName = u"Word documents"_ustr;
+        aFilterPattern = u"*.docx"_ustr;
+    }
+    else if (rFormatId == u"epub")
+    {
+        aTitle = u"Export EPUB"_ustr;
+        aDefaultName = u"guide.epub"_ustr;
+        aExtension = u".epub"_ustr;
+        aFilterName = u"EPUB books"_ustr;
+        aFilterPattern = u"*.epub"_ustr;
+    }
+    else if (rFormatId == u"markdown")
+    {
+        aTitle = u"Export Markdown"_ustr;
+        aDefaultName = u"guide.md"_ustr;
+        aExtension = u".md"_ustr;
+        aFilterName = u"Markdown files"_ustr;
+        aFilterPattern = u"*.md"_ustr;
+    }
+    else if (rFormatId == u"qch")
+    {
+        aTitle = u"Export Qt Help"_ustr;
+        aDefaultName = u"guide.qch"_ustr;
+        aExtension = u".qch"_ustr;
+        aFilterName = u"Qt Help files"_ustr;
+        aFilterPattern = u"*.qch"_ustr;
     }
     if (!rProjectName.isEmpty() && aDefaultName == u"guide"_ustr + aExtension)
     {
@@ -542,7 +545,7 @@ void Shell::Execute(SfxRequest& rReq)
                 SetStatusMessage(u"No topics are selected for export"_ustr);
                 break;
             }
-            const OUString aUrl = PickExportFile(aOptions.eFormat, mxPanel->ProjectName());
+            const OUString aUrl = PickExportFile(aOptions.aFormatId, mxPanel->ProjectName());
             if (!aUrl.isEmpty())
             {
                 OUString aError;

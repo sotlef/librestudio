@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ * This file is part of the LibreStudio project.
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/.
+ -->
+
+<component loader="com.sun.star.loader.SharedLibrary" environment="@CPPU_ENV@"
+    xmlns="http://openoffice.org/2010/uno-components">
+  <implementation name="com.sun.star.comp.guide.Project"
+      constructor="com_sun_star_comp_guide_Project_get_implementation">
+    <service name="com.sun.star.guide.Project"/>
+  </implementation>
+  <implementation name="com.sun.star.comp.guide.ProjectFactory"
+      constructor="com_sun_star_comp_guide_ProjectFactory_get_implementation"
+      single-instance="true">
+    <singleton name="com.sun.star.guide.theProjectFactory"/>
+  </implementation>
+  <implementation name="com.sun.star.comp.guide.FormatRegistry"
+      constructor="com_sun_star_comp_guide_FormatRegistry_get_implementation"
+      single-instance="true">
+    <singleton name="com.sun.star.guide.theFormatRegistry"/>
+  </implementation>
+  <implementation name="com.sun.star.comp.guide.FormatV4"
+      constructor="com_sun_star_comp_guide_FormatV4_get_implementation">
+    <service name="com.sun.star.guide.ProjectFormat"/>
+  </implementation>
+  <implementation name="com.sun.star.comp.guide.ExportRegistry"
+      constructor="com_sun_star_comp_guide_ExportRegistry_get_implementation"
+      single-instance="true">
+    <singleton name="com.sun.star.guide.theExportRegistry"/>
+  </implementation>
+  <implementation name="com.sun.star.comp.guide.Exporter.Html"
+      constructor="com_sun_star_comp_guide_Exporter_Html_get_implementation">
+    <service name="com.sun.star.guide.Exporter"/>
+  </implementation>
+  <implementation name="com.sun.star.comp.guide.Exporter.HtmlSingle"
+      constructor="com_sun_star_comp_guide_Exporter_HtmlSingle_get_implementation">
+    <service name="com.sun.star.guide.Exporter"/>
+  </implementation>
+  <implementation name="com.sun.star.comp.guide.Exporter.Pdf"
+      constructor="com_sun_star_comp_guide_Exporter_Pdf_get_implementation">
+    <service name="com.sun.star.guide.Exporter"/>
+  </implementation>
+  <implementation name="com.sun.star.comp.guide.Exporter.Odt"
+      constructor="com_sun_star_comp_guide_Exporter_Odt_get_implementation">
+    <service name="com.sun.star.guide.Exporter"/>
+  </implementation>
+  <implementation name="com.sun.star.comp.guide.Exporter.Docx"
+      constructor="com_sun_star_comp_guide_Exporter_Docx_get_implementation">
+    <service name="com.sun.star.guide.Exporter"/>
+  </implementation>
+  <implementation name="com.sun.star.comp.guide.Exporter.Epub"
+      constructor="com_sun_star_comp_guide_Exporter_Epub_get_implementation">
+    <service name="com.sun.star.guide.Exporter"/>
+  </implementation>
+  <implementation name="com.sun.star.comp.guide.Exporter.Markdown"
+      constructor="com_sun_star_comp_guide_Exporter_Markdown_get_implementation">
+    <service name="com.sun.star.guide.Exporter"/>
+  </implementation>
+  <implementation name="com.sun.star.comp.guide.Exporter.Qch"
+      constructor="com_sun_star_comp_guide_Exporter_Qch_get_implementation">
+    <service name="com.sun.star.guide.Exporter"/>
+  </implementation>
+  <implementation name="com.sun.star.comp.guide.ImportRegistry"
+      constructor="com_sun_star_comp_guide_ImportRegistry_get_implementation"
+      single-instance="true">
+    <singleton name="com.sun.star.guide.theImportRegistry"/>
+  </implementation>
+  <implementation name="com.sun.star.comp.guide.DocumentImporter"
+      constructor="com_sun_star_comp_guide_DocumentImporter_get_implementation">
+    <service name="com.sun.star.guide.Importer"/>
+  </implementation>
+  <implementation name="com.sun.star.comp.guide.TemplateEngine"
+      constructor="com_sun_star_comp_guide_TemplateEngine_get_implementation"
+      single-instance="true">
+    <singleton name="com.sun.star.guide.theTemplateEngine"/>
+  </implementation>
+  <implementation name="com.sun.star.comp.guide.BuiltinTemplates"
+      constructor="com_sun_star_comp_guide_BuiltinTemplates_get_implementation">
+    <service name="com.sun.star.guide.TopicTemplateProvider"/>
+  </implementation>
+  <implementation name="com.sun.star.comp.guide.PluginRegistry"
+      constructor="com_sun_star_comp_guide_PluginRegistry_get_implementation"
+      single-instance="true">
+    <singleton name="com.sun.star.guide.thePluginRegistry"/>
+  </implementation>
+  <implementation name="com.sun.star.comp.guide.Printer"
+      constructor="com_sun_star_comp_guide_Printer_get_implementation"
+      single-instance="true">
+    <singleton name="com.sun.star.guide.thePrinter"/>
+    <service name="com.sun.star.guide.Printer"/>
+  </implementation>
+  <implementation name="com.sun.star.comp.guide.ServiceRegistry"
+      constructor="com_sun_star_comp_guide_ServiceRegistry_get_implementation"
+      single-instance="true">
+    <singleton name="com.sun.star.guide.theServiceRegistry"/>
+  </implementation>
+</component>

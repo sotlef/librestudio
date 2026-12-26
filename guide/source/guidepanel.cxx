@@ -9,9 +9,26 @@
 
 #include "guidepanel.hxx"
 
+#include "guidecontent.hxx"
 #include "guideeditor.hxx"
-#include "guidetemplate.hxx"
 
+#include <com/sun/star/guide/GuideTopicTemplate.hpp>
+#include <com/sun/star/guide/XGuideContent.hpp>
+#include <com/sun/star/guide/XGuideExportRegistry.hpp>
+#include <com/sun/star/guide/XGuideExporter.hpp>
+#include <com/sun/star/guide/XGuideImportRegistry.hpp>
+#include <com/sun/star/guide/XGuideImporter.hpp>
+#include <com/sun/star/guide/XGuidePluginRegistry.hpp>
+#include <com/sun/star/guide/XGuidePrinter.hpp>
+#include <com/sun/star/guide/XGuideTemplateEngine.hpp>
+#include <com/sun/star/guide/XGuideTopic.hpp>
+#include <com/sun/star/guide/theExportRegistry.hpp>
+#include <com/sun/star/guide/theImportRegistry.hpp>
+#include <com/sun/star/guide/thePluginRegistry.hpp>
+#include <com/sun/star/guide/thePrinter.hpp>
+#include <com/sun/star/guide/theProjectFactory.hpp>
+#include <com/sun/star/guide/theTemplateEngine.hpp>
+#include <comphelper/processfactory.hxx>
 #include <osl/detail/file.h>
 #include <osl/file.hxx>
 #include <rtl/strbuf.hxx>
@@ -22,10 +39,64 @@
 #include <vcl/weld/Widget.hxx>
 
 #include <algorithm>
+#include <cstring>
 #include <set>
 
 namespace guide
 {
+namespace
+{
+using css::guide::GuideBlock;
+
+bool IsValidTopicIdUi(const OUString& rId)
+{
+    if (rId.isEmpty() || rId.getLength() > 128)
+        return false;
+    for (sal_Int32 i = 0; i < rId.getLength(); ++i)
+    {
+        const sal_Unicode c = rId[i];
+        const bool bOk = (c >= u'a' && c <= u'z') || (c >= u'A' && c <= u'Z')
+                         || (c >= u'0' && c <= u'9') || c == u'-' || c == u'_';
+        if (!bOk)
+            return false;
+    }
+    return true;
+}
+
+std::vector<GuideBlock> BlocksFromSeq(const css::uno::Sequence<GuideBlock>& rBlocks)
+{
+    return std::vector<GuideBlock>(rBlocks.begin(), rBlocks.end());
+}
+
+css::uno::Sequence<GuideBlock> BlocksToSeq(const std::vector<GuideBlock>& rBlocks)
+{
+    return css::uno::Sequence<GuideBlock>(rBlocks.data(),
+                                           static_cast<sal_Int32>(rBlocks.size()));
+}
+
+OUString SeqBlocksToMarkdown(const css::uno::Sequence<GuideBlock>& rBlocks)
+{
+    return content::SerializeMarkdown(content::FromBlocks(BlocksFromSeq(rBlocks)));
+}
+
+css::uno::Sequence<sal_Int8> BytesToSeq(const OString& rData)
+{
+    const sal_Int32 nLen = rData.getLength();
+    css::uno::Sequence<sal_Int8> aResult(nLen);
+    if (nLen > 0)
+        std::memcpy(aResult.getArray(), rData.getStr(), static_cast<size_t>(nLen));
+    return aResult;
+}
+
+OString SeqToBytes(const css::uno::Sequence<sal_Int8>& rData)
+{
+    if (!rData.hasElements())
+        return OString();
+    return OString(reinterpret_cast<const char*>(rData.getConstArray()), rData.getLength());
+}
+
+}
+
 GuidePanel::GuidePanel(vcl::Window* pParent)
     : InterimItemWindow(pParent, u"guide/ui/guidepanel.ui"_ustr, u"GuidePanelRoot"_ustr)
     , m_xTitle(m_xBuilder->weld_entry(u"topic_title"_ustr))
@@ -50,8 +121,9 @@ GuidePanel::GuidePanel(vcl::Window* pParent)
                              });
     m_xEditor->SetAssetProvider([this](const OUString& rPath) -> OString
                                 {
-                                    const OString* pData = m_aProject.FindAsset(rPath);
-                                    return pData ? *pData : OString();
+                                    if (!m_xProject.is())
+                                        return OString();
+                                    return SeqToBytes(m_xProject->getAssetData(rPath));
                                 });
     m_xEditor->SetLinkActivateHdl([this](const OUString& rTarget)
                                   { ActivateLink(rTarget); });
@@ -63,8 +135,21 @@ GuidePanel::GuidePanel(vcl::Window* pParent)
     if (m_xTitle)
         m_xTitle->connect_changed(LINK(this, GuidePanel, TitleChangedHdl));
 
-    if (!m_aProject.Topics().empty())
-        ShowTopic(m_aProject.Topics().front().aId);
+    m_xProjectFactory = css::guide::theProjectFactory::get(
+        comphelper::getProcessComponentContext());
+    try
+    {
+        css::guide::thePluginRegistry::get(comphelper::getProcessComponentContext())
+            ->activatePlugins();
+    }
+    catch (const css::uno::Exception& rException)
+    {
+        SAL_WARN("guide", "cannot activate plugins: " << rException.Message);
+    }
+    m_xProject = m_xProjectFactory->createProject();
+    InvalidateCache();
+    if (HasTopics())
+        ShowTopic(m_aUiTopics.front().aId);
     UpdateEditorScrollBar();
     m_aAutosaveTimer.SetInvokeHandler(LINK(this, GuidePanel, AutosaveHdl));
     m_aAutosaveTimer.SetTimeout(30000);
@@ -128,21 +213,152 @@ bool GuidePanel::FindNext(bool bBackward)
     return m_xEditor->Find(m_aFindState.aFindWhat, bBackward, aOptions);
 }
 
+
+void GuidePanel::EnsureCache() const
+{
+    if (m_bCacheValid || !m_xProject.is())
+        return;
+    m_aUiUrl = m_xProject->getUrl();
+    m_aUiTitle = m_xProject->getTitle();
+    const css::guide::GuideProjectSettings aUnoSettings = m_xProject->getSettings();
+    m_aUiSettings.aTitle = aUnoSettings.Title;
+    m_aUiSettings.aVersion = aUnoSettings.Version;
+    m_aUiSettings.aAuthor = aUnoSettings.Author;
+    m_aUiSettings.aLanguage = aUnoSettings.Language;
+    m_aUiSettings.aStartTopic = aUnoSettings.StartTopic;
+    m_aUiSettings.aTemplate = aUnoSettings.Template;
+    m_aUiSettings.aCustomCss = aUnoSettings.CustomCss;
+    m_aUiTopics.clear();
+    const auto aTopics = m_xProject->getTopics();
+    for (const auto& xTopic : aTopics)
+    {
+        if (!xTopic.is())
+            continue;
+        GuideTopic aTopic;
+        aTopic.aId = xTopic->getId();
+        aTopic.aTitle = xTopic->getTitle();
+        aTopic.aParent = xTopic->getParentId();
+        aTopic.aKeywords = xTopic->getKeywords();
+        aTopic.aDescription = xTopic->getDescription();
+        aTopic.eStatus = xTopic->getStatus() == css::guide::TopicStatus_DONE
+                             ? guide::TopicStatus::Done
+                             : guide::TopicStatus::Draft;
+        aTopic.bExcluded = xTopic->isExcluded();
+        m_aUiTopics.push_back(std::move(aTopic));
+    }
+    m_bCacheValid = true;
+}
+
+bool GuidePanel::HasProjectFile() const
+{
+    EnsureCache();
+    return !m_aUiUrl.isEmpty();
+}
+
+OUString GuidePanel::ProjectUrl() const
+{
+    EnsureCache();
+    return m_aUiUrl;
+}
+
+OUString GuidePanel::ProjectName() const
+{
+    EnsureCache();
+    return m_aUiTitle;
+}
+
+const GuideProjectSettings& GuidePanel::ProjectSettings() const
+{
+    EnsureCache();
+    return m_aUiSettings;
+}
+
+bool GuidePanel::IsModified() const
+{
+    return m_xProject.is() && m_xProject->isModified();
+}
+
+bool GuidePanel::HasTopics() const
+{
+    EnsureCache();
+    return !m_aUiTopics.empty();
+}
+
+const std::vector<GuideTopic>& GuidePanel::Topics() const
+{
+    EnsureCache();
+    return m_aUiTopics;
+}
+
+const GuideTopic* GuidePanel::FindTopic(const OUString& rId) const
+{
+    EnsureCache();
+    for (const GuideTopic& rTopic : m_aUiTopics)
+        if (rTopic.aId == rId)
+            return &rTopic;
+    return nullptr;
+}
+
+const GuideTopic* GuidePanel::CurrentTopic() const
+{
+    if (m_sCurrentId.isEmpty())
+        return nullptr;
+    return FindTopic(m_sCurrentId);
+}
+
 void GuidePanel::MarkModified()
 {
-    if (!m_aProject.IsModified())
+    if (!m_xProject.is())
+        return;
+    if (!m_xProject->isModified())
     {
-        m_aProject.SetModified(true);
+        m_xProject->setModified(true);
+        InvalidateCache();
         NotifyChanged();
     }
 }
 
+com::sun::star::uno::Sequence<GuideBlock> GuidePanel::EditorBlocks() const
+{
+    if (!m_xEditor)
+        return {};
+    const OUString aMarkdown = m_xEditor->SaveMarkdown();
+    const auto aParas = content::ParseMarkdown(aMarkdown);
+    return BlocksToSeq(content::ToBlocks(aParas));
+}
+
+com::sun::star::uno::Reference<css::guide::XGuideContent>
+    GuidePanel::CreateContentFromEditor() const
+{
+    return m_xProjectFactory->createContent(EditorBlocks());
+}
+
+OUString GuidePanel::CurrentTopicMarkdown() const
+{
+    if (m_sCurrentId.isEmpty() || !m_xProject.is())
+        return OUString();
+    const auto xTopic = m_xProject->getTopic(m_sCurrentId);
+    if (!xTopic.is())
+        return OUString();
+    const auto xContent = xTopic->getContent();
+    if (!xContent.is())
+        return OUString();
+    return SeqBlocksToMarkdown(xContent->getBlocks());
+}
+
 void GuidePanel::CommitCurrentTopic()
 {
-    if (m_sCurrentId.isEmpty() || !m_xEditor)
+    if (m_sCurrentId.isEmpty() || !m_xEditor || !m_xProject.is())
         return;
-    if (GuideTopic* pTopic = m_aProject.Find(m_sCurrentId))
-        pTopic->aContent = m_xEditor->SaveMarkdown();
+    const auto xTopic = m_xProject->getTopic(m_sCurrentId);
+    if (!xTopic.is())
+        return;
+    const auto xNewContent = CreateContentFromEditor();
+    const auto xCurrent = xTopic->getContent();
+    if (xCurrent.is() && xCurrent->equals(xNewContent))
+        return;
+    xTopic->setContent(xNewContent);
+    InvalidateCache();
 }
 
 void GuidePanel::NotifyTopicListChanged()
@@ -165,7 +381,8 @@ void GuidePanel::NotifyTopicTitleChanged(const OUString& rId, const OUString& rT
 
 void GuidePanel::SelectTopic(const OUString& rId)
 {
-    if (rId.isEmpty() || rId == m_sCurrentId || !m_aProject.Find(rId))
+    if (rId.isEmpty() || rId == m_sCurrentId || !m_xProject.is()
+        || !m_xProject->getTopic(rId).is())
         return;
     CommitCurrentTopic();
     ShowTopic(rId);
@@ -173,16 +390,18 @@ void GuidePanel::SelectTopic(const OUString& rId)
 
 void GuidePanel::ShowTopic(const OUString& rId)
 {
-    const GuideTopic* pTopic = m_aProject.Find(rId);
-    if (!pTopic)
+    if (!m_xProject.is())
+        return;
+    const auto xTopic = m_xProject->getTopic(rId);
+    if (!xTopic.is())
         return;
     m_bSyncing = true;
     m_sCurrentId = rId;
     if (m_xTitle)
-        m_xTitle->set_text(pTopic->aTitle);
+        m_xTitle->set_text(xTopic->getTitle());
     if (m_xEditor)
     {
-        m_xEditor->LoadMarkdown(pTopic->aContent);
+        m_xEditor->LoadMarkdown(CurrentTopicMarkdown());
         m_xEditor->ScrollToTop();
     }
     m_bSyncing = false;
@@ -193,11 +412,13 @@ void GuidePanel::ShowTopic(const OUString& rId)
 
 void GuidePanel::NewProject()
 {
-    m_aProject.Reset();
+    m_xProject = m_xProjectFactory->createProject();
     m_sCurrentId.clear();
+    InvalidateCache();
+    EnsureCache();
     NotifyTopicListChanged();
-    if (!m_aProject.Topics().empty())
-        ShowTopic(m_aProject.Topics().front().aId);
+    if (HasTopics())
+        ShowTopic(m_aUiTopics.front().aId);
     else
         NotifyCurrentTopicChanged();
     NotifyChanged();
@@ -205,18 +426,23 @@ void GuidePanel::NewProject()
 
 bool GuidePanel::OpenProject(const OUString& rUrl)
 {
-    GuideProject aLoaded;
-    OUString aError;
-    if (!aLoaded.Load(rUrl, aError))
+    try
     {
-        Say(aError);
+        auto xNewProject = m_xProjectFactory->createProject();
+        xNewProject->loadFromURL(rUrl);
+        m_xProject = xNewProject;
+    }
+    catch (const css::uno::Exception& rException)
+    {
+        Say(rException.Message);
         return false;
     }
-    m_aProject = std::move(aLoaded);
     m_sCurrentId.clear();
+    InvalidateCache();
+    EnsureCache();
     NotifyTopicListChanged();
-    if (!m_aProject.Topics().empty())
-        ShowTopic(m_aProject.Topics().front().aId);
+    if (HasTopics())
+        ShowTopic(m_aUiTopics.front().aId);
     else
         NotifyCurrentTopicChanged();
     NotifyChanged();
@@ -226,21 +452,18 @@ bool GuidePanel::OpenProject(const OUString& rUrl)
 bool GuidePanel::SaveProject(const OUString& rUrl)
 {
     CommitCurrentTopic();
-    OUString aError;
-    if (!m_aProject.Save(rUrl, aError))
+    try
     {
-        Say(aError);
+        m_xProject->storeToURL(rUrl);
+    }
+    catch (const css::uno::Exception& rException)
+    {
+        Say(rException.Message);
         return false;
     }
+    InvalidateCache();
     NotifyChanged();
     return true;
-}
-
-const GuideTopic* GuidePanel::CurrentTopic() const
-{
-    if (m_sCurrentId.isEmpty())
-        return nullptr;
-    return m_aProject.Find(m_sCurrentId);
 }
 
 bool GuidePanel::ApplyProjectSettings(const GuideProjectSettings& rSettings, OUString& rError)
@@ -253,46 +476,75 @@ bool GuidePanel::ApplyProjectSettings(const GuideProjectSettings& rSettings, OUS
     aSettings.aCustomCss = aSettings.aCustomCss.trim();
     if (aSettings.aTemplate.isEmpty())
         aSettings.aTemplate = u"classic"_ustr;
-    if (!aSettings.aStartTopic.isEmpty() && !m_aProject.Find(aSettings.aStartTopic))
+    if (!aSettings.aStartTopic.isEmpty() && !m_xProject->getTopic(aSettings.aStartTopic).is())
         aSettings.aStartTopic.clear();
-    if (!aSettings.aCustomCss.isEmpty() && !m_aProject.FindAsset(aSettings.aCustomCss))
+    if (!aSettings.aCustomCss.isEmpty())
     {
-        OUString aUrl = aSettings.aCustomCss;
-        if (!aUrl.startsWith(u"file:"))
+        bool bHasAsset = false;
+        const auto aNames = m_xProject->getAssetNames();
+        for (const auto& rName : aNames)
         {
-            OUString aConverted;
-            if (aUrl.startsWith(u"/")
-                && osl::FileBase::getFileURLFromSystemPath(aUrl, aConverted) == osl::FileBase::E_None)
-                aUrl = aConverted;
-            else
+            if (rName == aSettings.aCustomCss)
             {
-                rError = u"Custom CSS file not found in the project"_ustr;
-                return false;
+                bHasAsset = true;
+                break;
             }
         }
-        osl::File aFile(aUrl);
-        OString aData;
-        if (aFile.open(osl_File_OpenFlag_Read) == osl::FileBase::E_None)
+        if (!bHasAsset)
         {
-            OStringBuffer aBuf;
-            char aChunk[16384];
-            sal_uInt64 nRead = 0;
-            osl::FileBase::RC eRC;
-            while ((eRC = aFile.read(aChunk, sizeof aChunk, nRead)) == osl::FileBase::E_None
-                   && nRead)
-                aBuf.append(aChunk, static_cast<sal_Int32>(nRead));
-            aFile.close();
-            if (eRC == osl::FileBase::E_None)
-                aData = aBuf.makeStringAndClear();
+            OUString aUrl = aSettings.aCustomCss;
+            if (!aUrl.startsWith(u"file:"))
+            {
+                OUString aConverted;
+                if (aUrl.startsWith(u"/")
+                    && osl::FileBase::getFileURLFromSystemPath(aUrl, aConverted)
+                           == osl::FileBase::E_None)
+                    aUrl = aConverted;
+                else
+                {
+                    rError = u"Custom CSS file not found in the project"_ustr;
+                    return false;
+                }
+            }
+            osl::File aFile(aUrl);
+            OString aData;
+            if (aFile.open(osl_File_OpenFlag_Read) == osl::FileBase::E_None)
+            {
+                OStringBuffer aBuf;
+                char aChunk[16384];
+                sal_uInt64 nRead = 0;
+                osl::FileBase::RC eRC;
+                while ((eRC = aFile.read(aChunk, sizeof aChunk, nRead)) == osl::FileBase::E_None
+                       && nRead)
+                    aBuf.append(aChunk, static_cast<sal_Int32>(nRead));
+                aFile.close();
+                if (eRC == osl::FileBase::E_None)
+                    aData = aBuf.makeStringAndClear();
+            }
+            if (aData.isEmpty())
+            {
+                rError = u"Cannot read the custom CSS file"_ustr;
+                return false;
+            }
+            const OUString aAssetPath = AddAssetData(aData, aUrl);
+            if (aAssetPath.isEmpty())
+            {
+                rError = u"Cannot read the custom CSS file"_ustr;
+                return false;
+            }
+            aSettings.aCustomCss = aAssetPath;
         }
-        if (aData.isEmpty())
-        {
-            rError = u"Cannot read the custom CSS file"_ustr;
-            return false;
-        }
-        aSettings.aCustomCss = m_aProject.AddAsset(aData, aUrl);
     }
-    m_aProject.Settings() = std::move(aSettings);
+    css::guide::GuideProjectSettings aUnoSettings;
+    aUnoSettings.Title = aSettings.aTitle;
+    aUnoSettings.Version = aSettings.aVersion;
+    aUnoSettings.Author = aSettings.aAuthor;
+    aUnoSettings.Language = aSettings.aLanguage;
+    aUnoSettings.StartTopic = aSettings.aStartTopic;
+    aUnoSettings.Template = aSettings.aTemplate;
+    aUnoSettings.CustomCss = aSettings.aCustomCss;
+    m_xProject->setSettings(aUnoSettings);
+    InvalidateCache();
     MarkModified();
     NotifyChanged();
     return true;
@@ -302,8 +554,8 @@ bool GuidePanel::ApplyTopicProperties(const OUString& rOldId, const TopicPropert
                                       OUString& rError)
 {
     CommitCurrentTopic();
-    GuideTopic* pTopic = m_aProject.Find(rOldId);
-    if (!pTopic)
+    auto xTopic = m_xProject->getTopic(rOldId);
+    if (!xTopic.is())
     {
         rError = u"Topic not found"_ustr;
         return false;
@@ -315,7 +567,7 @@ bool GuidePanel::ApplyTopicProperties(const OUString& rOldId, const TopicPropert
         rError = u"Topic title cannot be empty"_ustr;
         return false;
     }
-    if (!IsValidTopicId(aNewId))
+    if (!IsValidTopicIdUi(aNewId))
     {
         rError = u"Topic id may contain only A-Z, a-z, 0-9, '-' and '_' and cannot be empty"_ustr;
         return false;
@@ -323,38 +575,44 @@ bool GuidePanel::ApplyTopicProperties(const OUString& rOldId, const TopicPropert
     const bool bIdChanged = aNewId != rOldId;
     if (bIdChanged)
     {
-        if (m_aProject.Find(aNewId))
+        if (m_xProject->getTopic(aNewId).is())
         {
             rError = u"A topic with this id already exists"_ustr;
             return false;
         }
-        if (!m_aProject.RenameTopicId(rOldId, aNewId, rError))
+        if (!m_xProject->renameTopicId(rOldId, aNewId))
+        {
+            rError = u"Topic not found"_ustr;
             return false;
-        pTopic = m_aProject.Find(aNewId);
-        if (!pTopic)
+        }
+        xTopic = m_xProject->getTopic(aNewId);
+        if (!xTopic.is())
             return false;
         if (m_sCurrentId == rOldId)
             m_sCurrentId = aNewId;
     }
-    pTopic->aTitle = aTitle;
-    pTopic->aKeywords = rProps.aKeywords.trim();
-    pTopic->aDescription = rProps.aDescription.trim();
-    pTopic->eStatus = rProps.eStatus;
-    pTopic->bExcluded = rProps.bExcluded;
-    if (m_sCurrentId == pTopic->aId)
+    xTopic->setTitle(aTitle);
+    xTopic->setKeywords(rProps.aKeywords.trim());
+    xTopic->setDescription(rProps.aDescription.trim());
+    xTopic->setStatus(rProps.eStatus == guide::TopicStatus::Done
+                          ? css::guide::TopicStatus_DONE
+                          : css::guide::TopicStatus_DRAFT);
+    xTopic->setExcluded(rProps.bExcluded);
+    if (!m_sCurrentId.isEmpty() && m_sCurrentId == xTopic->getId())
     {
         if (m_xTitle)
         {
             m_bSyncing = true;
-            m_xTitle->set_text(pTopic->aTitle);
+            m_xTitle->set_text(aTitle);
             m_bSyncing = false;
         }
         if (bIdChanged && m_xEditor)
         {
-            m_xEditor->LoadMarkdown(pTopic->aContent);
+            m_xEditor->LoadMarkdown(CurrentTopicMarkdown());
             m_xEditor->ScrollToTop();
         }
     }
+    InvalidateCache();
     NotifyTopicListChanged();
     NotifyCurrentTopicChanged();
     MarkModified();
@@ -364,8 +622,9 @@ bool GuidePanel::ApplyTopicProperties(const OUString& rOldId, const TopicPropert
 
 bool GuidePanel::MoveTopicUp()
 {
-    if (m_sCurrentId.isEmpty() || !m_aProject.MoveTopicUp(m_sCurrentId))
+    if (m_sCurrentId.isEmpty() || !m_xProject->moveTopicUp(m_sCurrentId))
         return false;
+    InvalidateCache();
     NotifyTopicListChanged();
     MarkModified();
     NotifyChanged();
@@ -374,8 +633,9 @@ bool GuidePanel::MoveTopicUp()
 
 bool GuidePanel::MoveTopicDown()
 {
-    if (m_sCurrentId.isEmpty() || !m_aProject.MoveTopicDown(m_sCurrentId))
+    if (m_sCurrentId.isEmpty() || !m_xProject->moveTopicDown(m_sCurrentId))
         return false;
+    InvalidateCache();
     NotifyTopicListChanged();
     MarkModified();
     NotifyChanged();
@@ -384,8 +644,9 @@ bool GuidePanel::MoveTopicDown()
 
 bool GuidePanel::PromoteTopic()
 {
-    if (m_sCurrentId.isEmpty() || !m_aProject.PromoteTopic(m_sCurrentId))
+    if (m_sCurrentId.isEmpty() || !m_xProject->promoteTopic(m_sCurrentId))
         return false;
+    InvalidateCache();
     NotifyTopicListChanged();
     MarkModified();
     NotifyChanged();
@@ -394,8 +655,9 @@ bool GuidePanel::PromoteTopic()
 
 bool GuidePanel::DemoteTopic()
 {
-    if (m_sCurrentId.isEmpty() || !m_aProject.DemoteTopic(m_sCurrentId))
+    if (m_sCurrentId.isEmpty() || !m_xProject->demoteTopic(m_sCurrentId))
         return false;
+    InvalidateCache();
     NotifyTopicListChanged();
     MarkModified();
     NotifyChanged();
@@ -407,9 +669,10 @@ bool GuidePanel::DuplicateTopic()
     if (m_sCurrentId.isEmpty())
         return false;
     CommitCurrentTopic();
-    const OUString aNewId = m_aProject.DuplicateTopic(m_sCurrentId);
+    const OUString aNewId = m_xProject->duplicateTopic(m_sCurrentId);
     if (aNewId.isEmpty())
         return false;
+    InvalidateCache();
     NotifyTopicListChanged();
     ShowTopic(aNewId);
     MarkModified();
@@ -420,14 +683,15 @@ bool GuidePanel::DuplicateTopic()
 bool GuidePanel::CanMoveTopicRelative(const OUString& rId, const OUString& rTargetId, bool bInto,
                                       bool bAfter) const
 {
-    return m_aProject.CanMoveTopicRelative(rId, rTargetId, bInto, bAfter);
+    return m_xProject->canMoveTopicRelative(rId, rTargetId, bInto, bAfter);
 }
 
 bool GuidePanel::MoveTopicRelative(const OUString& rId, const OUString& rTargetId, bool bInto,
                                    bool bAfter)
 {
-    if (!m_aProject.MoveTopicRelative(rId, rTargetId, bInto, bAfter))
+    if (!m_xProject->moveTopicRelative(rId, rTargetId, bInto, bAfter))
         return false;
+    InvalidateCache();
     NotifyTopicListChanged();
     MarkModified();
     NotifyChanged();
@@ -436,8 +700,12 @@ bool GuidePanel::MoveTopicRelative(const OUString& rId, const OUString& rTargetI
 
 std::vector<std::pair<OUString, OUString>> GuidePanel::TopicPathChoices() const
 {
+    EnsureCache();
     std::vector<std::pair<OUString, OUString>> aResult;
-    for (const GuideTopic& rTopic : m_aProject.Topics())
+    std::map<OUString, const GuideTopic*> aById;
+    for (const GuideTopic& rTopic : m_aUiTopics)
+        aById[rTopic.aId] = &rTopic;
+    for (const GuideTopic& rTopic : m_aUiTopics)
     {
         std::vector<OUString> aParts;
         const GuideTopic* pCurrent = &rTopic;
@@ -447,7 +715,8 @@ std::vector<std::pair<OUString, OUString>> GuidePanel::TopicPathChoices() const
             aParts.push_back(pCurrent->aTitle);
             if (pCurrent->aParent.isEmpty())
                 break;
-            pCurrent = m_aProject.Find(pCurrent->aParent);
+            auto it = aById.find(pCurrent->aParent);
+            pCurrent = it == aById.end() ? nullptr : it->second;
         }
         OUString aPath;
         for (auto it = aParts.rbegin(); it != aParts.rend(); ++it)
@@ -461,15 +730,29 @@ std::vector<std::pair<OUString, OUString>> GuidePanel::TopicPathChoices() const
     return aResult;
 }
 
+std::vector<OUString> GuidePanel::DefaultExportTopics() const
+{
+    std::vector<OUString> aResult;
+    if (!m_xProject.is())
+        return aResult;
+    const auto aIds = m_xProject->getDefaultExportTopicIds();
+    aResult.reserve(static_cast<size_t>(aIds.getLength()));
+    for (const auto& rId : aIds)
+        aResult.push_back(rId);
+    return aResult;
+}
+
 void GuidePanel::AddTopic(bool bChild)
 {
     CommitCurrentTopic();
-    GuideTopic aTopic;
-    aTopic.aId = m_aProject.NewId();
-    aTopic.aTitle = u"Topic "_ustr + OUString::number(m_aProject.Topics().size() + 1);
-    aTopic.aParent = bChild ? m_sCurrentId : OUString();
-    m_aProject.Topics().push_back(std::move(aTopic));
-    const OUString aId = m_aProject.Topics().back().aId;
+    const OUString aTitle = u"Topic "_ustr
+                            + OUString::number(m_xProject->getTopics().getLength() + 1);
+    const OUString aParent = bChild ? m_sCurrentId : OUString();
+    const auto xTopic = m_xProject->createTopic(aTitle, aParent, {});
+    if (!xTopic.is())
+        return;
+    const OUString aId = xTopic->getId();
+    InvalidateCache();
     NotifyTopicListChanged();
     ShowTopic(aId);
     MarkModified();
@@ -482,19 +765,21 @@ void GuidePanel::AddTopic(bool bChild)
     FocusEditor();
 }
 
-void GuidePanel::AddTopicFromTemplate(const OUString& rTitle, const OUString& rContent,
+void GuidePanel::AddTopicFromTemplate(const OUString& rTitle,
+                                      const com::sun::star::uno::Sequence<GuideBlock>& rContent,
                                       bool bChild)
 {
     CommitCurrentTopic();
-    GuideTopic aTopic;
-    aTopic.aId = m_aProject.NewId();
-    aTopic.aTitle = rTitle.trim().isEmpty()
-                        ? u"Topic "_ustr + OUString::number(m_aProject.Topics().size() + 1)
-                        : rTitle.trim();
-    aTopic.aParent = bChild ? m_sCurrentId : OUString();
-    aTopic.aContent = rContent;
-    m_aProject.Topics().push_back(std::move(aTopic));
-    const OUString aId = m_aProject.Topics().back().aId;
+    const OUString aTitle = rTitle.trim().isEmpty()
+                                ? u"Topic "_ustr
+                                      + OUString::number(m_xProject->getTopics().getLength() + 1)
+                                : rTitle.trim();
+    const OUString aParent = bChild ? m_sCurrentId : OUString();
+    const auto xTopic = m_xProject->createTopic(aTitle, aParent, rContent);
+    if (!xTopic.is())
+        return;
+    const OUString aId = xTopic->getId();
+    InvalidateCache();
     NotifyTopicListChanged();
     ShowTopic(aId);
     MarkModified();
@@ -502,59 +787,72 @@ void GuidePanel::AddTopicFromTemplate(const OUString& rTitle, const OUString& rC
     FocusEditor();
 }
 
-OUString GuidePanel::PreviewTemplateText(const OUString& rTitle, const OUString& rContent) const
+std::vector<TopicTemplateInfo> GuidePanel::TopicTemplates() const
 {
-    GuideTopic aTopic;
-    aTopic.aId = u"preview"_ustr;
-    aTopic.aTitle = rTitle.trim().isEmpty() ? u"Topic"_ustr : rTitle.trim();
-    return ExpandTemplateText(rContent, m_aProject, aTopic);
+    std::vector<TopicTemplateInfo> aResult;
+    const auto xEngine = css::guide::theTemplateEngine::get(
+        comphelper::getProcessComponentContext());
+    if (!xEngine.is())
+        return aResult;
+    const auto aTemplates = xEngine->getTemplates();
+    aResult.reserve(static_cast<size_t>(aTemplates.getLength()));
+    for (const auto& rTemplate : aTemplates)
+    {
+        TopicTemplateInfo aInfo;
+        aInfo.aId = rTemplate.Id;
+        aInfo.aName = rTemplate.Name;
+        aInfo.aTitle = rTemplate.Title;
+        aInfo.aContent = rTemplate.Content;
+        aResult.push_back(std::move(aInfo));
+    }
+    return aResult;
 }
 
-bool GuidePanel::ImportTopics(const std::vector<ImportedTopic>& rTopics,
-                              const std::vector<ImportedAsset>& rAssets, bool bReplace,
-                              OUString& rError)
+OUString GuidePanel::PreviewTemplateText(
+    const OUString& rTitle, const com::sun::star::uno::Sequence<GuideBlock>& rContent) const
 {
-    if (rTopics.empty())
+    const auto xEngine = css::guide::theTemplateEngine::get(
+        comphelper::getProcessComponentContext());
+    if (!xEngine.is() || !m_xProject.is())
+        return OUString();
+    const auto xContent = m_xProjectFactory->createContent(rContent);
+    const auto xRendered = xEngine->renderContentForTitle(xContent, m_xProject, rTitle);
+    if (!xRendered.is())
+        return OUString();
+    return SeqBlocksToMarkdown(xRendered->getBlocks());
+}
+
+bool GuidePanel::ImportDocument(const OUString& rUrl, int nSplitLevel, bool bReplace,
+                                sal_Int32& rCount, OUString& rError)
+{
+    CommitCurrentTopic();
+    const auto xRegistry = css::guide::theImportRegistry::get(
+        comphelper::getProcessComponentContext());
+    const auto xImporter = xRegistry.is() ? xRegistry->findImporter(rUrl) : nullptr;
+    if (!xImporter.is())
     {
-        rError = u"No topics were imported"_ustr;
+        rError = u"Unsupported document format"_ustr;
         return false;
     }
-    CommitCurrentTopic();
-    if (bReplace)
-    {
-        m_aProject.ClearTopics();
-        m_sCurrentId.clear();
-    }
-    std::vector<std::pair<OUString, OUString>> aAssetMap;
-    for (const ImportedAsset& rAsset : rAssets)
-    {
-        const OUString aAssetPath = m_aProject.AddAsset(rAsset.aBytes, rAsset.aSource);
-        aAssetMap.emplace_back(rAsset.aSource, aAssetPath);
-    }
+    const sal_Int32 nBefore = m_xProject->getTopics().getLength();
     OUString aFirstId;
-    for (const ImportedTopic& rImported : rTopics)
+    try
     {
-        GuideTopic aTopic;
-        aTopic.aId = m_aProject.NewId();
-        aTopic.aTitle = rImported.aTitle.trim().isEmpty() ? u"Imported"_ustr
-                                                          : rImported.aTitle.trim();
-        aTopic.aContent = rImported.aContent;
-        for (const auto& [rSource, rAssetPath] : aAssetMap)
-        {
-            const OUString aFromLink = u"]("_ustr + rSource + u")"_ustr;
-            const OUString aToLink = u"]("_ustr + rAssetPath + u")"_ustr;
-            aTopic.aContent = aTopic.aContent.replaceAll(aFromLink, aToLink);
-            const OUString aFromSrc = u"src=\""_ustr + rSource + u"\""_ustr;
-            const OUString aToSrc = u"src=\""_ustr + rAssetPath + u"\""_ustr;
-            aTopic.aContent = aTopic.aContent.replaceAll(aFromSrc, aToSrc);
-        }
-        m_aProject.Topics().push_back(std::move(aTopic));
-        if (aFirstId.isEmpty())
-            aFirstId = m_aProject.Topics().back().aId;
+        aFirstId = xImporter->importIntoProject(m_xProject, rUrl, nSplitLevel, bReplace);
     }
+    catch (const css::uno::Exception& rException)
+    {
+        rError = rException.Message;
+        return false;
+    }
+    const sal_Int32 nAfter = m_xProject->getTopics().getLength();
+    rCount = bReplace ? nAfter : std::max<sal_Int32>(0, nAfter - nBefore);
+    InvalidateCache();
     NotifyTopicListChanged();
     if (!aFirstId.isEmpty())
         ShowTopic(aFirstId);
+    else if (HasTopics())
+        ShowTopic(m_aUiTopics.front().aId);
     MarkModified();
     NotifyChanged();
     return true;
@@ -573,11 +871,13 @@ void GuidePanel::DeleteTopic()
     if (m_sCurrentId.isEmpty())
         return;
     const OUString aOld = m_sCurrentId;
-    m_aProject.RemoveWithChildren(aOld);
+    m_xProject->removeTopic(aOld);
     m_sCurrentId.clear();
+    InvalidateCache();
+    EnsureCache();
     NotifyTopicListChanged();
-    if (!m_aProject.Topics().empty())
-        ShowTopic(m_aProject.Topics().front().aId);
+    if (HasTopics())
+        ShowTopic(m_aUiTopics.front().aId);
     else
     {
         if (m_xTitle)
@@ -617,7 +917,7 @@ void GuidePanel::ActivateLink(const OUString& rTarget)
                 Say(u"Anchor not found"_ustr);
             return;
         }
-        if (!m_aProject.Find(aId))
+        if (!m_xProject->getTopic(aId).is())
         {
             Say(u"Topic not found"_ustr);
             return;
@@ -661,6 +961,26 @@ void GuidePanel::InsertAnchor(const OUString& rName)
     FocusEditor();
 }
 
+OUString GuidePanel::AddAssetData(const OString& rData, const OUString& rSuggestedName)
+{
+    if (!m_xProject.is() || rData.isEmpty())
+        return OUString();
+    try
+    {
+        const OUString aPath = m_xProject->addAsset(BytesToSeq(rData), rSuggestedName);
+        if (!aPath.isEmpty())
+        {
+            InvalidateCache();
+            MarkModified();
+        }
+        return aPath;
+    }
+    catch (const css::uno::Exception&)
+    {
+        return OUString();
+    }
+}
+
 bool GuidePanel::InsertImageFile(const OUString& rFileUrl, const OUString& rCaption,
                                  sal_Int32 nWidthPx, OUString& rError)
 {
@@ -699,21 +1019,28 @@ bool GuidePanel::InsertImageFile(const OUString& rFileUrl, const OUString& rCapt
         rError = u"The image file is empty"_ustr;
         return false;
     }
-    const OUString aAssetPath = m_aProject.AddAsset(aData, aUrl);
+    const OUString aAssetPath = AddAssetData(aData, aUrl);
+    if (aAssetPath.isEmpty())
+    {
+        rError = u"Cannot add the image to the project"_ustr;
+        return false;
+    }
     if (m_xEditor)
     {
         m_xEditor->InsertImage(aAssetPath, rCaption, nWidthPx);
         MarkModified();
         NotifyFormatChanged();
     }
+    NotifyChanged();
     FocusEditor();
     return true;
 }
 
 std::vector<std::pair<OUString, OUString>> GuidePanel::TopicChoices() const
 {
+    EnsureCache();
     std::vector<std::pair<OUString, OUString>> aResult;
-    for (const GuideTopic& rTopic : m_aProject.Topics())
+    for (const GuideTopic& rTopic : m_aUiTopics)
         aResult.emplace_back(rTopic.aId, rTopic.aTitle);
     return aResult;
 }
@@ -721,14 +1048,16 @@ std::vector<std::pair<OUString, OUString>> GuidePanel::TopicChoices() const
 std::vector<std::pair<OUString, OUString>> GuidePanel::SnippetChoices() const
 {
     std::vector<std::pair<OUString, OUString>> aResult;
-    for (const GuideSnippet& rSnippet : m_aProject.Snippets())
-        aResult.emplace_back(rSnippet.aId, rSnippet.aTitle);
+    const auto aSnippets = m_xProject->getSnippets();
+    for (const auto& rSnippet : aSnippets)
+        aResult.emplace_back(rSnippet.Id, rSnippet.Name);
     return aResult;
 }
 
 void GuidePanel::SaveSnippet(const OUString& rTitle, const OUString& rContent)
 {
-    m_aProject.AddSnippet(rTitle, rContent);
+    m_xProject->addSnippet(rTitle, rContent);
+    InvalidateCache();
     MarkModified();
     NotifyChanged();
 }
@@ -737,10 +1066,19 @@ void GuidePanel::InsertSnippet(const OUString& rId)
 {
     if (!m_xEditor)
         return;
-    const GuideSnippet* pSnippet = m_aProject.FindSnippet(rId);
+    const auto aSnippets = m_xProject->getSnippets();
+    const css::guide::GuideSnippet* pSnippet = nullptr;
+    for (const auto& rSnippet : aSnippets)
+    {
+        if (rSnippet.Id == rId)
+        {
+            pSnippet = &rSnippet;
+            break;
+        }
+    }
     if (!pSnippet)
         return;
-    m_xEditor->InsertPlainText(pSnippet->aContent);
+    m_xEditor->InsertPlainText(pSnippet->Content);
     MarkModified();
     NotifyFormatChanged();
     FocusEditor();
@@ -748,7 +1086,8 @@ void GuidePanel::InsertSnippet(const OUString& rId)
 
 void GuidePanel::DeleteSnippet(const OUString& rId)
 {
-    m_aProject.RemoveSnippet(rId);
+    m_xProject->removeSnippet(rId);
+    InvalidateCache();
     MarkModified();
     NotifyChanged();
 }
@@ -929,90 +1268,75 @@ IMPL_LINK_NOARG(GuidePanel, EditorScrollHdl, weld::ScrolledWindow&, void)
     pView->Invalidate();
 }
 
-std::map<OUString, OUString>
-    GuidePanel::RenderExportBodies(const std::vector<const GuideTopic*>& rOrder,
-                                   ExportFormat eFormat, bool& rOk)
+IMPL_LINK_NOARG(GuidePanel, TitleChangedHdl, weld::TextWidget&, void)
 {
-    rOk = false;
-    std::map<OUString, OUString> aBodies;
-    if (!m_xEditor)
-        return aBodies;
-    const auto aResolver = TopicLinkResolver(eFormat);
-    const OUString aSavedId = m_sCurrentId;
-    m_bSyncing = true;
-    for (const GuideTopic* pTopic : rOrder)
-    {
-        m_xEditor->LoadMarkdown(ExpandTemplateText(pTopic->aContent, m_aProject, *pTopic));
-        aBodies[pTopic->aId] = m_xEditor->ToHtml(aResolver);
-    }
-    if (!aSavedId.isEmpty())
-        if (const GuideTopic* pTopic = m_aProject.Find(aSavedId))
-            m_xEditor->LoadMarkdown(pTopic->aContent);
-    m_bSyncing = false;
+    if (m_bSyncing || !m_xTitle || !m_xProject.is() || m_sCurrentId.isEmpty())
+        return;
+    const auto xTopic = m_xProject->getTopic(m_sCurrentId);
+    if (!xTopic.is())
+        return;
+    const OUString aTitle = m_xTitle->get_text();
+    if (xTopic->getTitle() == aTitle)
+        return;
+    xTopic->setTitle(aTitle);
+    InvalidateCache();
+    NotifyTopicTitleChanged(m_sCurrentId, aTitle);
+    NotifyChanged();
+}
+
+IMPL_LINK_NOARG(GuidePanel, EditorModifiedHdl, LinkParamNone*, void)
+{
+    if (m_bSyncing)
+        return;
+    MarkModified();
     NotifyFormatChanged();
-    rOk = true;
-    return aBodies;
+    UpdateEditorScrollBar();
+}
+
+IMPL_LINK_NOARG(GuidePanel, AutosaveHdl, Timer*, void)
+{
+    if (m_bSyncing || !m_xProject.is() || !m_xProject->isModified()
+        || m_xProject->getUrl().isEmpty())
+        return;
+    if (SaveProject(m_xProject->getUrl()))
+        Say(u"Autosaved"_ustr);
 }
 
 bool GuidePanel::ExportProject(const OUString& rOutputUrl, const ExportOptions& rOptions,
                                OUString& rError)
 {
-    if (m_aProject.Topics().empty())
-    {
-        rError = u"The project has no topics"_ustr;
-        return false;
-    }
-    if (!m_xEditor)
+    if (!m_xProject.is())
     {
         rError = u"Cannot export the project"_ustr;
         return false;
     }
     CommitCurrentTopic();
-    std::vector<const GuideTopic*> aOrder;
-    std::set<OUString> aIncluded;
-    if (!CollectExportTopics(m_aProject, rOptions.aIncluded, aOrder, aIncluded, rError))
+    const auto xRegistry = css::guide::theExportRegistry::get(
+        comphelper::getProcessComponentContext());
+    const auto xExporter = xRegistry.is() ? xRegistry->getExporter(rOptions.aFormatId) : nullptr;
+    if (!xExporter.is())
+    {
+        rError = u"Unknown export format"_ustr;
         return false;
-    std::map<OUString, OUString> aBodies;
-    if (rOptions.eFormat != ExportFormat::Markdown)
-    {
-        bool bOk = false;
-        aBodies = RenderExportBodies(aOrder, rOptions.eFormat, bOk);
-        if (!bOk)
-        {
-            rError = u"Cannot export the project"_ustr;
-            return false;
-        }
     }
-    ExportContext aContext{ m_aProject, aOrder, aIncluded, aBodies };
-    switch (rOptions.eFormat)
+    css::uno::Sequence<OUString> aTopicIds(static_cast<sal_Int32>(rOptions.aIncluded.size()));
+    for (size_t i = 0; i < rOptions.aIncluded.size(); ++i)
+        aTopicIds.getArray()[i] = rOptions.aIncluded[i];
+    try
     {
-        case ExportFormat::HtmlMulti:
-            return ExportHtmlFiles(aContext, rOutputUrl, false, rError);
-        case ExportFormat::HtmlSingle:
-            return ExportHtmlFiles(aContext, rOutputUrl, true, rError);
-        case ExportFormat::Markdown:
-            return ExportMarkdownFile(aContext, rOutputUrl, rError);
-        case ExportFormat::Epub:
-            return ExportEpubFile(aContext, rOutputUrl, rError);
-        case ExportFormat::Pdf:
-        case ExportFormat::Odt:
-        case ExportFormat::Docx:
-            return ExportDocumentFile(aContext, rOutputUrl, rOptions.eFormat, rError);
-        case ExportFormat::QtHelp:
-            return ExportQtHelpFile(aContext, rOutputUrl, rError);
+        xExporter->exportProject(m_xProject, rOutputUrl, aTopicIds);
     }
-    rError = u"Cannot export the project"_ustr;
-    return false;
+    catch (const css::uno::Exception& rException)
+    {
+        rError = rException.Message;
+        return false;
+    }
+    return true;
 }
 
 bool GuidePanel::PrintProject(bool bCurrentTopic, OUString& rError)
 {
-    if (m_aProject.Topics().empty())
-    {
-        rError = u"The project has no topics"_ustr;
-        return false;
-    }
-    if (!m_xEditor)
+    if (!m_xProject.is())
     {
         rError = u"Cannot print the project"_ustr;
         return false;
@@ -1029,50 +1353,21 @@ bool GuidePanel::PrintProject(bool bCurrentTopic, OUString& rError)
         aSelected.push_back(m_sCurrentId);
     }
     else
-        aSelected = DefaultExportSelection(m_aProject);
-    std::vector<const GuideTopic*> aOrder;
-    std::set<OUString> aIncluded;
-    if (!CollectExportTopics(m_aProject, aSelected, aOrder, aIncluded, rError))
-        return false;
-    bool bOk = false;
-    std::map<OUString, OUString> aBodies = RenderExportBodies(aOrder, ExportFormat::Pdf, bOk);
-    if (!bOk)
+        aSelected = DefaultExportTopics();
+    css::uno::Sequence<OUString> aTopicIds(static_cast<sal_Int32>(aSelected.size()));
+    for (size_t i = 0; i < aSelected.size(); ++i)
+        aTopicIds.getArray()[i] = aSelected[i];
+    try
     {
-        rError = u"Cannot print the project"_ustr;
+        css::guide::thePrinter::get(comphelper::getProcessComponentContext())
+            ->printProject(m_xProject, aTopicIds);
+    }
+    catch (const css::uno::Exception& rException)
+    {
+        rError = rException.Message;
         return false;
     }
-    ExportContext aContext{ m_aProject, aOrder, aIncluded, aBodies };
-    return PrintDocument(aContext, rError);
-}
-
-IMPL_LINK_NOARG(GuidePanel, TitleChangedHdl, weld::TextWidget&, void)
-{
-    if (m_bSyncing || !m_xTitle)
-        return;
-    GuideTopic* pTopic = m_aProject.Find(m_sCurrentId);
-    if (!pTopic)
-        return;
-    pTopic->aTitle = m_xTitle->get_text();
-    NotifyTopicTitleChanged(m_sCurrentId, pTopic->aTitle);
-    MarkModified();
-}
-
-IMPL_LINK_NOARG(GuidePanel, EditorModifiedHdl, LinkParamNone*, void)
-{
-    if (m_bSyncing)
-        return;
-    MarkModified();
-    NotifyFormatChanged();
-    UpdateEditorScrollBar();
-}
-
-
-IMPL_LINK_NOARG(GuidePanel, AutosaveHdl, Timer*, void)
-{
-    if (m_bSyncing || !m_aProject.IsModified() || m_aProject.Url().isEmpty())
-        return;
-    if (SaveProject(m_aProject.Url()))
-        Say(u"Autosaved"_ustr);
+    return true;
 }
 
 }

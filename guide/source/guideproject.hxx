@@ -69,6 +69,7 @@ public:
     static bool IsFolderUrl(const OUString& rUrl);
 
     const OUString& Url() const { return msUrl; }
+    void SetUrl(const OUString& rUrl) { msUrl = rUrl; }
     OUString DisplayName() const;
     OUString ProjectTitle() const;
     bool IsModified() const { return mbModified; }
@@ -96,6 +97,7 @@ public:
     bool MoveTopicRelative(const OUString& rId, const OUString& rTargetId, bool bInto, bool bAfter);
 
     const std::map<OUString, OString>& Assets() const { return maAssets; }
+    std::map<OUString, OString>& Assets() { return maAssets; }
     const OString* FindAsset(const OUString& rPath) const;
     OUString AddAsset(const OString& rData, const OUString& rSuggestedName);
     bool ReadCustomCss(OString& rData) const;
