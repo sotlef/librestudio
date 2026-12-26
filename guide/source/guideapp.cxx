@@ -27,22 +27,29 @@
 #include <com/sun/star/frame/XLayoutManager.hpp>
 #include <com/sun/star/frame/XModel3.hpp>
 #include <com/sun/star/frame/XSynchronousFrameLoader.hpp>
+#include <com/sun/star/lang/EventObject.hpp>
+#include <com/sun/star/lang/XEventListener.hpp>
 #include <com/sun/star/lang/XMultiComponentFactory.hpp>
 #include <com/sun/star/lang/XMultiServiceFactory.hpp>
 #include <comphelper/configuration.hxx>
 #include <comphelper/namedvaluecollection.hxx>
 #include <comphelper/processfactory.hxx>
 #include <cppuhelper/bootstrap.hxx>
+#include <cppuhelper/implbase.hxx>
 #include <officecfg/Office/Common.hxx>
 #include <officecfg/Setup.hxx>
 #include <osl/file.hxx>
 #include <rtl/process.h>
 #include <sal/log.hxx>
 #include <sfx2/app.hxx>
+#include <sfx2/childwin.hxx>
+#include <sfx2/sidebar/SidebarChildWindow.hxx>
+#include <sfx2/sidebar/SidebarController.hxx>
 #include <sfx2/viewfrm.hxx>
 #include <toolkit/helper/vclunohelper.hxx>
 #include <unotools/bootstrap.hxx>
 #include <unotools/configmgr.hxx>
+#include <svtools/viewoptions.hxx>
 #include <unotools/resmgr.hxx>
 #include <vcl/svapp.hxx>
 #include <vcl/syswin.hxx>
@@ -51,7 +58,9 @@
 #include <vcl/wrkwin.hxx>
 
 #include "guidedocshell.hxx"
+#include "settings.hxx"
 #include "guidepanel.hxx"
+#include "guidesidebar.hxx"
 #include "guideviewshell.hxx"
 
 using namespace com::sun::star;
@@ -139,6 +148,27 @@ OUString FirstCommandLineFile()
     return OUString();
 }
 
+class MainWindowGeometryListener final : public cppu::WeakImplHelper<css::lang::XEventListener>
+{
+public:
+    explicit MainWindowGeometryListener(WorkWindow& rWindow)
+        : m_pWindow(&rWindow)
+    {
+    }
+
+    void SAL_CALL disposing(const css::lang::EventObject&) override
+    {
+        if (!m_pWindow)
+            return;
+        if (!m_pWindow->isDisposed())
+            ::code::Settings::SaveMainWindow(*m_pWindow, u"main"_ustr);
+        m_pWindow.reset();
+    }
+
+private:
+    VclPtr<WorkWindow> m_pWindow;
+};
+
 class GuideApplication : public Application
 {
 public:
@@ -184,10 +214,21 @@ int GuideApplication::Main()
         guide::DocShell::Factory().SetDocumentServiceName(
             u"com.sun.star.guide.TextDocument"_ustr);
 
+        guide::RegisterGuidePanelFactory(comphelper::getProcessComponentContext());
+        sfx2::sidebar::SidebarChildWindow::RegisterChildWindow(true, nullptr);
+        sfx2::sidebar::SidebarChildWindow::SetDefaultAlignment(SfxChildAlignment::LEFT);
+        for (const auto& rDeck : { u"FolderViewDeck"_ustr, u"GitChangesDeck"_ustr,
+                                   u"DebugDeck"_ustr, u"SolutionDeck"_ustr, u"OutputDeck"_ustr,
+                                   u"ErrorListDeck"_ustr, u"FindResultsDeck"_ustr,
+                                   u"PropertyDeck"_ustr })
+            sfx2::sidebar::SidebarController::RegisterHiddenDeckForApplication(
+                u"com.sun.star.guide.TextDocument"_ustr, rDeck);
+
         xMainWindow = VclPtr<WorkWindow>::Create(nullptr,
             WB_APP | WB_STDWORK | WB_SIZEABLE | WB_CLOSEABLE | WB_CLIPCHILDREN);
         xMainWindow->SetText(u"LibreStudio Guide"_ustr);
         xMainWindow->SetSizePixel(Size(1000, 700));
+        ::code::Settings::RestoreMainWindow(*xMainWindow, u"main"_ustr);
         xMainWindow->Show();
 
         uno::Reference<awt::XWindow2> xWin(
@@ -212,12 +253,33 @@ int GuideApplication::Main()
         comphelper::NamedValueCollection aLoadArgs;
         aLoadArgs.put(u"Model"_ustr, xDocShell->GetModel());
         aLoadArgs.put(u"URL"_ustr, u"private:factory/sguide"_ustr);
-        xLoader->load(aLoadArgs.getPropertyValues(),
-                      uno::Reference<frame::XFrame>(xFrame, uno::UNO_QUERY_THROW));
+
+        const sal_uInt16 nSidebarId = sfx2::sidebar::SidebarChildWindow::GetChildWindowId();
+        bool bShowSidebar = true;
+        {
+            ::code::Settings::DockState aState;
+            if (::code::Settings::GetDockState(OUString::number(nSidebarId), aState))
+            {
+                bShowSidebar = aState.bVisible;
+                if (!aState.aData.isEmpty())
+                {
+                    SvtViewOptions aOptions(EViewType::Window, OUString::number(nSidebarId));
+                    aOptions.SetVisible(aState.bVisible);
+                    aOptions.SetUserData({ { u"Data"_ustr, uno::Any(aState.aData) } });
+                }
+            }
+        }
+
+        uno::Reference<frame::XFrame> xFrameBase(xFrame, uno::UNO_QUERY_THROW);
+        xLoader->load(aLoadArgs.getPropertyValues(), xFrameBase);
 
         SfxViewFrame* pViewFrame = SfxViewFrame::GetFirst(xDocShell.get(), false);
         if (pViewFrame)
+        {
             pViewFrame->GetFrame().AppearWithUpdate();
+            if (bShowSidebar)
+                pViewFrame->ShowChildWindow(nSidebarId);
+        }
 
         try
         {
@@ -236,8 +298,18 @@ int GuideApplication::Main()
         }
 
         if (pViewFrame)
+        {
             if (SfxViewShell* pShell = pViewFrame->GetViewShell())
+            {
                 pShell->BroadcastContextForActivation(true);
+                if (auto* pSidebarController
+                    = sfx2::sidebar::SidebarController::GetSidebarControllerForView(pShell))
+                {
+                    pSidebarController->RequestOpenDeck();
+                    pSidebarController->requestLayout();
+                }
+            }
+        }
 
         xMainWindow->SetIcon(ICON_TEXT_EDITOR);
 
@@ -249,6 +321,9 @@ int GuideApplication::Main()
         m_aStartupTimer.Start();
 
         xMainWindow->SetCloseHdl(LINK(this, GuideApplication, MainWindowCloseHdl));
+        xFrame->addEventListener(
+            uno::Reference<css::lang::XEventListener>(
+                new MainWindowGeometryListener(*xMainWindow)));
         Execute();
         xDocShell->DoClose();
         xMainWindow.disposeAndClear();

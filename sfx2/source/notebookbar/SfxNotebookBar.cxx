@@ -109,6 +109,8 @@ static OUString lcl_getAppName( vcl::EnumContext::Application eApp )
             return u"Code"_ustr;
         case vcl::EnumContext::Application::Scribe:
             return u"Scribe"_ustr;
+        case vcl::EnumContext::Application::Guide:
+            return u"Guide"_ustr;
         default:
             return OUString();
     }

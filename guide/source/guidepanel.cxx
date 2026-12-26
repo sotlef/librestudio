@@ -118,7 +118,6 @@ OUString PageFor(const OUString& rTitle, const OUString& rToc, const OUString& r
 
 GuidePanel::GuidePanel(vcl::Window* pParent)
     : InterimItemWindow(pParent, u"guide/ui/guidepanel.ui"_ustr, u"GuidePanelRoot"_ustr)
-    , m_xTree(m_xBuilder->weld_tree_view(u"topic_tree"_ustr))
     , m_xTitle(m_xBuilder->weld_entry(u"topic_title"_ustr))
     , m_xEditorScroll(m_xBuilder->weld_scrolled_window(u"editor_scroll"_ustr, true))
 {
@@ -151,15 +150,9 @@ GuidePanel::GuidePanel(vcl::Window* pParent)
         m_xEditorScroll->connect_vadjustment_value_changed(
             LINK(this, GuidePanel, EditorScrollHdl));
 
-    if (m_xTree)
-    {
-        m_xTree->connect_selection_changed(LINK(this, GuidePanel, SelectionChangedHdl));
-        m_xTree->set_column_fixed_widths({ 230 });
-    }
     if (m_xTitle)
         m_xTitle->connect_changed(LINK(this, GuidePanel, TitleChangedHdl));
 
-    RebuildTree();
     if (!m_aProject.Topics().empty())
         ShowTopic(m_aProject.Topics().front().aId);
     UpdateEditorScrollBar();
@@ -178,7 +171,7 @@ void GuidePanel::dispose()
     m_xEditorScroll.reset();
     m_xEditWeld.reset();
     m_xEditor.reset();
-    m_xTree.reset();
+    mpTopicListListener = nullptr;
     m_xTitle.reset();
     InterimItemWindow::dispose();
 }
@@ -238,44 +231,30 @@ void GuidePanel::CommitCurrentTopic()
         pTopic->aContent = m_xEditor->SaveMarkdown();
 }
 
-void GuidePanel::RebuildTree()
+void GuidePanel::NotifyTopicListChanged()
 {
-    if (!m_xTree)
+    if (mpTopicListListener)
+        mpTopicListListener->TopicListChanged();
+}
+
+void GuidePanel::NotifyCurrentTopicChanged()
+{
+    if (mpTopicListListener)
+        mpTopicListListener->CurrentTopicChanged(m_sCurrentId);
+}
+
+void GuidePanel::NotifyTopicTitleChanged(const OUString& rId, const OUString& rTitle)
+{
+    if (mpTopicListListener)
+        mpTopicListListener->TopicTitleChanged(rId, rTitle);
+}
+
+void GuidePanel::SelectTopic(const OUString& rId)
+{
+    if (rId.isEmpty() || rId == m_sCurrentId || !m_aProject.Find(rId))
         return;
-    m_bSyncing = true;
-    m_xTree->freeze();
-    m_xTree->clear();
-    m_aIters.clear();
-
-    std::set<OUString> aKnown;
-    for (const GuideTopic& rTopic : m_aProject.Topics())
-        aKnown.insert(rTopic.aId);
-    std::set<OUString> aAdded;
-
-    std::function<void(const OUString&, const weld::TreeIter*)> addLevel
-        = [&](const OUString& rParent, const weld::TreeIter* pParent)
-    {
-        for (const GuideTopic& rTopic : m_aProject.Topics())
-        {
-            if (aAdded.count(rTopic.aId))
-                continue;
-            const OUString aParent = aKnown.count(rTopic.aParent) ? rTopic.aParent : OUString();
-            if (aParent != rParent)
-                continue;
-            auto xIter = m_xTree->make_iterator();
-            m_xTree->insert(pParent, -1, &rTopic.aTitle, &rTopic.aId, nullptr, nullptr, false,
-                            xIter.get());
-            m_aIters[rTopic.aId] = std::move(xIter);
-            aAdded.insert(rTopic.aId);
-            addLevel(rTopic.aId, m_aIters[rTopic.aId].get());
-        }
-    };
-    addLevel(OUString(), nullptr);
-
-    m_xTree->thaw();
-    for (const auto& [rId, pIter] : m_aIters)
-        m_xTree->expand_row(*pIter);
-    m_bSyncing = false;
+    CommitCurrentTopic();
+    ShowTopic(rId);
 }
 
 void GuidePanel::ShowTopic(const OUString& rId)
@@ -292,10 +271,8 @@ void GuidePanel::ShowTopic(const OUString& rId)
         m_xEditor->LoadMarkdown(pTopic->aContent);
         m_xEditor->ScrollToTop();
     }
-    if (m_xTree)
-        if (auto it = m_aIters.find(rId); it != m_aIters.end())
-            m_xTree->select(*it->second);
     m_bSyncing = false;
+    NotifyCurrentTopicChanged();
     NotifyFormatChanged();
     UpdateEditorScrollBar();
 }
@@ -304,9 +281,11 @@ void GuidePanel::NewProject()
 {
     m_aProject.Reset();
     m_sCurrentId.clear();
-    RebuildTree();
+    NotifyTopicListChanged();
     if (!m_aProject.Topics().empty())
         ShowTopic(m_aProject.Topics().front().aId);
+    else
+        NotifyCurrentTopicChanged();
     NotifyChanged();
 }
 
@@ -321,9 +300,11 @@ bool GuidePanel::OpenProject(const OUString& rUrl)
     }
     m_aProject = std::move(aLoaded);
     m_sCurrentId.clear();
-    RebuildTree();
+    NotifyTopicListChanged();
     if (!m_aProject.Topics().empty())
         ShowTopic(m_aProject.Topics().front().aId);
+    else
+        NotifyCurrentTopicChanged();
     NotifyChanged();
     return true;
 }
@@ -350,7 +331,7 @@ void GuidePanel::AddTopic(bool bChild)
     aTopic.aParent = bChild ? m_sCurrentId : OUString();
     m_aProject.Topics().push_back(std::move(aTopic));
     const OUString aId = m_aProject.Topics().back().aId;
-    RebuildTree();
+    NotifyTopicListChanged();
     ShowTopic(aId);
     MarkModified();
     NotifyChanged();
@@ -377,7 +358,7 @@ void GuidePanel::DeleteTopic()
     const OUString aOld = m_sCurrentId;
     m_aProject.RemoveWithChildren(aOld);
     m_sCurrentId.clear();
-    RebuildTree();
+    NotifyTopicListChanged();
     if (!m_aProject.Topics().empty())
         ShowTopic(m_aProject.Topics().front().aId);
     else
@@ -389,6 +370,7 @@ void GuidePanel::DeleteTopic()
             m_xEditor->LoadMarkdown(OUString());
             m_xEditor->ScrollToTop();
         }
+        NotifyCurrentTopicChanged();
         NotifyFormatChanged();
         UpdateEditorScrollBar();
     }
@@ -839,17 +821,6 @@ bool GuidePanel::ExportHtml(const OUString& rIndexUrl, OUString& rError)
     return true;
 }
 
-IMPL_LINK_NOARG(GuidePanel, SelectionChangedHdl, weld::ItemView&, void)
-{
-    if (m_bSyncing || !m_xTree)
-        return;
-    const OUString aId = m_xTree->get_selected_id();
-    if (aId.isEmpty() || aId == m_sCurrentId)
-        return;
-    CommitCurrentTopic();
-    ShowTopic(aId);
-}
-
 IMPL_LINK_NOARG(GuidePanel, TitleChangedHdl, weld::TextWidget&, void)
 {
     if (m_bSyncing || !m_xTitle)
@@ -858,9 +829,7 @@ IMPL_LINK_NOARG(GuidePanel, TitleChangedHdl, weld::TextWidget&, void)
     if (!pTopic)
         return;
     pTopic->aTitle = m_xTitle->get_text();
-    if (m_xTree)
-        if (auto it = m_aIters.find(m_sCurrentId); it != m_aIters.end())
-            m_xTree->set_text(*it->second, pTopic->aTitle, 0);
+    NotifyTopicTitleChanged(m_sCurrentId, pTopic->aTitle);
     MarkModified();
 }
 

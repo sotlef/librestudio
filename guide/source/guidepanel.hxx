@@ -14,11 +14,9 @@
 #include <vcl/InterimItemWindow.hxx>
 #include <vcl/weld/Builder.hxx>
 #include <vcl/weld/Entry.hxx>
-#include <vcl/weld/TreeView.hxx>
-
 #include <functional>
-#include <map>
 #include <memory>
+#include <vector>
 
 namespace weld
 {
@@ -29,6 +27,15 @@ class ScrolledWindow;
 namespace guide
 {
 class GuideEditView;
+
+class TopicListListener
+{
+public:
+    virtual ~TopicListListener() = default;
+    virtual void TopicListChanged() = 0;
+    virtual void CurrentTopicChanged(const OUString& rId) = 0;
+    virtual void TopicTitleChanged(const OUString& rId, const OUString& rTitle) = 0;
+};
 
 class GuidePanel final : public InterimItemWindow
 {
@@ -64,6 +71,15 @@ public:
     bool IsModified() const { return m_aProject.IsModified(); }
     bool HasTopics() const { return !m_aProject.Topics().empty(); }
     bool HasCurrentTopic() const { return !m_sCurrentId.isEmpty(); }
+    const std::vector<GuideTopic>& Topics() const { return m_aProject.Topics(); }
+    const OUString& CurrentTopicId() const { return m_sCurrentId; }
+    void SelectTopic(const OUString& rId);
+    void SetTopicListListener(TopicListListener* pListener) { mpTopicListListener = pListener; }
+    void ClearTopicListListener(const TopicListListener* pListener)
+    {
+        if (mpTopicListListener == pListener)
+            mpTopicListListener = nullptr;
+    }
 
     void AddTopic(bool bChild);
     void RequestRenameTopic();
@@ -107,15 +123,16 @@ public:
     void ShowMessage(const OUString& rMessage) const { Say(rMessage); }
 
 private:
-    DECL_LINK(SelectionChangedHdl, weld::ItemView&, void);
     DECL_LINK(TitleChangedHdl, weld::TextWidget&, void);
     DECL_LINK(EditorModifiedHdl, LinkParamNone*, void);
     DECL_LINK(EditorScrollHdl, weld::ScrolledWindow&, void);
 
     void CommitCurrentTopic();
     void ActivateLink(const OUString& rTarget);
-    void RebuildTree();
     void ShowTopic(const OUString& rId);
+    void NotifyTopicListChanged();
+    void NotifyCurrentTopicChanged();
+    void NotifyTopicTitleChanged(const OUString& rId, const OUString& rTitle);
     void MarkModified();
     void NotifyChanged();
     void NotifyFormatChanged();
@@ -125,9 +142,8 @@ private:
     GuideProject m_aProject;
     OUString m_sCurrentId;
     bool m_bSyncing = false;
-    std::map<OUString, std::unique_ptr<weld::TreeIter>> m_aIters;
+    TopicListListener* mpTopicListListener = nullptr;
 
-    std::unique_ptr<weld::TreeView> m_xTree;
     std::unique_ptr<weld::Entry> m_xTitle;
     std::unique_ptr<weld::ScrolledWindow> m_xEditorScroll;
     std::unique_ptr<GuideEditView> m_xEditor;

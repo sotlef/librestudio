@@ -13,6 +13,7 @@
 #include "guidedocshell.hxx"
 #include "guideeditor.hxx"
 #include "guidepanel.hxx"
+#include "settings.hxx"
 
 #include <com/sun/star/ui/dialogs/ExecutableDialogResults.hpp>
 #include <com/sun/star/ui/dialogs/FilePicker.hpp>
@@ -22,11 +23,13 @@
 #include <comphelper/processfactory.hxx>
 #include <sal/log.hxx>
 #include <sfx2/bindings.hxx>
+#include <sfx2/childwin.hxx>
 #include <sfx2/dispatch.hxx>
 #include <sfx2/objface.hxx>
 #include <sfx2/objsh.hxx>
 #include <sfx2/request.hxx>
 #include <sfx2/sfxsids.hrc>
+#include <sfx2/sidebar/SidebarChildWindow.hxx>
 #include <sfx2/viewfrm.hxx>
 #include <svl/eitem.hxx>
 #include <svl/stritem.hxx>
@@ -61,7 +64,11 @@ SFX_IMPL_NAMED_VIEWFACTORY(Shell, "Default")
 
 SFX_IMPL_INTERFACE(guide_Shell, SfxViewShell)
 
-void guide_Shell::InitInterface_Impl() {}
+void guide_Shell::InitInterface_Impl()
+{
+    GetStaticInterface()->RegisterChildWindow(
+        sfx2::sidebar::SidebarChildWindow::GetChildWindowId());
+}
 
 Shell* Shell::Current() { return spInstance; }
 
@@ -172,6 +179,22 @@ bool Shell::PrepareClose(bool bUI)
     if (mxPanel)
         if (SfxObjectShell* pDocShell = GetObjectShell())
             pDocShell->SetModified(mxPanel->IsModified());
+    const sal_uInt16 nSidebarId = sfx2::sidebar::SidebarChildWindow::GetChildWindowId();
+    code::Settings::DockState aState;
+    if (SfxChildWindow* pChild = GetViewFrame().GetChildWindow(nSidebarId))
+    {
+        code::Settings::GetDockState(OUString::number(nSidebarId), aState);
+        const SfxChildWinInfo aInfo = pChild->GetInfo();
+        aState.bVisible = true;
+        aState.aData = u"V2,V,"_ustr + OUString::number(static_cast<sal_Int32>(aInfo.nFlags))
+                       + (aInfo.aExtraString.isEmpty() ? OUString() : "," + aInfo.aExtraString);
+        code::Settings::SetDockState(OUString::number(nSidebarId), aState);
+    }
+    else if (code::Settings::GetDockState(OUString::number(nSidebarId), aState))
+    {
+        aState.bVisible = false;
+        code::Settings::SetDockState(OUString::number(nSidebarId), aState);
+    }
     return true;
 }
 

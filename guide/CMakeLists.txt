@@ -23,7 +23,8 @@ add_executable(guide
     "${CMAKE_SOURCE_DIR}/guide/source/guideproject.cxx"
     "${CMAKE_SOURCE_DIR}/guide/source/guidezip.cxx"
     "${CMAKE_SOURCE_DIR}/guide/source/guidefields.cxx"
-    "${CMAKE_SOURCE_DIR}/guide/source/guidemarkdown.cxx")
+    "${CMAKE_SOURCE_DIR}/guide/source/guidemarkdown.cxx"
+    "${CMAKE_SOURCE_DIR}/guide/source/guidesidebar.cxx")
 
 target_compile_definitions(guide PRIVATE VCL_INTERNALS)
 
@@ -53,6 +54,7 @@ if (ENABLE_WIN)
 endif()
 
 target_link_libraries(guide PRIVATE Boost::boost ICU::uc ICU::i18n
+    codeedit
     editeng svx svxcore
     comphelper cppu cppuhelper sal sfx fwk svl svt tk tl ucbhelper utl vcl vclmain
     ${LIBRESTUDIO_ZLIB_TARGET} ${LIBRESTUDIO_MD4C_TARGET})
@@ -75,7 +77,8 @@ set(GUIDE_UI_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/linkdialog.ui"
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/imagedialog.ui"
     "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/snippetdialog.ui"
-    "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/anchordialog.ui")
+    "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/anchordialog.ui"
+    "${CMAKE_CURRENT_SOURCE_DIR}/uiconfig/guide/ui/guidetopicspanel.ui")
 
 install(FILES ${GUIDE_UICONFIG_MENUBAR_FILES} DESTINATION share/config/soffice.cfg/modules/Guide/menubar)
 install(FILES ${GUIDE_UICONFIG_TOOLBAR_FILES} DESTINATION share/config/soffice.cfg/modules/Guide/toolbar)

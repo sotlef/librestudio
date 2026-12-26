@@ -8,89 +8,13 @@
 -->
 <interface domain="guide">
   <requires lib="gtk+" version="3.24"/>
-  <object class="GtkListStore" id="topic_store">
-    <columns>
-      <column type="gchararray"/>
-      <column type="gchararray"/>
-    </columns>
-  </object>
   <object class="GtkBox" id="GuidePanelRoot">
     <property name="visible">True</property>
     <property name="can-focus">False</property>
     <property name="hexpand">True</property>
     <property name="vexpand">True</property>
-    <property name="orientation">horizontal</property>
+    <property name="orientation">vertical</property>
     <property name="spacing">0</property>
-    <child>
-      <object class="GtkBox" id="topics_box">
-        <property name="visible">True</property>
-        <property name="can-focus">False</property>
-        <property name="width-request">250</property>
-        <property name="orientation">vertical</property>
-        <property name="spacing">4</property>
-        <child>
-          <object class="GtkLabel" id="topics_label">
-            <property name="visible">True</property>
-            <property name="can-focus">False</property>
-            <property name="margin-start">8</property>
-            <property name="margin-top">6</property>
-            <property name="margin-bottom">2</property>
-            <property name="xalign">0</property>
-            <property name="label">Topics</property>
-          </object>
-          <packing>
-            <property name="expand">False</property>
-            <property name="fill">True</property>
-            <property name="position">0</property>
-          </packing>
-        </child>
-        <child>
-          <object class="GtkScrolledWindow" id="topics_scroll">
-            <property name="visible">True</property>
-            <property name="can-focus">True</property>
-            <property name="hexpand">True</property>
-            <property name="vexpand">True</property>
-            <property name="shadow-type">in</property>
-            <child>
-              <object class="GtkTreeView" id="topic_tree">
-                <property name="visible">True</property>
-                <property name="can-focus">True</property>
-                <property name="hexpand">True</property>
-                <property name="vexpand">True</property>
-                <property name="model">topic_store</property>
-                <property name="headers-visible">False</property>
-                <property name="search-column">0</property>
-                <property name="show-expanders">True</property>
-                <child internal-child="selection">
-                  <object class="GtkTreeSelection" id="topic_selection"/>
-                </child>
-                <child>
-                  <object class="GtkTreeViewColumn" id="topic_column">
-                    <property name="expand">True</property>
-                    <child>
-                      <object class="GtkCellRendererText" id="topic_renderer"/>
-                      <attributes>
-                        <attribute name="text">0</attribute>
-                      </attributes>
-                    </child>
-                  </object>
-                </child>
-              </object>
-            </child>
-          </object>
-          <packing>
-            <property name="expand">True</property>
-            <property name="fill">True</property>
-            <property name="position">1</property>
-          </packing>
-        </child>
-      </object>
-      <packing>
-        <property name="expand">False</property>
-        <property name="fill">True</property>
-        <property name="position">0</property>
-      </packing>
-    </child>
     <child>
       <object class="GtkBox" id="editor_box">
         <property name="visible">True</property>
@@ -174,7 +98,7 @@
       <packing>
         <property name="expand">True</property>
         <property name="fill">True</property>
-        <property name="position">1</property>
+        <property name="position">0</property>
       </packing>
     </child>
   </object>

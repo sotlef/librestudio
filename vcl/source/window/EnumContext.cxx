@@ -124,6 +124,7 @@ void EnumContext::ProvideApplicationContainers()
     AddEntry(u"com.sun.star.sdb.OfficeDatabaseDocument"_ustr, EnumContext::Application::Base);
     AddEntry(u"com.sun.star.code.CodeDocument"_ustr, EnumContext::Application::Code);
     AddEntry(u"com.sun.star.scribe.TextDocument"_ustr, EnumContext::Application::Scribe);
+    AddEntry(u"com.sun.star.guide.TextDocument"_ustr, EnumContext::Application::Guide);
     AddEntry(u"any"_ustr, EnumContext::Application::Any);
     AddEntry(u"none"_ustr, EnumContext::Application::NONE);
 

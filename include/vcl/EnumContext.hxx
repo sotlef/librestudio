@@ -49,6 +49,7 @@ public:
         // application names in EnumContext.cxx.
         Code,
         Scribe,
+        Guide,
 
         // For your convenience to avoid duplicate code in the common
         // case that Draw and Impress use identical context configurations.
