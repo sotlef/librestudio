@@ -21,6 +21,7 @@ add_executable(guide
     "${CMAKE_SOURCE_DIR}/guide/source/guideeditor.cxx"
     "${CMAKE_SOURCE_DIR}/guide/source/guidedialogs.cxx"
     "${CMAKE_SOURCE_DIR}/guide/source/guideproject.cxx"
+    "${CMAKE_SOURCE_DIR}/guide/source/guideexport.cxx"
     "${CMAKE_SOURCE_DIR}/guide/source/guidezip.cxx"
     "${CMAKE_SOURCE_DIR}/guide/source/guidefields.cxx"
     "${CMAKE_SOURCE_DIR}/guide/source/guidemarkdown.cxx"

@@ -100,6 +100,9 @@
     <menu:menu menu:id=".uno:GuideBuildMenu">
         <menu:menupopup>
             <menu:menuitem menu:id=".uno:GuideExportHtml"/>
+            <menu:menuseparator/>
+            <menu:menuitem menu:id=".uno:GuidePrintTopic"/>
+            <menu:menuitem menu:id=".uno:GuidePrintProject"/>
         </menu:menupopup>
     </menu:menu>
 </menu:menubar>

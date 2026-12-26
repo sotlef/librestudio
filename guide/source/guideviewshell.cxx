@@ -21,6 +21,7 @@
 #include <com/sun/star/ui/dialogs/TemplateDescription.hpp>
 #include <com/sun/star/ui/dialogs/XFilePicker3.hpp>
 #include <comphelper/processfactory.hxx>
+#include <rtl/ustrbuf.hxx>
 #include <sal/log.hxx>
 #include <sfx2/bindings.hxx>
 #include <sfx2/childwin.hxx>
@@ -153,6 +154,8 @@ void Shell::StateChanged()
     rBindings.Invalidate(SID_GUIDE_STATUS);
     rBindings.Invalidate(SID_GUIDE_SAVEPROJECT);
     rBindings.Invalidate(SID_GUIDE_EXPORTHTML);
+    rBindings.Invalidate(SID_GUIDE_PRINTTOPIC);
+    rBindings.Invalidate(SID_GUIDE_PRINTPROJECT);
     rBindings.Invalidate(SID_GUIDE_RENAMETOPIC);
     rBindings.Invalidate(SID_GUIDE_DELETETOPIC);
     rBindings.Invalidate(SID_GUIDE_NEWSUBTOPIC);
@@ -327,25 +330,111 @@ OUString Shell::PickSaveName(const OUString& rTitle, const OUString& rDefaultNam
     return OUString();
 }
 
-OUString Shell::PickExportIndex()
+OUString Shell::PickExportFile(ExportFormat eFormat, const OUString& rProjectName)
 {
+    OUString aTitle;
+    OUString aDefaultName;
+    OUString aExtension;
+    OUString aFilterName;
+    OUString aFilterPattern;
+    switch (eFormat)
+    {
+        case ExportFormat::HtmlMulti:
+        case ExportFormat::HtmlSingle:
+            aTitle = u"Export HTML"_ustr;
+            aDefaultName = u"index.html"_ustr;
+            aExtension = u".html"_ustr;
+            aFilterName = u"HTML files"_ustr;
+            aFilterPattern = u"*.html"_ustr;
+            break;
+        case ExportFormat::Pdf:
+            aTitle = u"Export PDF"_ustr;
+            aDefaultName = u"guide.pdf"_ustr;
+            aExtension = u".pdf"_ustr;
+            aFilterName = u"PDF files"_ustr;
+            aFilterPattern = u"*.pdf"_ustr;
+            break;
+        case ExportFormat::Odt:
+            aTitle = u"Export ODT"_ustr;
+            aDefaultName = u"guide.odt"_ustr;
+            aExtension = u".odt"_ustr;
+            aFilterName = u"ODF text documents"_ustr;
+            aFilterPattern = u"*.odt"_ustr;
+            break;
+        case ExportFormat::Docx:
+            aTitle = u"Export DOCX"_ustr;
+            aDefaultName = u"guide.docx"_ustr;
+            aExtension = u".docx"_ustr;
+            aFilterName = u"Word documents"_ustr;
+            aFilterPattern = u"*.docx"_ustr;
+            break;
+        case ExportFormat::Epub:
+            aTitle = u"Export EPUB"_ustr;
+            aDefaultName = u"guide.epub"_ustr;
+            aExtension = u".epub"_ustr;
+            aFilterName = u"EPUB books"_ustr;
+            aFilterPattern = u"*.epub"_ustr;
+            break;
+        case ExportFormat::Markdown:
+            aTitle = u"Export Markdown"_ustr;
+            aDefaultName = u"guide.md"_ustr;
+            aExtension = u".md"_ustr;
+            aFilterName = u"Markdown files"_ustr;
+            aFilterPattern = u"*.md"_ustr;
+            break;
+        case ExportFormat::QtHelp:
+            aTitle = u"Export Qt Help"_ustr;
+            aDefaultName = u"guide.qch"_ustr;
+            aExtension = u".qch"_ustr;
+            aFilterName = u"Qt Help files"_ustr;
+            aFilterPattern = u"*.qch"_ustr;
+            break;
+    }
+    if (!rProjectName.isEmpty() && aDefaultName == u"guide"_ustr + aExtension)
+    {
+        OUStringBuffer aName;
+        for (sal_Int32 i = 0; i < rProjectName.getLength(); ++i)
+        {
+            const sal_Unicode c = rProjectName[i];
+            if ((c >= u'a' && c <= u'z') || (c >= u'A' && c <= u'Z') || (c >= u'0' && c <= u'9')
+                || c == u'-' || c == u'_')
+                aName.append(c);
+            else if (c == u' ')
+                aName.append(u'-');
+        }
+        if (!aName.isEmpty())
+            aDefaultName = aName.makeStringAndClear() + aExtension;
+    }
     try
     {
         auto xPicker = ui::dialogs::FilePicker::createWithMode(
             comphelper::getProcessComponentContext(),
             ui::dialogs::TemplateDescription::FILESAVE_SIMPLE);
-        xPicker->setTitle(u"Export HTML"_ustr);
+        xPicker->setTitle(aTitle);
         if (!msLastFolder.isEmpty())
             xPicker->setDisplayDirectory(msLastFolder);
-        xPicker->setDefaultName(u"index.html"_ustr);
+        xPicker->setDefaultName(aDefaultName);
+        if (!aFilterName.isEmpty())
+            xPicker->appendFilter(aFilterName, aFilterPattern);
+        xPicker->appendFilter(u"All files"_ustr, u"*"_ustr);
         if (xPicker->execute() != ui::dialogs::ExecutableDialogResults::OK)
             return OUString();
         const uno::Sequence<OUString> aFiles = xPicker->getSelectedFiles();
         if (!aFiles.hasElements())
             return OUString();
         OUString aUrl = aFiles[0];
-        if (aUrl.endsWith(u".html.html"_ustr))
-            aUrl = aUrl.copy(0, aUrl.getLength() - 5);
+        if (!aExtension.isEmpty())
+        {
+            const OUString aLower = aUrl.toAsciiLowerCase();
+            const OUString aDoubleExt = aExtension + aExtension;
+            if (aLower.endsWith(aDoubleExt))
+                aUrl = aUrl.copy(0, aUrl.getLength() - aExtension.getLength());
+            else if (!aLower.endsWith(aExtension))
+                aUrl += aExtension;
+        }
+        const sal_Int32 nSlash = aUrl.lastIndexOf('/');
+        if (nSlash > 0)
+            msLastFolder = aUrl.copy(0, nSlash);
         return aUrl;
     }
     catch (const uno::Exception& rException)
@@ -445,7 +534,7 @@ void Shell::Execute(SfxRequest& rReq)
         }
         case SID_GUIDE_EXPORTHTML:
         {
-            HtmlExportOptions aOptions;
+            ExportOptions aOptions;
             if (!RunExportDialog(GetViewFrame().GetFrameWeld(), *mxPanel, aOptions))
                 break;
             if (aOptions.aIncluded.empty())
@@ -453,15 +542,25 @@ void Shell::Execute(SfxRequest& rReq)
                 SetStatusMessage(u"No topics are selected for export"_ustr);
                 break;
             }
-            const OUString aUrl = PickExportIndex();
+            const OUString aUrl = PickExportFile(aOptions.eFormat, mxPanel->ProjectName());
             if (!aUrl.isEmpty())
             {
                 OUString aError;
-                if (mxPanel->ExportHtml(aUrl, aOptions, aError))
-                    SetStatusMessage(u"HTML exported"_ustr);
+                if (mxPanel->ExportProject(aUrl, aOptions, aError))
+                    SetStatusMessage(u"Exported"_ustr);
                 else
                     SetStatusMessage(aError);
             }
+            break;
+        }
+        case SID_GUIDE_PRINTTOPIC:
+        case SID_GUIDE_PRINTPROJECT:
+        {
+            OUString aError;
+            if (mxPanel->PrintProject(rReq.GetSlot() == SID_GUIDE_PRINTTOPIC, aError))
+                SetStatusMessage(u"Printing"_ustr);
+            else
+                SetStatusMessage(aError);
             break;
         }
         case SID_GUIDE_NEWTOPIC:
@@ -653,7 +752,6 @@ void Shell::GetState(SfxItemSet& rSet)
                 rSet.Put(SfxStringItem(nWhich, msMessage.isEmpty() ? u"Ready"_ustr : msMessage));
                 break;
             case SID_GUIDE_SAVEPROJECT:
-            case SID_GUIDE_EXPORTHTML:
             case SID_GUIDE_DELETETOPIC:
             case SID_GUIDE_RENAMETOPIC:
             case SID_GUIDE_NEWSUBTOPIC:
@@ -667,7 +765,13 @@ void Shell::GetState(SfxItemSet& rSet)
                     rSet.DisableItem(nWhich);
                 break;
             case SID_GUIDE_QUICKOPEN:
+            case SID_GUIDE_EXPORTHTML:
+            case SID_GUIDE_PRINTPROJECT:
                 if (!mxPanel || !mxPanel->HasTopics())
+                    rSet.DisableItem(nWhich);
+                break;
+            case SID_GUIDE_PRINTTOPIC:
+                if (!mxPanel || !mxPanel->HasCurrentTopic())
                     rSet.DisableItem(nWhich);
                 break;
             case SID_GUIDE_BOLD:

@@ -272,7 +272,8 @@ bool WriteZip(const std::vector<ZipEntry>& rEntries, OString& rOut, OUString& rE
                   static_cast<uInt>(nRawSize)));
         std::string aCompressed;
         bool bCompressed = false;
-        if (nRawSize > 0 && DeflateEntry(rEntry.aData.getStr(), nRawSize, aCompressed)
+        if (!rEntry.bStore && nRawSize > 0
+            && DeflateEntry(rEntry.aData.getStr(), nRawSize, aCompressed)
             && aCompressed.size() < nRawSize)
             bCompressed = true;
         std::string aStored;

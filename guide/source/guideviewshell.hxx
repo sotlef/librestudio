@@ -15,6 +15,8 @@
 
 #include <ifaceids.hxx>
 
+#include "guideexport.hxx"
+
 #include <memory>
 
 class SfxItemSet;
@@ -57,7 +59,7 @@ private:
 
     std::vector<OUString> PickOpenFiles();
     OUString PickSaveName(const OUString& rTitle, const OUString& rDefaultName);
-    OUString PickExportIndex();
+    OUString PickExportFile(ExportFormat eFormat, const OUString& rProjectName);
     OUString PickFolder(const OUString& rTitle, const OUString& rStartFolder);
 
     VclPtr<GuidePanel> mxPanel;

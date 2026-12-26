@@ -356,6 +356,18 @@ SfxVoidItem GuideQuickOpen SID_GUIDE_QUICKOPEN
     AutoUpdate = FALSE, FastCall = FALSE, ReadOnlyDoc = TRUE, Toggle = FALSE, Container = FALSE, RecordAbsolute = FALSE, RecordPerSet;
     AccelConfig = TRUE, MenuConfig = TRUE, ToolBoxConfig = TRUE, GroupId = SfxGroupId::Application;
 ]
+SfxVoidItem GuidePrintTopic SID_GUIDE_PRINTTOPIC
+()
+[
+    AutoUpdate = FALSE, FastCall = FALSE, ReadOnlyDoc = TRUE, Toggle = FALSE, Container = FALSE, RecordAbsolute = FALSE, RecordPerSet;
+    AccelConfig = TRUE, MenuConfig = TRUE, ToolBoxConfig = TRUE, GroupId = SfxGroupId::Application;
+]
+SfxVoidItem GuidePrintProject SID_GUIDE_PRINTPROJECT
+()
+[
+    AutoUpdate = FALSE, FastCall = FALSE, ReadOnlyDoc = TRUE, Toggle = FALSE, Container = FALSE, RecordAbsolute = FALSE, RecordPerSet;
+    AccelConfig = TRUE, MenuConfig = TRUE, ToolBoxConfig = TRUE, GroupId = SfxGroupId::Application;
+]
 SfxVoidItem GuideInsertMenu SID_GUIDE_INSERTMENU
 ()
 [
@@ -436,6 +448,8 @@ shell guide_Shell
     SID_GUIDE_TOPICPROPERTIES [ ExecMethod = Execute; StateMethod = GetState; ]
     SID_GUIDE_PROJECTSETTINGS [ ExecMethod = Execute; StateMethod = GetState; ]
     SID_GUIDE_QUICKOPEN [ ExecMethod = Execute; StateMethod = GetState; ]
+    SID_GUIDE_PRINTTOPIC [ ExecMethod = Execute; StateMethod = GetState; ]
+    SID_GUIDE_PRINTPROJECT [ ExecMethod = Execute; StateMethod = GetState; ]
     SID_GUIDE_INSERTMENU [ StateMethod = GetState; ]
     SID_GUIDE_UNDO [ ExecMethod = Execute; ]
     SID_GUIDE_REDO [ ExecMethod = Execute; ]

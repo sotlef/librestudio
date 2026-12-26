@@ -19,6 +19,7 @@ struct ZipEntry
 {
     OString aName;
     OString aData;
+    bool bStore = false;
 };
 
 bool ReadZip(const OString& rBytes, std::vector<ZipEntry>& rEntries, OUString& rError);

@@ -44,7 +44,23 @@
       </node>
       <node oor:name=".uno:GuideExportHtml" oor:op="replace">
         <prop oor:name="Label" oor:type="xs:string">
-          <value xml:lang="en-US">~Export HTML...</value>
+          <value xml:lang="en-US">~Export...</value>
+        </prop>
+        <prop oor:name="Properties" oor:type="xs:int">
+          <value>1</value>
+        </prop>
+      </node>
+      <node oor:name=".uno:GuidePrintTopic" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">Print ~Topic...</value>
+        </prop>
+        <prop oor:name="Properties" oor:type="xs:int">
+          <value>1</value>
+        </prop>
+      </node>
+      <node oor:name=".uno:GuidePrintProject" oor:op="replace">
+        <prop oor:name="Label" oor:type="xs:string">
+          <value xml:lang="en-US">Print Pro_ject...</value>
         </prop>
         <prop oor:name="Properties" oor:type="xs:int">
           <value>1</value>

@@ -9,7 +9,7 @@
 
 #pragma once
 
-#include "guideproject.hxx"
+#include "guideexport.hxx"
 
 #include <vcl/InterimItemWindow.hxx>
 #include <vcl/weld/Builder.hxx>
@@ -45,12 +45,6 @@ struct TopicProperties
     OUString aDescription;
     TopicStatus eStatus = TopicStatus::Draft;
     bool bExcluded = false;
-};
-
-struct HtmlExportOptions
-{
-    OUString aBuildMode = u"multi"_ustr;
-    std::vector<OUString> aIncluded;
 };
 
 class GuidePanel final : public InterimItemWindow
@@ -115,6 +109,7 @@ public:
                               bool bAfter) const;
     bool MoveTopicRelative(const OUString& rId, const OUString& rTargetId, bool bInto, bool bAfter);
     std::vector<std::pair<OUString, OUString>> TopicPathChoices() const;
+    std::vector<OUString> DefaultExportTopics() const { return DefaultExportSelection(m_aProject); }
 
     void ToggleBold();
     void ToggleItalic();
@@ -149,7 +144,8 @@ public:
     OUString SelectedText() const;
     GuideEditView& Editor();
 
-    bool ExportHtml(const OUString& rIndexUrl, const HtmlExportOptions& rOptions, OUString& rError);
+    bool ExportProject(const OUString& rOutputUrl, const ExportOptions& rOptions, OUString& rError);
+    bool PrintProject(bool bCurrentTopic, OUString& rError);
     void FocusEditor();
     void ShowMessage(const OUString& rMessage) const { Say(rMessage); }
 
@@ -159,6 +155,9 @@ private:
     DECL_LINK(EditorScrollHdl, weld::ScrolledWindow&, void);
 
     void CommitCurrentTopic();
+    std::map<OUString, OUString>
+        RenderExportBodies(const std::vector<const GuideTopic*>& rOrder,
+                           ExportFormat eFormat, bool& rOk);
     void ActivateLink(const OUString& rTarget);
     void ShowTopic(const OUString& rId);
     void NotifyTopicListChanged();

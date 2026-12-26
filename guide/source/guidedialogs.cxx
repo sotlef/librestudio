@@ -941,29 +941,24 @@ public:
         , m_xMode(m_xBuilder->weld_combo_box(u"export_mode"_ustr))
         , m_xTopics(m_xBuilder->weld_tree_view(u"export_topics"_ustr))
     {
-        m_xMode->append(u"multi"_ustr, u"Multi-page site"_ustr);
-        m_xMode->append(u"single"_ustr, u"Single page"_ustr);
+        m_xMode->append(u"html-multi"_ustr, u"HTML site (multi-page)"_ustr);
+        m_xMode->append(u"html-single"_ustr, u"HTML page (single page)"_ustr);
+        m_xMode->append(u"pdf"_ustr, u"PDF"_ustr);
+        m_xMode->append(u"odt"_ustr, u"ODT"_ustr);
+        m_xMode->append(u"docx"_ustr, u"DOCX"_ustr);
+        m_xMode->append(u"epub"_ustr, u"EPUB"_ustr);
+        m_xMode->append(u"markdown"_ustr, u"Markdown"_ustr);
+        m_xMode->append(u"qt-help"_ustr, u"Qt Help (.qch)"_ustr);
         m_xMode->set_active(0);
         m_xTopics->enable_toggle_buttons();
+        const std::vector<OUString> aDefaultIds = rPanel.DefaultExportTopics();
+        const std::set<OUString> aDefault(aDefaultIds.begin(), aDefaultIds.end());
         for (const auto& [rId, rPath] : rPanel.TopicPathChoices())
         {
             const GuideTopic* pTopic = rPanel.FindTopic(rId);
             if (!pTopic)
                 continue;
-            bool bInclude = true;
-            const GuideTopic* pCurrent = pTopic;
-            std::set<OUString> aSeen;
-            while (pCurrent && aSeen.insert(pCurrent->aId).second)
-            {
-                if (pCurrent->bExcluded)
-                {
-                    bInclude = false;
-                    break;
-                }
-                if (pCurrent->aParent.isEmpty())
-                    break;
-                pCurrent = rPanel.FindTopic(pCurrent->aParent);
-            }
+            const bool bInclude = aDefault.count(rId) > 0;
             std::unique_ptr<weld::TreeIter> xIter = m_xTopics->make_iterator();
             const OUString aLabel = rPath;
             m_xTopics->insert(nullptr, -1, &aLabel, &rId, nullptr, nullptr, false, xIter.get());
@@ -973,12 +968,26 @@ public:
 
     int Run() { return m_xDialog->run(); }
 
-    HtmlExportOptions GetOptions()
+    ExportOptions GetOptions()
     {
-        HtmlExportOptions aOptions;
-        aOptions.aBuildMode = m_xMode->get_active_id();
-        if (aOptions.aBuildMode.isEmpty())
-            aOptions.aBuildMode = u"multi"_ustr;
+        ExportOptions aOptions;
+        const OUString aFormat = m_xMode->get_active_id();
+        if (aFormat == u"html-single"_ustr)
+            aOptions.eFormat = ExportFormat::HtmlSingle;
+        else if (aFormat == u"pdf"_ustr)
+            aOptions.eFormat = ExportFormat::Pdf;
+        else if (aFormat == u"odt"_ustr)
+            aOptions.eFormat = ExportFormat::Odt;
+        else if (aFormat == u"docx"_ustr)
+            aOptions.eFormat = ExportFormat::Docx;
+        else if (aFormat == u"epub"_ustr)
+            aOptions.eFormat = ExportFormat::Epub;
+        else if (aFormat == u"markdown"_ustr)
+            aOptions.eFormat = ExportFormat::Markdown;
+        else if (aFormat == u"qt-help"_ustr)
+            aOptions.eFormat = ExportFormat::QtHelp;
+        else
+            aOptions.eFormat = ExportFormat::HtmlMulti;
         m_xTopics->all_foreach(
             [&](weld::TreeIter& rIter)
             {
@@ -1138,7 +1147,7 @@ void RunQuickOpenDialog(weld::Window* pParent, GuidePanel& rPanel)
     }
 }
 
-bool RunExportDialog(weld::Window* pParent, GuidePanel& rPanel, HtmlExportOptions& rOptions)
+bool RunExportDialog(weld::Window* pParent, GuidePanel& rPanel, ExportOptions& rOptions)
 {
     ExportDialog aDialog(pParent, rPanel);
     if (aDialog.Run() != RET_OK)
